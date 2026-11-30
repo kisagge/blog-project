@@ -3,7 +3,8 @@ import { setupTestDb } from "@/lib/test-db";
 
 const { sendNotification } = vi.hoisted(() => ({ sendNotification: vi.fn() }));
 vi.mock("web-push", () => ({
-  default: { setVapidDetails: vi.fn(), sendNotification },
+  setVapidDetails: vi.fn(),
+  sendNotification,
 }));
 
 type Notif = typeof import("@/lib/notifications");
