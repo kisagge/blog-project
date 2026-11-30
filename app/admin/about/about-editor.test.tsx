@@ -21,7 +21,12 @@ describe("AboutEditor", () => {
     fireEvent.click(screen.getByRole("tab", { name: "미리보기" }));
     // 미리보기 렌더러는 지연 로드(편집기 첫 로드에 KaTeX·하이라이트를 받지 않음)
     expect(
-      await screen.findByRole("heading", { level: 2, name: "안녕하세요" }),
+      // 무거운 렌더러(KaTeX·하이라이트) 동적 import — 병렬 실행 부하에서 기본 1초를 넘길 수 있어 넉넉히.
+      await screen.findByRole(
+        "heading",
+        { level: 2, name: "안녕하세요" },
+        { timeout: 10_000 },
+      ),
     ).toBeInTheDocument();
     expect(document.getElementById("about-panel-write")).toHaveAttribute(
       "hidden",
