@@ -4,9 +4,10 @@ on:
   push:
     branches: [main]
     paths-ignore: ["docs/**", "**.md"]
+  # PR은 문서만 바뀌어도 검사를 돌린다 — main 브랜치 보호의 필수 검사(test·build-and-push)가
+  # 경로 필터로 건너뛰면 "대기 중"으로 남아 머지할 수 없기 때문(배포는 push에서만, 문서 변경은 계속 생략).
   pull_request:
     branches: [main]
-    paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
 
 # Node 20 런타임 액션(도커 액션 등)을 Node 24로 강제 — 2026-06-16 디프리케이션 대응.
