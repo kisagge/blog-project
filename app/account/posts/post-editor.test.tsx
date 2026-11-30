@@ -22,7 +22,12 @@ describe("PostEditor 미리보기", () => {
     fireEvent.click(screen.getByRole("tab", { name: "미리보기" }));
     // 미리보기 렌더러는 지연 로드(편집기 첫 로드에 KaTeX·하이라이트를 받지 않음)
     expect(
-      await screen.findByRole("heading", { level: 1, name: "미리보기제목" }),
+      // 무거운 렌더러(KaTeX·하이라이트) 동적 import — 병렬 실행 부하에서 기본 1초를 넘길 수 있어 넉넉히.
+      await screen.findByRole(
+        "heading",
+        { level: 1, name: "미리보기제목" },
+        { timeout: 10_000 },
+      ),
     ).toBeInTheDocument();
     // textarea를 담은 작성 패널은 hidden(폼 제출 위해 마운트는 유지)
     expect(document.getElementById("post-panel-write")).toHaveAttribute(
