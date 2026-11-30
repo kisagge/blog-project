@@ -1,5 +1,6 @@
 import "server-only";
-import webpush from "web-push";
+// web-push 4는 ESM이라 기본 내보내기가 없다 — 이름으로 가져온다.
+import { sendNotification, setVapidDetails } from "web-push";
 import { prisma } from "@/lib/prisma";
 import { swallow } from "@/lib/log";
 import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
@@ -15,7 +16,7 @@ function configure(): boolean {
   const priv = process.env.VAPID_PRIVATE_KEY;
   const subject = process.env.VAPID_SUBJECT || SITE_ORIGIN;
   if (!pub || !priv) return false;
-  webpush.setVapidDetails(subject, pub, priv);
+  setVapidDetails(subject, pub, priv);
   configured = true;
   return true;
 }
@@ -65,7 +66,7 @@ async function sendToSubs(subs: StoredSub[], payload: Payload) {
       .filter((s) => isAllowedPushEndpoint(s.endpoint))
       .map(async (s) => {
         try {
-          await webpush.sendNotification(
+          await sendNotification(
             { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
             JSON.stringify(payload),
           );
