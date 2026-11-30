@@ -5,7 +5,11 @@ import { updateProfileAction, type AccountState } from "./actions";
 import { uploadAvatar } from "./avatar-action";
 import Avatar from "@/app/avatar";
 import FormField from "@/app/ui/form-field";
-import { takeFile, useImageUpload } from "@/app/ui/use-image-upload";
+import {
+  AVATAR_MAX_EDGE,
+  takeFile,
+  useImageUpload,
+} from "@/app/ui/use-image-upload";
 
 const BIO_MAX = 160;
 
@@ -27,7 +31,9 @@ export default function AccountForm({
   const [nick, setNick] = useState(nickname);
   const [bioValue, setBioValue] = useState(bio);
   const [avatar, setAvatar] = useState(avatarUrl);
-  const { uploading, uploadFile } = useImageUpload(uploadAvatar);
+  const { uploading, uploadFile } = useImageUpload(uploadAvatar, {
+    maxEdge: AVATAR_MAX_EDGE,
+  });
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
