@@ -269,6 +269,7 @@ DB 로직은 prisma 호출을 mock하면 동어반복이 되므로, **임시 SQL
 
 - **업로드 시 치수 측정**: `uploadImage`가 버퍼를 `image-size`(헤더만 파싱)로 읽어 삽입 마크다운 URL에 `?w=&h=`를 실음(`lib/image-size.ts`는 `server-only` — `lib/upload.ts`가 클라에서도 쓰이므로 격리). 손상·미지원은 null → 쿼리만 생략(업로드는 계속).
 - **렌더**: `MarkdownContent`의 커스텀 `img`가 src 쿼리에서 w/h를 파싱해 `width/height`를 부여 → 브라우저가 종횡비로 공간을 예약(시프트 0), `[&_img]:h-auto`로 반응형 유지. 모든 본문 이미지에 `loading="lazy" decoding="async"`. 쿼리 없는 외부 이미지는 lazy만. 쿼리는 nginx·dev 라우트가 무시(파일 그대로 서빙).
+- **업로드 전 브라우저 축소**(`lib/resize-image.ts`): 원본(휴대폰 사진 수 MB·4000px급)이 그대로 저장·서빙돼 80px 아바타도 원본이 내려갔다. 서버에서 sharp로 줄이면 단일 컨테이너 메모리 부담이 커서, 업로드 공용 훅(`useImageUpload`)이 올리기 전에 `createImageBitmap`(EXIF 방향 반영) + canvas로 **긴 변을 본문 1600px·아바타 512px 이하로 줄이고 WebP(q 0.82)**로 인코딩. 이미 작고 가벼운 파일(400KB 이하·치수 그대로)은 재압축하지 않고, 결과가 더 크거나 WebP 인코딩 미지원·디코딩 실패면 원본 그대로(형식·크기 검증은 서버가 그대로 함). 축소 후 한도를 보므로 5MB 넘는 원본도 올라간다(실측 13.6MB·3000×2000 PNG → 본문 159KB·1600×1067, 아바타 20KB·512×341).
 
 ### 4.23 예약 발행
 
