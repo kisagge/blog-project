@@ -78,6 +78,17 @@ GitHub 저장소 → Settings → Secrets and variables → Actions에 등록:
    curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3010/feed   # 200
    ```
 
+### 5-1. main 브랜치 보호
+
+`main`은 브랜치 보호 규칙으로 **필수 검사 `test`·`build-and-push` 통과 + 최신 main 기준(strict)** 이어야 머지된다(관리자 포함, 강제 push·삭제 금지). CI가 실패한 PR이나 오래된 main 위에서만 통과한 PR이 실수로 머지되는 것을 막는다. PR은 문서만 바뀌어도 검사를 돌린다(경로 필터로 건너뛰면 필수 검사가 "대기 중"으로 남아 머지 불가) — 배포는 `main` push에서만, 문서 전용 변경은 배포 생략.
+
+```bash
+gh api repos/kisagge/blog-project/branches/main/protection \
+  -q '{strict: .required_status_checks.strict, checks: [.required_status_checks.checks[].context], admins: .enforce_admins.enabled}'
+```
+
+> 의존성 PR 여러 개를 이어 머지할 때 `pnpm-lock.yaml`이 겹치면 GitHub의 "Update branch"(서버 측 텍스트 병합)를 쓰지 말 것 — 잠금 파일이 깨질 수 있다(`ERR_PNPM_LOCKFILE_MISSING_DEPENDENCY`). 로컬에서 main을 합친 뒤 `pnpm install --no-frozen-lockfile`로 재생성해 push한다.
+
 ## 6. nginx 리버스 프록시 + HTTPS
 
 `/etc/nginx/sites-available/byjang`:
