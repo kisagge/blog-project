@@ -1,6 +1,7 @@
 import "server-only";
 import nodemailer from "nodemailer";
 import {
+  passwordChangedEmail,
   passwordResetEmail,
   signupApprovedEmail,
   signupRejectedEmail,
@@ -48,5 +49,11 @@ export async function sendSignupResult(
     result === "approved"
       ? signupApprovedEmail(nickname)
       : signupRejectedEmail(nickname);
+  await send(email, mail, mail.subject);
+}
+
+// 로그인 상태 비밀번호 변경 알림(본인이 아니면 재설정하도록).
+export async function sendPasswordChanged(email: string, nickname: string) {
+  const mail = passwordChangedEmail(nickname);
   await send(email, mail, mail.subject);
 }

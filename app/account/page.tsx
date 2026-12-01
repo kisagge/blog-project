@@ -26,7 +26,13 @@ export default async function AccountPage() {
         bio={user.bio ?? ""}
         avatarUrl={user.avatarUrl ?? ""}
       />
-      <p className="border-t border-black/[.08] pt-6 text-right text-sm dark:border-white/[.145]">
+      <p className="flex justify-end gap-4 border-t border-black/[.08] pt-6 text-sm dark:border-white/[.145]">
+        <Link
+          href="/account/password"
+          className="text-zinc-500 hover:text-zinc-900 hover:underline dark:hover:text-zinc-100"
+        >
+          비밀번호 변경
+        </Link>
         <Link
           href="/account/withdraw"
           className="text-zinc-500 hover:text-red-600 hover:underline dark:hover:text-red-400"

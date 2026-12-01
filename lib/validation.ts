@@ -131,6 +131,22 @@ export const SignupSchema = z.object({
   password: passwordField,
 });
 
+// 로그인 상태 비밀번호 변경: 현재 비밀번호(형식 검사 없음 — 예전 규칙으로 만든 비번도 있음) + 새 비밀번호·확인.
+export const ChangePasswordSchema = z
+  .object({
+    current: z.string().min(1, "현재 비밀번호를 입력하세요."),
+    password: passwordField,
+    confirm: z.string(),
+  })
+  .refine((v) => v.password === v.confirm, {
+    message: "비밀번호가 일치하지 않습니다.",
+    path: ["confirm"],
+  })
+  .refine((v) => v.password !== v.current, {
+    message: "현재 비밀번호와 다른 비밀번호를 입력하세요.",
+    path: ["password"],
+  });
+
 // 비밀번호 재설정 단계별 스키마.
 export const ResetEmailSchema = z.object({
   email: emailField,

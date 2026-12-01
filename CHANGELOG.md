@@ -2,6 +2,26 @@
 
 이 프로젝트의 주요 변경을 기록합니다. 형식은 [Keep a Changelog](https://keepachangelog.com/ko/)를 따르며, 버전은 [유의적 버전](https://semver.org/lang/ko/)(pre-1.0: feat=minor, fix/chore=patch)을 사용합니다. 세부 커밋 이력은 git 로그를 참고하세요. 0.55.0 이후 항목의 링크는 해당 변경의 PR입니다.
 
+## [0.120.0] - 2026-12-01
+
+### Added
+
+- **비밀번호 변경**(`/account/password`, 내 계정 하단 링크): 현재 비밀번호를 확인한 뒤 새 비밀번호로 변경. 다른 기기는 모두 로그아웃되고 이 기기는 로그인 유지. 변경 후 가입 이메일로 안내 메일(본인이 아니면 재설정 링크). 현재 비밀번호 대입 방지를 위해 회원당 5회/10분
+
+### Changed
+
+- 의존성: vitest 5, jsdom 31, @testing-library/jest-dom 7, web-push 4(ESM — 이름으로 import), KaTeX 0.19(override도 함께 올려 실제 설치 버전 일치) 등 부 버전 묶음 (#261·#262·#263·#264·#265)
+- CI: `main` 브랜치 보호(필수 검사 `test`·`build-and-push`, 최신 main 기준) + 문서만 바꾼 PR도 검사 실행 (#268)
+
+### Fixed
+
+- 의존성 PR 머지 중 손상된 `pnpm-lock.yaml` 재생성 (#267)
+- 지연 로드되는 편집기 미리보기 테스트가 병렬 실행 부하에서 간헐 실패하던 것(대기 시간 확대)
+
+### Security
+
+- `cross-spawn` 7.0.6 → 7.1.2(GHSA-ghv9-86vm-4v8m, Windows에서 배치 파일 실행 시 명령 주입 — prisma CLI의 간접 의존성. 운영은 Linux라 실영향 없으나 CI audit 게이트가 막아 잠금 파일만 갱신)
+
 ## [0.119.0] - 2026-11-30
 
 ### Added
