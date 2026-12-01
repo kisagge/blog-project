@@ -360,3 +360,51 @@ describe("listUsersPage 검색", () => {
     expect(all.total).toBeGreaterThan(1);
   });
 });
+
+describe("changeMemberPassword", () => {
+  test("현재 비밀번호가 맞으면 변경 + 세션 버전 +1(다른 기기 로그아웃), 새 세션용 닉네임·버전 반환", async () => {
+    const prisma = (await import("@/lib/prisma")).prisma;
+    const { hashPassword } = await import("@/lib/password");
+    const u = await prisma.user.create({
+      data: {
+        email: "chpw@x.com",
+        nickname: "비번바꿈",
+        passwordHash: await hashPassword("Old1!aaaa"),
+        status: "approved",
+      },
+    });
+    const r = await m.changeMemberPassword(u.id, "Old1!aaaa", "New1!bbbb");
+    expect(r).toEqual({
+      ok: true,
+      value: {
+        nickname: "비번바꿈",
+        sessionVersion: u.sessionVersion + 1,
+        email: "chpw@x.com",
+      },
+    });
+    expect(await m.verifyMemberPassword(u.id, "New1!bbbb")).toBe(true);
+    expect(await m.verifyMemberPassword(u.id, "Old1!aaaa")).toBe(false);
+  });
+
+  test("현재 비밀번호가 틀리면 바꾸지 않음", async () => {
+    const prisma = (await import("@/lib/prisma")).prisma;
+    const { hashPassword } = await import("@/lib/password");
+    const u = await prisma.user.create({
+      data: {
+        email: "chpw2@x.com",
+        nickname: "비번유지",
+        passwordHash: await hashPassword("Old1!aaaa"),
+        status: "approved",
+      },
+    });
+    expect(
+      await m.changeMemberPassword(u.id, "Wrong1!aa", "New1!bbbb"),
+    ).toEqual({
+      ok: false,
+      error: m.WRONG_CURRENT_PASSWORD,
+    });
+    expect(await m.verifyMemberPassword(u.id, "Old1!aaaa")).toBe(true);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    expect(after.sessionVersion).toBe(u.sessionVersion);
+  });
+});

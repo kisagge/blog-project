@@ -3,6 +3,7 @@ import {
   passwordResetEmail,
   signupApprovedEmail,
   signupRejectedEmail,
+  passwordChangedEmail,
 } from "@/lib/email-template";
 import { SITE_NAME } from "@/lib/share";
 
@@ -54,5 +55,15 @@ describe("가입 결과 메일", () => {
     const m = signupApprovedEmail('<a href="x">악성</a>');
     expect(m.html).not.toContain('<a href="x">');
     expect(m.html).toContain("&lt;a href=&quot;x&quot;&gt;");
+  });
+});
+
+describe("passwordChangedEmail", () => {
+  test("변경 안내 + 본인이 아니면 재설정하라는 안내(재설정 링크), 닉네임 이스케이프", () => {
+    const m = passwordChangedEmail("<b>닉</b>");
+    expect(m.subject).toContain("비밀번호가 변경");
+    expect(m.text).toContain("/forgot-password");
+    expect(m.html).toContain("&lt;b&gt;닉&lt;/b&gt;");
+    expect(m.html).not.toContain("<b>닉</b>");
   });
 });

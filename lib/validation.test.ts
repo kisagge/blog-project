@@ -3,6 +3,7 @@ import {
   feedFormToObject,
   SignupSchema,
   ResetPasswordSchema,
+  ChangePasswordSchema,
   ProfileSchema,
   SeriesSchema,
 } from "@/lib/validation";
@@ -145,5 +146,32 @@ describe("ProfileSchema", () => {
         false,
       );
     }
+  });
+});
+
+describe("ChangePasswordSchema", () => {
+  const ok = {
+    current: "Old1!aaaa",
+    password: "New1!bbbb",
+    confirm: "New1!bbbb",
+  };
+  test("정상", () => {
+    expect(ChangePasswordSchema.safeParse(ok).success).toBe(true);
+  });
+  test("현재 비밀번호 필수, 새 비밀번호 규칙·확인 일치, 현재와 달라야 함", () => {
+    const errs = (v: object) => {
+      const r = ChangePasswordSchema.safeParse({ ...ok, ...v });
+      return r.success ? {} : r.error.flatten().fieldErrors;
+    };
+    expect(errs({ current: "" }).current?.length).toBeGreaterThan(0);
+    expect(
+      errs({ password: "short", confirm: "short" }).password?.length,
+    ).toBeGreaterThan(0);
+    expect(errs({ confirm: "Other1!aa" }).confirm).toEqual([
+      "비밀번호가 일치하지 않습니다.",
+    ]);
+    expect(
+      errs({ password: "Old1!aaaa", confirm: "Old1!aaaa" }).password,
+    ).toEqual(["현재 비밀번호와 다른 비밀번호를 입력하세요."]);
   });
 });

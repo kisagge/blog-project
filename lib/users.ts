@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ADMIN_PAGE_SIZE, pageWindow } from "@/lib/pagination";
 import { getAdminNickname, RESERVED_EMAIL_DOMAIN } from "@/lib/admin-user";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import type { Result } from "@/lib/result";
+import type { Result, ValueResult } from "@/lib/result";
 import { normalizeEmail } from "@/lib/email";
 import { isEmailBlocked } from "@/lib/blocked-email";
 import { WITHDRAWN_NICKNAME } from "@/lib/withdrawal";
@@ -297,6 +297,30 @@ export async function verifyMemberPassword(
   });
   if (!u || u.role !== "member") return false;
   return verifyPassword(password, u.passwordHash);
+}
+
+export const WRONG_CURRENT_PASSWORD = "현재 비밀번호가 올바르지 않습니다.";
+
+// 로그인 상태 비밀번호 변경: 현재 비밀번호 확인 후 교체 + 세션 버전 +1(다른 기기 로그인 모두 종료).
+// 호출부가 이 기기 세션을 새 버전으로 다시 발급하도록 닉네임·버전·이메일(변경 알림 메일)을 돌려준다.
+export async function changeMemberPassword(
+  userId: string,
+  current: string,
+  next: string,
+): Promise<
+  ValueResult<{ nickname: string; sessionVersion: number; email: string }>
+> {
+  if (!(await verifyMemberPassword(userId, current)))
+    return { ok: false, error: WRONG_CURRENT_PASSWORD };
+  const u = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      passwordHash: await hashPassword(next),
+      sessionVersion: { increment: 1 },
+    },
+    select: { nickname: true, sessionVersion: true, email: true },
+  });
+  return { ok: true, value: u };
 }
 
 // 공개 프로필 조회 — 같은 요청 안(generateMetadata + 페이지 등)의 중복 조회를 1회로(React cache).

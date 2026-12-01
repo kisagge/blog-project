@@ -100,6 +100,22 @@ ${button(url, "로그인하기")}
 }
 
 // 가입 거절 알림. 거절 사유는 관리자 참고용이라 담지 않고(스키마 정책), 재신청 가능함을 알린다.
+// 로그인 상태에서 비밀번호를 바꾼 뒤 보내는 알림 — 본인이 아니면 재설정으로 되찾도록.
+export function passwordChangedEmail(nickname: string): Mail {
+  const url = `${SITE_ORIGIN}/forgot-password`;
+  const text = `${nickname}님, 계정 비밀번호가 변경되었습니다. 다른 기기에서는 모두 로그아웃되었습니다.\n\n본인이 변경하지 않았다면 바로 비밀번호를 재설정해 주세요.\n${url}`;
+  const html = layout({
+    title: "비밀번호 변경 안내",
+    preheader: `${escapeHtml(nickname)}님의 계정 비밀번호가 변경되었습니다.`,
+    heading: "비밀번호가 변경되었습니다",
+    bodyHtml: `<p style="${P}"><strong style="color:#18181b;">${escapeHtml(nickname)}</strong>님, 계정 비밀번호가 변경되었습니다. 다른 기기에서는 모두 로그아웃되었습니다.</p>
+<p style="${P}">본인이 변경하지 않았다면 바로 비밀번호를 재설정해 주세요.</p>
+${button(url, "비밀번호 재설정")}
+<p style="${NOTE}">본인이 변경했다면 이 메일을 무시하셔도 됩니다.</p>`,
+  });
+  return { subject: `[${SITE_NAME}] 비밀번호가 변경되었습니다`, text, html };
+}
+
 export function signupRejectedEmail(nickname: string): Mail {
   const url = `${SITE_ORIGIN}/signup`;
   const text = `${nickname}님, 이번 가입 신청은 승인되지 않았습니다.\n\n같은 이메일로 다시 신청할 수 있습니다.\n${url}`;
