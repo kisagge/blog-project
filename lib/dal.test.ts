@@ -10,6 +10,7 @@ import {
 } from "vitest";
 import { setupTestDb } from "@/lib/test-db";
 import { encrypt } from "@/lib/jwt";
+import { adminCredentialFingerprint } from "@/lib/admin-credential";
 
 // 세션 쿠키를 모듈 레벨 가변 토큰으로 모킹(시나리오마다 교체).
 let token: string | undefined;
@@ -40,6 +41,12 @@ let approvedId: string;
 let pendingId: string;
 
 const exp = "2099-01-01T00:00:00.000Z";
+
+// 관리자 시스템 계정의 현재 세션 버전(없으면 만들어서).
+async function adminVersion(): Promise<number> {
+  const { ensureAdminUser } = await import("@/lib/admin-user");
+  return (await ensureAdminUser()).sessionVersion;
+}
 
 // React cache()가 무인자 함수를 메모이즈할 수 있어, 세션 상태 시나리오마다 dal을 새로 import.
 async function freshDal(): Promise<Dal> {
@@ -191,11 +198,54 @@ describe("dal", () => {
   });
 
   test("admin: role admin, verifySession 통과", async () => {
-    token = await encrypt({ role: "admin", expiresAt: exp });
+    vi.stubEnv("ADMIN_PASSWORD", "correct-horse");
+    token = await encrypt({
+      role: "admin",
+      sv: await adminVersion(),
+      kf: adminCredentialFingerprint(process.env),
+      expiresAt: exp,
+    });
     const dal = await freshDal();
     expect(await dal.getViewerRole()).toBe("admin");
     expect(await dal.verifySession()).toMatchObject({ role: "admin" });
     expect(redirectMock).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+  });
+
+  test("admin: ADMIN_PASSWORD를 바꾸면 기존 관리자 세션 무효", async () => {
+    vi.stubEnv("ADMIN_PASSWORD", "old-password");
+    token = await encrypt({
+      role: "admin",
+      sv: await adminVersion(),
+      kf: adminCredentialFingerprint(process.env),
+      expiresAt: exp,
+    });
+    vi.stubEnv("ADMIN_PASSWORD", "new-password");
+    const dal = await freshDal();
+    expect(await dal.getViewerRole()).toBe("anon");
+    await expect(dal.verifySession()).rejects.toThrow("NEXT_REDIRECT");
+    vi.unstubAllEnvs();
+  });
+
+  test("admin: 지문 없는 옛 관리자 토큰은 무효(배포 후 1회 재로그인)", async () => {
+    token = await encrypt({ role: "admin", expiresAt: exp });
+    const dal = await freshDal();
+    expect(await dal.getViewerRole()).toBe("anon");
+  });
+
+  test("admin: 모든 기기 로그아웃(버전 +1) 후 옛 관리자 토큰 무효", async () => {
+    vi.stubEnv("ADMIN_PASSWORD", "correct-horse");
+    token = await encrypt({
+      role: "admin",
+      sv: await adminVersion(),
+      kf: adminCredentialFingerprint(process.env),
+      expiresAt: exp,
+    });
+    const { bumpAdminSessionVersion } = await import("@/lib/admin-user");
+    await bumpAdminSessionVersion();
+    const dal = await freshDal();
+    expect(await dal.getViewerRole()).toBe("anon");
+    vi.unstubAllEnvs();
   });
 
   test("비admin: verifySession이 redirect('/login') throw", async () => {

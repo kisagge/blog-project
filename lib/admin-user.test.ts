@@ -46,3 +46,27 @@ describe("예약 관리자 이메일 선점 방지", () => {
     expect(a.status).toBe("approved");
   });
 });
+
+describe("관리자 세션 버전·TOTP 스텝", () => {
+  test("bumpAdminSessionVersion: 버전 +1 후 새 값", async () => {
+    const before = (await m.ensureAdminUser()).sessionVersion;
+    expect(await m.bumpAdminSessionVersion()).toBe(before + 1);
+    expect(await m.getAdminSessionVersion()).toBe(before + 1);
+  });
+
+  test("consumeTotpStep: 한 스텝은 한 번만, 이미 쓴 것보다 이전 스텝도 거부", async () => {
+    await m.ensureAdminUser();
+    expect(await m.consumeTotpStep(1000)).toBe(true);
+    expect(await m.consumeTotpStep(1000)).toBe(false); // 같은 코드 재사용
+    expect(await m.consumeTotpStep(999)).toBe(false); // 이전 코드
+    expect(await m.consumeTotpStep(1001)).toBe(true);
+  });
+
+  test("consumeTotpStep: 동시에 같은 스텝을 내도 하나만 성공(원자적)", async () => {
+    await m.ensureAdminUser();
+    const r = await Promise.all(
+      Array.from({ length: 5 }, () => m.consumeTotpStep(2000)),
+    );
+    expect(r.filter(Boolean)).toHaveLength(1);
+  });
+});

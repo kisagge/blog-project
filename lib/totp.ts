@@ -35,18 +35,26 @@ function hotp(key: Buffer, counter: number): string {
   return (bin % 1_000_000).toString().padStart(6, "0");
 }
 
-// 코드 검증. 시계 오차 허용(window 스텝, 기본 ±1 = ±30초).
-export function verifyTotp(
+const STEP_S = 30;
+
+// 현재 시각의 코드(테스트·로컬 확인용).
+export function generateTotp(secretBase32: string, now: number = Date.now()) {
+  return hotp(base32Decode(secretBase32), Math.floor(now / 1000 / STEP_S));
+}
+
+// 코드가 맞으면 그 코드의 스텝(30초 단위 카운터), 아니면 null. 시계 오차 허용(window 스텝, 기본 ±1 = ±30초).
+// 스텝을 돌려주는 이유: 같은 코드(=같은 스텝)를 두 번 쓰지 못하게 호출부가 사용한 스텝을 기록한다.
+export function matchTotpStep(
   secretBase32: string,
   code: string,
   now: number = Date.now(),
   window = 1,
-): boolean {
+): number | null {
   const c = code.trim();
-  if (!/^\d{6}$/.test(c)) return false;
+  if (!/^\d{6}$/.test(c)) return null;
   const key = base32Decode(secretBase32);
-  if (key.length === 0) return false;
-  const step = Math.floor(now / 1000 / 30);
+  if (key.length === 0) return null;
+  const step = Math.floor(now / 1000 / STEP_S);
   const target = Buffer.from(c);
   for (let w = -window; w <= window; w++) {
     const counter = step + w;
@@ -56,7 +64,17 @@ export function verifyTotp(
       candidate.length === target.length &&
       timingSafeEqual(candidate, target)
     )
-      return true;
+      return counter;
   }
-  return false;
+  return null;
+}
+
+// 코드 검증(재사용 여부는 보지 않음 — 로그인은 matchTotpStep + 스텝 기록을 쓴다).
+export function verifyTotp(
+  secretBase32: string,
+  code: string,
+  now: number = Date.now(),
+  window = 1,
+): boolean {
+  return matchTotpStep(secretBase32, code, now, window) !== null;
 }

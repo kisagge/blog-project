@@ -1,7 +1,14 @@
 import { SignJWT, jwtVerify } from "jose";
 
 export type SessionPayload =
-  | { role: "admin"; expiresAt: string }
+  | {
+      role: "admin";
+      // 관리자 세션 버전(시스템 계정 User.sessionVersion)과 자격증명 지문(lib/admin-credential).
+      // 둘 중 하나라도 현재 값과 다르면 무효 — "모든 기기 로그아웃"·env 비밀번호 교체 시.
+      sv?: number;
+      kf?: string;
+      expiresAt: string;
+    }
   | {
       role: "member";
       userId: string;

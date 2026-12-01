@@ -31,6 +31,36 @@ export async function ensureAdminUser() {
   });
 }
 
+// 관리자 세션 버전(시스템 계정 행). 행이 없으면 0 — 토큰의 sv와 비교한다.
+export async function getAdminSessionVersion(): Promise<number> {
+  const u = await prisma.user.findUnique({
+    where: { email: ADMIN_EMAIL },
+    select: { sessionVersion: true },
+  });
+  return u?.sessionVersion ?? 0;
+}
+
+// "모든 기기에서 로그아웃": 버전 +1로 기존 관리자 토큰을 모두 무효화하고 새 버전을 돌려준다.
+export async function bumpAdminSessionVersion(): Promise<number> {
+  await ensureAdminUser();
+  const u = await prisma.user.update({
+    where: { email: ADMIN_EMAIL },
+    data: { sessionVersion: { increment: 1 } },
+    select: { sessionVersion: true },
+  });
+  return u.sessionVersion;
+}
+
+// TOTP 스텝 사용 처리: 기록된 스텝보다 클 때만 갱신(조건부 update 한 번 — 동시 요청도 하나만 성공).
+// 같은 코드를 다시 쓰거나(엿본 코드를 30~90초 안에 재사용) 더 이전 코드를 내면 false.
+export async function consumeTotpStep(step: number): Promise<boolean> {
+  const { count } = await prisma.user.updateMany({
+    where: { email: ADMIN_EMAIL, totpLastStep: { lt: step } },
+    data: { totpLastStep: step },
+  });
+  return count === 1;
+}
+
 // 이미 있을 때만 id(없으면 null — 조회만, 만들지 않음).
 export async function findAdminUserId(): Promise<string | null> {
   const u = await prisma.user.findUnique({
