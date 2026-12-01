@@ -6,13 +6,22 @@ import { decrypt, SESSION_COOKIE, type SessionPayload } from "@/lib/jwt";
 
 type MemberSession = Extract<SessionPayload, { role: "member" }>;
 import { prisma } from "@/lib/prisma";
+import { getAdminSessionVersion } from "@/lib/admin-user";
+import { adminCredentialFingerprint } from "@/lib/admin-credential";
 import type { ViewerRole } from "@/lib/visibility";
 
-// 토큰 + (회원이면) DB 상태를 요청당 1회 확인. JWT만 믿으면 차단·비번 재설정 후에도
+// 토큰 + DB 상태(회원: 버전·상태, 관리자: 버전·자격증명 지문)를 요청당 1회 확인. JWT만 믿으면 차단·비번 재설정 후에도
 // 남은 토큰으로 최대 7일 회원 글을 볼 수 있었다 → 회원 행이 없거나 세션 버전이 다르면 세션 무효.
 const verifiedSession = cache(async () => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const s = await decrypt(token);
+  if (s?.role === "admin") {
+    // 관리자: env 자격증명이 바뀌었거나(지문 불일치·옛 토큰) "모든 기기 로그아웃"으로 버전이 올랐으면 무효.
+    const valid =
+      s.kf === adminCredentialFingerprint(process.env) &&
+      (s.sv ?? 0) === (await getAdminSessionVersion());
+    return { session: valid ? s : undefined, status: null };
+  }
   if (s?.role !== "member") return { session: s, status: null };
   const u = await prisma.user.findUnique({
     where: { id: s.userId },

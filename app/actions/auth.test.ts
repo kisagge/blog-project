@@ -4,6 +4,10 @@ vi.mock("@/lib/session", () => ({
   createAdminSession: vi.fn(),
   deleteSession: vi.fn(),
 }));
+vi.mock("@/lib/admin-user", () => ({
+  ensureAdminUser: vi.fn(async () => ({ sessionVersion: 4 })),
+  consumeTotpStep: vi.fn(async () => true),
+}));
 vi.mock("@/lib/client-ip", () => ({
   getClientIp: vi.fn(async () => "1.2.3.4"),
 }));
@@ -18,6 +22,8 @@ import { createAdminSession } from "@/lib/session";
 import { getClientIp } from "@/lib/client-ip";
 import { ACTION_LIMITS, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { formData } from "@/test/helpers";
+import { consumeTotpStep } from "@/lib/admin-user";
+import { generateTotp } from "@/lib/totp";
 
 const cas = vi.mocked(createAdminSession);
 const gci = vi.mocked(getClientIp);
@@ -26,6 +32,7 @@ beforeEach(() => {
   vi.stubEnv("ADMIN_PASSWORD", "correct-horse");
   vi.stubEnv("ADMIN_TOTP_SECRET", "");
   cas.mockClear();
+  vi.mocked(consumeTotpStep).mockClear();
 });
 
 describe("관리자 login", () => {
@@ -35,6 +42,7 @@ describe("관리자 login", () => {
       login(undefined, formData({ password: "correct-horse" })),
     ).rejects.toThrow("NEXT_REDIRECT");
     expect(cas).toHaveBeenCalledTimes(1);
+    expect(cas).toHaveBeenCalledWith(4); // 시스템 계정의 현재 세션 버전으로 발급
   });
 
   test("틀린 비밀번호 → 에러, 세션 없음", async () => {
@@ -65,5 +73,46 @@ describe("관리자 login", () => {
       error: TOO_MANY_REQUESTS,
     });
     expect(cas).not.toHaveBeenCalled();
+  });
+});
+
+describe("관리자 login — 2단계 인증 코드 재사용 방지", () => {
+  const SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  beforeEach(() => {
+    vi.stubEnv("ADMIN_TOTP_SECRET", SECRET);
+  });
+
+  test("맞는 비밀번호·코드 → 코드의 스텝을 사용 처리하고 로그인", async () => {
+    gci.mockResolvedValue("totp-ok");
+    const code = generateTotp(SECRET, Date.now());
+    await expect(
+      login(undefined, formData({ password: "correct-horse", code })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    expect(consumeTotpStep).toHaveBeenCalledWith(
+      Math.floor(Date.now() / 30_000),
+    );
+    expect(cas).toHaveBeenCalledTimes(1);
+  });
+
+  test("이미 쓴 코드(스텝 사용 처리 실패) → 거부, 세션 없음", async () => {
+    gci.mockResolvedValue("totp-replay");
+    vi.mocked(consumeTotpStep).mockResolvedValueOnce(false);
+    const code = generateTotp(SECRET, Date.now());
+    expect(
+      await login(undefined, formData({ password: "correct-horse", code })),
+    ).toEqual({
+      error:
+        "이미 사용한 인증 코드입니다. 다음 코드가 표시되면 다시 입력하세요.",
+    });
+    expect(cas).not.toHaveBeenCalled();
+  });
+
+  test("비밀번호가 틀리면 코드를 사용 처리하지 않음(남이 관리자 코드를 소모시키지 못하게)", async () => {
+    gci.mockResolvedValue("totp-wrongpw");
+    const code = generateTotp(SECRET, Date.now());
+    expect(
+      await login(undefined, formData({ password: "nope", code })),
+    ).toEqual({ error: "비밀번호 또는 인증 코드가 올바르지 않습니다." });
+    expect(consumeTotpStep).not.toHaveBeenCalled();
   });
 });

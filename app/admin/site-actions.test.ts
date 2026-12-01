@@ -2,6 +2,7 @@ import { vi } from "vitest";
 vi.mock("@/lib/dal", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/session", () => ({ createAdminSession: vi.fn() }));
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { setupTestDb } from "@/lib/test-db";
 
@@ -49,5 +50,31 @@ describe("saveAboutAction", () => {
     expect(res?.error).toMatch(/이하로 입력/);
     const row = await prisma.siteConfig.findUnique({ where: { id: 1 } });
     expect(row?.aboutContent).toBe("# 소개\n\n반가워요"); // 이전 값 유지
+  });
+});
+
+describe("logoutOtherAdminSessionsAction", () => {
+  test("관리자 세션 버전 +1(다른 기기 관리자 세션 무효) → 이 기기는 새 버전으로 재발급 + 감사 로그", async () => {
+    const { logoutOtherAdminSessionsAction } =
+      await import("@/app/admin/site-actions");
+    const { verifySession } = await import("@/lib/dal");
+    const { logAudit } = await import("@/lib/audit");
+    const { createAdminSession } = await import("@/lib/session");
+    const { ensureAdminUser, getAdminSessionVersion } =
+      await import("@/lib/admin-user");
+    const before = (await ensureAdminUser()).sessionVersion;
+
+    await expect(logoutOtherAdminSessionsAction(undefined)).resolves.toEqual({
+      done: true,
+    });
+    expect(verifySession).toHaveBeenCalled();
+    expect(await getAdminSessionVersion()).toBe(before + 1);
+    expect(createAdminSession).toHaveBeenCalledWith(before + 1);
+    expect(logAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "admin.sessions",
+        targetType: "admin",
+      }),
+    );
   });
 });

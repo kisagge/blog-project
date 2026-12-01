@@ -25,6 +25,7 @@ import {
   deleteSession,
 } from "@/lib/session";
 import { decrypt } from "@/lib/jwt";
+import { adminCredentialFingerprint } from "@/lib/admin-credential";
 
 beforeEach(() => {
   store = new Map();
@@ -49,13 +50,19 @@ describe("session", () => {
     });
   });
 
-  test("createAdminSession: role admin", async () => {
-    await createAdminSession();
-    expect((await decrypt(store.get("session")!.value))?.role).toBe("admin");
+  test("createAdminSession: role admin + 세션 버전 + 자격증명 지문", async () => {
+    vi.stubEnv("ADMIN_PASSWORD", "correct-horse");
+    await createAdminSession(3);
+    expect(await decrypt(store.get("session")!.value)).toMatchObject({
+      role: "admin",
+      sv: 3,
+      kf: adminCredentialFingerprint(process.env),
+    });
+    vi.unstubAllEnvs();
   });
 
   test("deleteSession: session 쿠키 삭제", async () => {
-    await createAdminSession();
+    await createAdminSession(0);
     await deleteSession();
     expect(deleted).toContain("session");
     expect(store.has("session")).toBe(false);

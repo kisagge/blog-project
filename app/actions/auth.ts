@@ -1,7 +1,8 @@
 "use server";
 import { redirect } from "next/navigation";
 import { createAdminSession, deleteSession } from "@/lib/session";
-import { verifyTotp } from "@/lib/totp";
+import { matchTotpStep } from "@/lib/totp";
+import { consumeTotpStep, ensureAdminUser } from "@/lib/admin-user";
 import { safeEqual } from "@/lib/safe-equal";
 import { clientIpKey } from "@/lib/form-guard";
 import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
@@ -26,16 +27,25 @@ export async function login(
   // 미설정이면 비밀번호만으로 동작(롤아웃 중 잠김 방지).
   const secret = process.env.ADMIN_TOTP_SECRET;
   const okPassword = passwordMatches(password);
-  const okCode =
-    !secret || verifyTotp(secret, String(formData.get("code") ?? ""));
-  if (!okPassword || !okCode) {
+  const step = secret
+    ? matchTotpStep(secret, String(formData.get("code") ?? ""))
+    : null;
+  if (!okPassword || (secret && step === null)) {
     return {
       error: secret
         ? "비밀번호 또는 인증 코드가 올바르지 않습니다."
         : "비밀번호가 올바르지 않습니다.",
     };
   }
-  await createAdminSession();
+  // 시스템 계정 행(세션 버전·사용한 TOTP 스텝 보관)이 없으면 먼저 만든다 — 첫 로그인에 잠기지 않게.
+  const admin = await ensureAdminUser();
+  // 같은 코드 재사용 방지: 비밀번호까지 맞을 때만 스텝을 사용 처리(남이 코드를 소모시키지 못하게).
+  if (step !== null && !(await consumeTotpStep(step)))
+    return {
+      error:
+        "이미 사용한 인증 코드입니다. 다음 코드가 표시되면 다시 입력하세요.",
+    };
+  await createAdminSession(admin.sessionVersion);
   redirect("/admin");
 }
 

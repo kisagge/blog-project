@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { verifyTotp } from "@/lib/totp";
+import { generateTotp, matchTotpStep, verifyTotp } from "@/lib/totp";
 
 // RFC 6238 테스트 시크릿("12345678901234567890")의 base32.
 const SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
@@ -31,5 +31,17 @@ describe("verifyTotp", () => {
     expect(verifyTotp(SECRET, "287082", 89_000)).toBe(true); // step 2
     // ±2 스텝(60초 초과)은 거부
     expect(verifyTotp(SECRET, "287082", 120_000)).toBe(false);
+  });
+});
+
+describe("matchTotpStep / generateTotp", () => {
+  test("맞은 코드의 스텝(30초 단위 카운터)을 돌려줌 — 재사용 방지 기록용", () => {
+    expect(matchTotpStep(SECRET, "287082", 59_000)).toBe(1);
+    expect(matchTotpStep(SECRET, "287082", 29_000)).toBe(1); // 시계 오차 허용 범위에서도 코드의 스텝
+    expect(matchTotpStep(SECRET, "000000", 59_000)).toBeNull();
+  });
+  test("generateTotp는 검증과 같은 코드", () => {
+    expect(generateTotp(SECRET, 59_000)).toBe("287082");
+    expect(generateTotp(SECRET, 1234567890_000)).toBe("005924");
   });
 });

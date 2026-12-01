@@ -4,6 +4,7 @@ import {
   setSitePublic,
   setAdminNicknameAction,
 } from "@/app/admin/site-actions";
+import AdminSessionsForm from "./admin-sessions-form";
 
 export const metadata = { title: "설정 · 관리자" };
 
@@ -67,6 +68,7 @@ export default async function AdminSettingsPage() {
           </button>
         </form>
       </div>
+      <AdminSessionsForm />
     </section>
   );
 }
