@@ -1,6 +1,12 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { setupTestDb } from "@/lib/test-db";
 import { makeUser } from "@/lib/test-factories";
+
+// 팔로워 새 글 알림은 호출 시점만 확인(알림 생성 자체는 notifications 테스트에서).
+const { notifyFollowersNewPost } = vi.hoisted(() => ({
+  notifyFollowersNewPost: vi.fn(async () => {}),
+}));
+vi.mock("@/lib/notifications", () => ({ notifyFollowersNewPost }));
 
 type M = typeof import("@/lib/member-posts");
 type Prisma = (typeof import("@/lib/prisma"))["prisma"];
@@ -207,5 +213,48 @@ describe("member-posts 삭제", () => {
     expect(await m.deleteMyPost(userId, row!.id)).toMatchObject({ ok: true });
     expect(await prisma.feed.findFirst({ where: { id: row!.id } })).toBeNull();
     void r;
+  });
+});
+
+describe("팔로워 새 글 알림 시점", () => {
+  test("바로 게시·임시저장→게시는 알림, 게시된 글 수정·임시저장은 알림 없음", async () => {
+    const author = (await makeUser(prisma)).id;
+    notifyFollowersNewPost.mockClear();
+
+    const direct = await m.publishPost(author, { title: "바로", content: "c" });
+    if (!direct.ok) throw new Error(direct.error);
+    const directRow = await prisma.feed.findFirstOrThrow({
+      where: { slug: direct.value.slug },
+    });
+    expect(notifyFollowersNewPost).toHaveBeenLastCalledWith(directRow.id);
+
+    const draft = await m.saveDraft(author, { title: "초안", content: "c" });
+    if (!draft.ok) throw new Error(draft.error);
+    expect(notifyFollowersNewPost).toHaveBeenCalledTimes(1); // 임시저장은 알림 없음
+    await m.publishPost(author, {
+      id: draft.value.id,
+      title: "초안",
+      content: "c",
+    });
+    expect(notifyFollowersNewPost).toHaveBeenLastCalledWith(draft.value.id);
+    expect(notifyFollowersNewPost).toHaveBeenCalledTimes(2);
+
+    await m.publishPost(author, {
+      id: directRow.id,
+      title: "고침",
+      content: "c2",
+    });
+    expect(notifyFollowersNewPost).toHaveBeenCalledTimes(2); // 수정은 알림 없음
+  });
+
+  test("알림이 실패해도 게시는 성공", async () => {
+    const author = (await makeUser(prisma)).id;
+    notifyFollowersNewPost.mockRejectedValueOnce(new Error("push down"));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const r = await m.publishPost(author, { title: "실패해도", content: "c" });
+    expect(r.ok).toBe(true);
+    await new Promise((res) => setTimeout(res, 0));
+    expect(err).toHaveBeenCalledWith("[notify:followed-post]", "push down");
+    err.mockRestore();
   });
 });

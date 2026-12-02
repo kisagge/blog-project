@@ -11,6 +11,7 @@ export default function NotificationPrefsForm({
     onComment: boolean;
     onMention: boolean;
     onFollow: boolean;
+    onFollowedPost: boolean;
   };
 }) {
   const [state, action, pending] = useActionState<NotifPrefsState, FormData>(
@@ -22,11 +23,13 @@ export default function NotificationPrefsForm({
   const [onComment, setOnComment] = useState(prefs.onComment);
   const [onMention, setOnMention] = useState(prefs.onMention);
   const [onFollow, setOnFollow] = useState(prefs.onFollow);
+  const [onFollowedPost, setOnFollowedPost] = useState(prefs.onFollowedPost);
   const dirty =
     onReply !== prefs.onReply ||
     onComment !== prefs.onComment ||
     onMention !== prefs.onMention ||
-    onFollow !== prefs.onFollow;
+    onFollow !== prefs.onFollow ||
+    onFollowedPost !== prefs.onFollowedPost;
 
   return (
     <form action={action} className="flex w-full max-w-md flex-col gap-5">
@@ -92,10 +95,25 @@ export default function NotificationPrefsForm({
             </span>
           </span>
         </label>
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="onFollowedPost"
+            checked={onFollowedPost}
+            onChange={(e) => setOnFollowedPost(e.target.checked)}
+            className="mt-0.5 h-4 w-4"
+          />
+          <span>
+            <span className="font-medium">팔로우한 회원의 새 글</span>
+            <span className="block text-zinc-500">
+              내가 팔로우한 회원이 새 글을 게시하면 알림을 받습니다.
+            </span>
+          </span>
+        </label>
       </fieldset>
 
       {state?.done && (
-        <p role="status" className="text-sm text-green-600">
+        <p role="status" className="text-sm text-green-700 dark:text-green-400">
           알림 설정을 저장했습니다.
         </p>
       )}

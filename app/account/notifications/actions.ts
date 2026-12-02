@@ -18,6 +18,7 @@ export async function updateNotificationPrefsAction(
     onComment: formData.get("onComment") === "on",
     onMention: formData.get("onMention") === "on",
     onFollow: formData.get("onFollow") === "on",
+    onFollowedPost: formData.get("onFollowedPost") === "on",
   });
   revalidatePath("/account/notifications");
   return { done: true };

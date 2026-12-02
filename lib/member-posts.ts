@@ -6,6 +6,8 @@ import { parseTags, setFeedTags } from "@/lib/tags";
 import { bodyChanged } from "@/lib/feed-dates";
 import { FEED_LATEST_ORDER } from "@/lib/feeds";
 import type { ValueResult } from "@/lib/result";
+import { notifyFollowersNewPost } from "@/lib/notifications";
+import { swallow } from "@/lib/log";
 
 // 회원 글 가드.
 export const DRAFT_LIMIT = 3; // 회원당 동시 임시저장 최대 개수
@@ -174,6 +176,7 @@ export async function publishPost(
     const quota = await dailyQuotaError(userId);
     if (quota) return { ok: false, error: quota };
     const feed = await createMemberFeed(userId, input, "published");
+    notifyNewPost(feed.id);
     return { ok: true, value: { slug: feed.slug } };
   }
   const row = await findOwnPost(userId, input.id);
@@ -191,9 +194,15 @@ export async function publishPost(
       where: { id: row.id },
       data: { ...next, status: "published", publishedAt: new Date() },
     });
+    notifyNewPost(row.id);
   }
   await replaceTags(row.id, input.tags);
   return { ok: true, value: { slug: row.slug } };
+}
+
+// 새로 게시된 글을 팔로워에게 알림(fire-and-forget — 알림 실패가 게시를 막지 않게). 수정 게시는 호출 안 함.
+function notifyNewPost(feedId: string) {
+  void notifyFollowersNewPost(feedId).catch(swallow("notify:followed-post"));
 }
 
 // 본인 글 삭제(draft·published 공용).

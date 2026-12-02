@@ -17,6 +17,7 @@ describe("NotificationPrefsForm 저장 버튼 dirty 비활성화", () => {
           onComment: true,
           onMention: true,
           onFollow: true,
+          onFollowedPost: true,
         }}
       />,
     );
@@ -29,5 +30,28 @@ describe("NotificationPrefsForm 저장 버튼 dirty 비활성화", () => {
 
     fireEvent.click(replyCb); // false → true (초기로 원복)
     expect(save).toBeDisabled();
+  });
+});
+
+describe("팔로우한 회원의 새 글 알림 설정", () => {
+  test("체크박스가 이름표와 연결, 초기값 반영, 토글하면 저장 활성", () => {
+    render(
+      <NotificationPrefsForm
+        prefs={{
+          onReply: true,
+          onComment: true,
+          onMention: true,
+          onFollow: true,
+          onFollowedPost: false,
+        }}
+      />,
+    );
+    const cb = screen.getByRole("checkbox", {
+      name: /팔로우한 회원의 새 글/,
+    });
+    expect(cb).toHaveAttribute("name", "onFollowedPost");
+    expect(cb).not.toBeChecked();
+    fireEvent.click(cb);
+    expect(screen.getByRole("button", { name: "저장" })).toBeEnabled();
   });
 });
