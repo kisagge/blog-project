@@ -219,6 +219,28 @@ tar -tzf uploads.tar.gz | head                                    # uploads/<uui
 - 정기 점검: 분기마다 한 번 위 복원 절차로 최신 사본이 열리는지(`integrity_check` = ok) 확인 권장.
 - **마이그레이션**: 새 마이그레이션이 포함된 이미지가 뜨면 컨테이너 entrypoint의 `prisma migrate deploy`가 자동 적용.
 
+### 7-2. 장애 알림
+
+**GitHub 이슈 알림 (설정 불필요)** — 문제가 생기면 저장소에 라벨 `incident` 이슈가 **저장소 주인을 담당자로** 열려 메일·GitHub 앱 푸시로 온다. 제목은 `[장애:<키>] …`라 같은 장애는 한 이슈에 모이고(다시 실패하면 댓글로 누적), 복구되면 댓글을 남기고 자동으로 닫힌다. 스크립트: `scripts/incident.sh`.
+
+| 키       | 언제 열림                                                               | 언제 닫힘      | 워크플로                  |
+| -------- | ----------------------------------------------------------------------- | -------------- | ------------------------- |
+| `deploy` | main 배포의 test·build·deploy 중 하나라도 실패(자동 롤백돼도 실패로 봄) | 다음 배포 성공 | `Deploy`의 `notify` 잡    |
+| `backup` | 매일 DB 백업 실패                                                       | 다음 백업 성공 | `DB Backup`의 `notify` 잡 |
+| `site`   | 하루 1회 점검에서 `/api/health`가 3회 연속 실패                         | 다음 점검 정상 | `Ops Check`               |
+| `cert`   | HTTPS 인증서가 **14일 안에 만료**(또는 인증서를 못 받음)                | 갱신 확인      | `Ops Check`               |
+
+- 알림이 오는지 확인: `gh workflow run ops-check.yml -R kisagge/blog-project -f test=true` → `[장애:test] 알림 테스트` 이슈가 열렸다가 바로 닫힌다(메일·앱 알림 확인).
+- **GitHub 예약 실행은 이 레포에서 5~14시간 늦게 돈다**(실측: 04:00 KST 예정 백업이 오후~밤에 실행). 그래서 `Ops Check`는 인증서 만료처럼 **며칠 단위 점검용**이고, 분 단위 다운 감지는 아래 외부 감시가 맡는다. 또한 공개 저장소의 예약 워크플로는 **60일간 저장소 활동이 없으면 GitHub이 꺼 버린다** — 오래 커밋이 없으면 Actions 탭에서 다시 켤 것.
+
+**외부 감시 서비스 (분 단위 다운 감지, 1회 설정)** — 서버가 통째로 죽거나 네트워크가 끊겨도 알 수 있도록 서버 밖에서 감시한다. 예: [UptimeRobot](https://uptimerobot.com) 무료 플랜.
+
+1. 가입 후 **Add New Monitor** → 유형 **HTTP(s)**
+2. URL `https://by-jang-blog.xyz/api/health`, 간격 **5분**
+   - 이 경로는 DB 핑까지 확인해 DB가 죽으면 503을 돌려준다. 앱의 요청 제한(proxy)·방문 기록에서 제외돼 있어 감시 요청이 통계나 한도에 섞이지 않는다.
+3. 알림 연락처(Alert Contacts)에 메일, 필요하면 모바일 앱 푸시 추가
+4. (선택) 같은 서비스의 SSL 만료 알림을 켜도 된다 — `Ops Check`의 `cert`와 겹쳐도 무방
+
 ## 트러블슈팅
 
 - `deploy` job만 실패: `SSH_HOST/SSH_USER/SSH_KEY` 시크릿 누락/오타, 또는 서버 방화벽 22 차단 확인.

@@ -1,0 +1,40 @@
+name: Ops Check
+
+# 하루 1회 사이트 헬스·HTTPS 인증서 만료 점검 → 문제면 GitHub 장애 이슈(라벨 incident), 정상이면 닫는다.
+# 분 단위 다운 감지는 외부 감시 서비스 몫(docs/deploy/lightsail.md "장애 알림") — GitHub 예약 실행은
+# 이 레포에서 5~14시간 늦게 돈다(실측). 인증서 만료처럼 며칠 단위 점검엔 충분하다.
+# 수동 실행에서 test를 켜면 알림 테스트 이슈를 열고 바로 닫는다(메일·앱 알림이 오는지 확인용).
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "알림 테스트(테스트 이슈를 열고 바로 닫음)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      INCIDENT_ASSIGNEE: ${{ github.repository_owner }} # 담당자로 지정해야 메일·앱 알림이 간다
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - name: 알림 테스트
+        if: inputs.test
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          sh scripts/incident.sh open test "알림 테스트" "수동 실행한 알림 테스트입니다 — $RUN_URL"
+          sh scripts/incident.sh resolve test "알림 테스트 완료 — 자동으로 닫습니다."
+      - name: 사이트·인증서 점검
+        run: sh scripts/site-check.sh

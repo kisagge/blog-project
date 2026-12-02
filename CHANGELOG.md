@@ -2,6 +2,13 @@
 
 이 프로젝트의 주요 변경을 기록합니다. 형식은 [Keep a Changelog](https://keepachangelog.com/ko/)를 따르며, 버전은 [유의적 버전](https://semver.org/lang/ko/)(pre-1.0: feat=minor, fix/chore=patch)을 사용합니다. 세부 커밋 이력은 git 로그를 참고하세요. 0.55.0 이후 항목의 링크는 해당 변경의 PR입니다.
 
+## [0.123.0] - 2026-12-02
+
+### Added
+
+- **장애 알림**: 배포 실패(자동 롤백 포함)·DB 백업 실패·하루 1회 점검(사이트 헬스, HTTPS 인증서 14일 내 만료) 문제를 라벨 `incident` GitHub 이슈로 알림(저장소 주인 담당 → 메일·앱 푸시). 같은 장애는 한 이슈에 누적, 복구되면 자동으로 닫힘. 수동 알림 테스트: `gh workflow run ops-check.yml -f test=true`
+- 배포 문서: 외부 감시 서비스(UptimeRobot 등)로 분 단위 다운 감지 설정법 — GitHub 예약 실행은 이 레포에서 5~14시간 늦게 돌아 실시간 감시에 쓰지 않음
+
 ## [0.122.0] - 2026-12-02
 
 ### Added
