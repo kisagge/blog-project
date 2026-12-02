@@ -114,3 +114,39 @@ jobs:
           done
           echo "::error::배포 후 https://by-jang-blog.xyz/api/health 응답 실패"
           exit 1
+
+  # 장애 알림: main 배포(push·수동)가 어느 단계에서든 실패하면 GitHub 장애 이슈(라벨 incident)를 열고
+  # (이미 열려 있으면 댓글로 누적), 이후 배포가 성공하면 닫는다. 자동 롤백돼도 배포 잡은 실패라 알림 대상.
+  notify:
+    needs: [test, build-and-push, deploy]
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - name: 실패면 장애 이슈, 성공이면 닫기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INCIDENT_ASSIGNEE: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ needs.test.result }} ${{ needs.build-and-push.result }} ${{ needs.deploy.result }}
+          DEPLOY_RESULT: ${{ needs.deploy.result }}
+          SHA: ${{ github.sha }}
+        run: |
+          echo "결과(test build deploy): $RESULTS"
+          case " $RESULTS " in
+            *" failure "*)
+              sh scripts/incident.sh open deploy "배포 실패" "커밋 \`${SHA:0:7}\` 배포 실패 (test·build·deploy: $RESULTS)
+
+          로그: $RUN_URL
+          deploy 단계 실패면 자동 롤백 여부를 로그의 \`::error::\` 줄에서 확인하세요(\`이전 버전으로 롤백했습니다\` / \`롤백도 실패\`)." ;;
+            *)
+              if [ "$DEPLOY_RESULT" = success ]; then
+                sh scripts/incident.sh resolve deploy "커밋 \`${SHA:0:7}\` 배포 성공 — 복구 확인. $RUN_URL"
+              fi ;;
+          esac

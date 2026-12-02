@@ -98,3 +98,28 @@ jobs:
           path: ${{ env.UPLOADS }}.age
           retention-days: 90
           if-no-files-found: error
+
+  # 장애 알림: 백업이 실패하면 GitHub 장애 이슈(라벨 incident)를 열고, 이후 백업이 성공하면 닫는다.
+  notify:
+    needs: backup
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+      - name: 실패면 장애 이슈, 성공이면 닫기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INCIDENT_ASSIGNEE: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT: ${{ needs.backup.result }}
+        run: |
+          case "$RESULT" in
+            failure) sh scripts/incident.sh open backup "DB 백업 실패" "DB 백업 워크플로 실패 — $RUN_URL" ;;
+            success) sh scripts/incident.sh resolve backup "백업 성공 — 복구 확인. $RUN_URL" ;;
+          esac

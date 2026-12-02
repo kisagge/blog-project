@@ -97,6 +97,8 @@ GitHub Actions: test → build-and-push(GHCR, :sha) → deploy(SSH: scripts/depl
 
 DB는 매일 04:00 KST `DB Backup` 워크플로가 서버에 백업(14일 회전)하고, **age 공개키로 암호화한 사본을 GitHub 아티팩트로 90일 보관**한다(공개키 시크릿 `BACKUP_AGE_RECIPIENT`, 복원 절차는 배포 문서 7-1). 계속 쌓이는 기록(조회 180일·알림·감사 로그 1년·재설정 코드 1일)은 앱이 하루 1회 정리한다(`lib/retention.ts`).
 
+**장애 알림**: 배포·백업 실패, 하루 1회 점검(`Ops Check` — 사이트 헬스·HTTPS 인증서 14일 내 만료)의 문제는 라벨 `incident` GitHub 이슈로 열리고(저장소 주인 담당 → 메일·앱 알림) 복구되면 자동으로 닫힌다(`scripts/incident.sh`). 분 단위 다운 감지는 외부 감시 서비스(UptimeRobot 등)로 — 설정은 배포 문서 7-2.
+
 ## 프로젝트 구조
 
 ```
