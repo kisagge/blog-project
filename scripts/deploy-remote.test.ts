@@ -26,16 +26,27 @@ let log: string;
 //  FAKE_HEALTH="starting healthy" → inspect 호출마다 순서대로 헬스 상태(마지막 값 유지).
 //    "none"은 healthcheck 없는 컨테이너(손으로 복사한 옛 compose.yaml), "exited"는 컨테이너 종료
 //  FAKE_PROBE=ok|fail → healthcheck 없을 때 컨테이너 안 /api/health 직접 확인 결과
+//  FAKE_NO_PREV=1 → 이전 컨테이너 없음(첫 배포 — 롤백 대상 없음)
+//  FAKE_DB=same|restored|fail → 롤백 시 DB 확인 단계 결과(스키마 같음 / 백업으로 복원 / 실패)
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_LOG"
 case "$*" in
   "compose ps --status running -q web") [ "\${FAKE_RUNNING:-0}" = 1 ] && echo cid123; exit 0 ;;
   "compose ps -q web") echo cid123; exit 0 ;;
-  "compose exec -T web sh scripts/backup-db.sh") [ "\${FAKE_BACKUP_FAIL:-0}" = 1 ] && exit 1; echo "[backup] ok"; exit 0 ;;
+  "compose ps -aq web") [ "\${FAKE_NO_PREV:-0}" = 1 ] || echo cid123; exit 0 ;;
+  "inspect --format {{.Image}} cid123") echo sha256:prev; exit 0 ;;
+  "compose exec -T web sh scripts/backup-db.sh") [ "\${FAKE_BACKUP_FAIL:-0}" = 1 ] && exit 1; echo "[backup] /data/backups/prod-20261202-000000.db.gz (12K)"; exit 0 ;;
+  "compose run --rm --no-deps -T --entrypoint sh web -s -- "*)
+    case "\${FAKE_DB:-same}" in
+      fail) exit 1 ;;
+      restored) echo "[rollback] 배포 전 백업으로 DB 복원" ;;
+      *) echo "[rollback] 마이그레이션 기록 같음 — DB 유지" ;;
+    esac
+    exit 0 ;;
   "compose -f compose.yaml.new config -q") [ "\${FAKE_CONFIG_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "compose exec -T web node -e"*) [ "\${FAKE_PROBE:-fail}" = ok ] && exit 0; exit 1 ;;
   inspect*)
-    n=$(grep -c '^inspect' "$FAKE_LOG")
+    n=$(grep -c '^inspect --format {{.State' "$FAKE_LOG")
     set -- \${FAKE_HEALTH:-healthy}
     i=1; s=""; for x in "$@"; do s="$x"; [ "$i" -ge "$n" ] && break; i=$((i+1)); done
     case "$s" in exited) echo "exited none" ;; *) echo "running $s" ;; esac
@@ -163,14 +174,110 @@ describe("deploy-remote.sh", () => {
       DEPLOY_SHA: SHA,
       FAKE_RUNNING: "1",
       FAKE_HEALTH: "starting exited",
+      FAKE_NO_PREV: "1", // 롤백 없이 첫 대기만 본다
       DEPLOY_HEALTH_TRIES: "30",
     });
     expect(r.status).not.toBe(0);
     const inspects = readFileSync(log, "utf8")
       .split("\n")
-      .filter((l) => l.startsWith("inspect")).length;
+      .filter((l) => l.startsWith("inspect --format {{.State")).length;
     expect(inspects).toBe(2);
     expect(r.stdout).toContain("exited");
+  });
+
+  describe("자동 롤백", () => {
+    const BACKUP = "/data/backups/prod-20261202-000000.db.gz";
+    const RUN_DB = `compose run --rm --no-deps -T --entrypoint sh web -s -- ${BACKUP}`;
+
+    test("정상 배포면 롤백 단계 없음", () => {
+      const r = deploy({ DEPLOY_SHA: SHA, FAKE_RUNNING: "1" });
+      expect(r.status).toBe(0);
+      expect(indexOf("compose stop web")).toBe(-1);
+      expect(indexOf(`tag sha256:prev ${IMAGE}:latest`)).toBe(-1);
+    });
+
+    test("새 버전 헬스 실패 → 중지 → 이전 이미지를 latest로 → 배포 전 백업 기준 DB 확인 → 재기동, 성공해도 실패로 보고", () => {
+      const r = deploy({
+        DEPLOY_SHA: SHA,
+        FAKE_RUNNING: "1",
+        FAKE_HEALTH: "starting unhealthy healthy",
+      });
+      expect(r.status).not.toBe(0); // 롤백됐어도 배포는 실패 — 알림이 가도록
+      const stop = indexOf("compose stop web");
+      const tagPrev = indexOf(`tag sha256:prev ${IMAGE}:latest`);
+      const db = indexOf(RUN_DB);
+      const ups = calls()
+        .map((c, i) => (c === "compose up -d" ? i : -1))
+        .filter((i) => i >= 0);
+      expect(ups).toHaveLength(2);
+      expect(ups[0]).toBeLessThan(stop);
+      expect(stop).toBeLessThan(tagPrev);
+      expect(tagPrev).toBeLessThan(db); // DB 확인은 이전 이미지(sqlite3 포함)로
+      expect(db).toBeLessThan(ups[1]);
+      expect(r.stdout).toContain("이전 버전으로 롤백했습니다");
+      expect(r.stdout).toContain("마이그레이션 기록 같음");
+    });
+
+    test("이전 컨테이너는 배포 전에 기록(새 이미지로 바뀌기 전 값)", () => {
+      deploy({
+        DEPLOY_SHA: SHA,
+        FAKE_RUNNING: "1",
+        FAKE_HEALTH: "unhealthy healthy",
+      });
+      const raw = readFileSync(log, "utf8").trim().split("\n"); // inspect 포함 전체 호출
+      const prev = raw.indexOf("inspect --format {{.Image}} cid123");
+      expect(prev).toBeGreaterThanOrEqual(0);
+      expect(prev).toBeLessThan(raw.indexOf(`pull ${IMAGE}:${SHA}`));
+    });
+
+    test("롤백한 이전 버전도 헬스 실패 → 롤백 실패로 보고 + 로그", () => {
+      const r = deploy({
+        DEPLOY_SHA: SHA,
+        FAKE_RUNNING: "1",
+        FAKE_HEALTH: "unhealthy",
+      });
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toContain("롤백도 실패");
+      expect(
+        calls().filter((c) => c === "compose logs --tail=80 web").length,
+      ).toBe(2);
+    });
+
+    test("DB 확인·복원 단계가 실패해도 이전 버전 기동은 시도하고 수동 조치 안내", () => {
+      const r = deploy({
+        DEPLOY_SHA: SHA,
+        FAKE_RUNNING: "1",
+        FAKE_HEALTH: "unhealthy healthy",
+        FAKE_DB: "fail",
+      });
+      expect(r.status).not.toBe(0);
+      expect(r.stdout).toContain("DB 확인·복원 실패");
+      expect(calls().filter((c) => c === "compose up -d").length).toBe(2);
+    });
+
+    test("배포 전 백업이 없으면(컨테이너 꺼져 있었음) 이미지만 되돌림", () => {
+      const r = deploy({
+        DEPLOY_SHA: SHA,
+        FAKE_RUNNING: "0",
+        FAKE_HEALTH: "unhealthy healthy",
+      });
+      expect(r.status).not.toBe(0);
+      expect(indexOf(`tag sha256:prev ${IMAGE}:latest`)).toBeGreaterThan(-1);
+      expect(calls().some((c) => c.startsWith("compose run"))).toBe(false);
+      expect(r.stdout).toContain("배포 전 백업이 없어 DB는 확인하지 않음");
+    });
+
+    test("이전 컨테이너가 없으면(첫 배포) 롤백 없이 실패", () => {
+      const r = deploy({
+        DEPLOY_SHA: SHA,
+        FAKE_RUNNING: "0",
+        FAKE_NO_PREV: "1",
+        FAKE_HEALTH: "unhealthy",
+      });
+      expect(r.status).not.toBe(0);
+      expect(indexOf("compose stop web")).toBe(-1);
+      expect(r.stdout).toContain("이전 이미지가 없어 롤백할 수 없습니다");
+    });
   });
 
   describe("compose.yaml 동기화(DEPLOY_COMPOSE_B64)", () => {
