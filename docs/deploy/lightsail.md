@@ -171,12 +171,17 @@ curl -sI --http2 https://your-domain.com -o /dev/null -w '%{http_version}\n'   #
 ## 7. 운영
 
 - **로그**: `docker compose logs -f web`
-- **자동 배포 흐름**: `main` push → Deploy 워크플로가 SSH로 [`scripts/deploy-remote.sh`](../../scripts/deploy-remote.sh)를 서버에서 실행한다. ① 이번 커밋 이미지 `:<sha>` pull ② 실행 중 컨테이너에서 **배포 전 DB 백업**(`backups/prod-*.db.gz`, 실패 시 배포 중단) ③ 그 이미지를 로컬 `:latest`로 지정 ④ `docker compose up -d`(엔트리포인트가 `migrate deploy`) ⑤ healthcheck가 `healthy`가 될 때까지 최대 3분 대기(실패 시 최근 로그 80줄 출력 후 실패) ⑥ 기동 로그(마이그레이션 출력) 40줄 기록. 끝으로 러너가 `https://<도메인>/api/health`를 확인한다.
+- **자동 배포 흐름**: `main` push → Deploy 워크플로가 SSH로 [`scripts/deploy-remote.sh`](../../scripts/deploy-remote.sh)를 서버에서 실행한다. ① 이번 커밋 이미지 `:<sha>` pull ② 실행 중 컨테이너에서 **배포 전 DB 백업**(`backups/prod-*.db.gz`, 실패 시 배포 중단) ③ 그 이미지를 로컬 `:latest`로 지정 ④ `docker compose up -d`(엔트리포인트가 `migrate deploy`) ⑤ healthcheck가 `healthy`가 될 때까지 최대 3분 대기(실패 시 최근 로그 80줄 출력 후 **자동 롤백** — 아래) ⑥ 기동 로그(마이그레이션 출력) 40줄 기록. 끝으로 러너가 `https://<도메인>/api/health`를 확인한다.
   - 배포는 동시에 하나만(`concurrency: production-deploy`). 연속 머지로 이전 커밋 배포가 늦게 돌면, 그 뒤에 코드 변경 커밋이 있을 때는 건너뛴다(그 커밋의 배포가 담당). 뒤 커밋이 문서뿐이면 그대로 배포.
   - 서버 `compose.yaml`은 계속 `:latest`를 가리키면 된다(배포가 로컬 `:latest`를 커밋 이미지로 바꾼다 — 레지스트리 `:latest`를 끌어오지 않아 동시 빌드 경합이 없다).
   - **`compose.yaml` 자동 동기화**: 배포마다 레포의 `compose.yaml`을 받아 `docker compose config`로 검증한 뒤, 서버 파일과 다르면 `compose.yaml.bak-<시각>`으로 백업하고 **diff를 배포 로그에 남긴 뒤** 교체한다(같으면 그대로, 검증 실패면 아무것도 바꾸지 않고 중단). 서버에서 compose를 직접 고치면 다음 배포에 레포 버전으로 되돌아가므로 **변경은 레포에서** 할 것. 레포 compose에는 healthcheck, `UPLOAD_DIR=/data/uploads`(볼륨), 로그 회전(`json-file` 10MB×3)이 들어 있다. 서버 `.env`의 `UPLOAD_DIR`이 상대 경로(`.env.example` 그대로)여도 compose의 `environment`가 우선한다.
 - **수동 업데이트(특정 커밋)**: `cd /srv/byjang && DEPLOY_SHA=<sha> sh -c "$(curl -fsSL https://raw.githubusercontent.com/kisagge/blog-project/main/scripts/deploy-remote.sh)"` — 또는 GitHub에서 Deploy 워크플로 수동 실행(main 최신).
-- **롤백**: 위 수동 업데이트를 이전 커밋 sha로 실행(배포 전 백업도 함께 남음). 스키마를 되돌려야 하면 배포 직전 백업(`data/backups/prod-<시각>.db.gz`)으로 7-1 복원 절차의 서버 교체 단계를 따른다.
+- **자동 롤백**: 새 버전이 헬스체크를 통과하지 못하면(unhealthy·종료·3분 초과) 배포 스크립트가 **배포 직전 컨테이너의 이미지**로 되돌린다 — ① 새 컨테이너 중지 ② 이전 이미지를 로컬 `:latest`로 ③ 배포 전 백업과 DB의 **마이그레이션 기록(`_prisma_migrations`) 비교**: 같으면 DB 그대로, 다르면(새 마이그레이션 적용 또는 실패 기록 — 실패 기록이 남으면 옛 버전이 `P3009`로 기동 불가) 현재 DB를 `data/backups/failed-deploy-<시각>.db`로 **보존**한 뒤 배포 전 백업으로 복원(WAL 제거 포함) ④ 이전 버전 기동·헬스 대기. 롤백에 성공해도 **배포 잡은 실패**로 끝난다(알림 대상).
+  - 로그에서 확인: `::error::<sha> 배포 실패 → 이전 버전으로 롤백했습니다`, DB 단계 `[rollback] 마이그레이션 기록 같음 — DB 유지` 또는 `[rollback] 배포 전 백업으로 DB 복원 — 실패 시점 DB: …`.
+  - 복원했다면 배포~롤백 사이(보통 수 분, 새 버전이 응답하지 못한 구간)에 쓰인 데이터는 `failed-deploy-*.db`에만 있다 — 필요하면 거기서 옮긴다.
+  - **롤백도 실패**(`::error::롤백도 실패`)하거나 첫 배포라 이전 이미지가 없으면 자동 복구 없이 멈춘다 → 아래 수동 롤백. 배포 전 백업을 못 만든 경우(컨테이너가 꺼져 있었음)는 이미지만 되돌린다.
+- **수동 롤백**: 위 수동 업데이트를 이전 커밋 sha로 실행(배포 전 백업도 함께 남음). 스키마를 되돌려야 하면 배포 직전 백업(`data/backups/prod-<시각>.db.gz`)으로 7-1 복원 절차의 서버 교체 단계를 따른다.
+- **마이그레이션 작성 원칙**: 롤백은 "DB를 배포 전으로 되돌리거나, 마이그레이션이 없었으면 그대로"라서, 새 마이그레이션은 **추가 위주**(열·테이블 추가)로 쓰고 열 삭제·이름 변경은 코드가 더 이상 쓰지 않게 된 다음 배포로 미룬다(옛 코드가 새 스키마에서도 돌게).
 - **DB 백업**: 매일 04:00 KST `DB Backup` 워크플로가 서버 로컬 백업(`/srv/byjang/data/backups`, 14일 회전)을 만들고, **암호화한 사본을 GitHub 아티팩트로 90일 보관**(오프사이트 — 아래 7-1). 업로드 이미지(`data/uploads`)도 같은 공개키로 암호화한 묶음을 별도 아티팩트(`uploads-backup-…`)로 함께 보관. 즉석 수동 백업: `cp /srv/byjang/data/prod.db /srv/byjang/data/prod.db.$(date +%F)`.
 - **보존 정리**: 앱이 하루 1회(배포 후 10분 뒤 첫 실행) 오래된 조회 기록(180일)·알림(읽음 90일·안 읽음 1년)·감사 로그(1년)·재설정 코드(1일)를 지운다. 확인: `docker compose logs web | grep retention` → `[retention] views=… notifications=… auditLogs=… resetCodes=… orphanUploads=…`. 기간은 `lib/retention.ts`의 `RETENTION_DAYS`. 같은 실행에서 **어디에서도 참조하지 않고 30일 지난 업로드 파일**(작성 취소·본문에서 뺀 이미지)도 지운다(`lib/upload-cleanup.ts`).
 

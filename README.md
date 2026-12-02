@@ -92,7 +92,7 @@ pnpm test
 Docker 이미지를 GHCR에 푸시하고 Lightsail에서 `docker compose`로 기동한다. nginx가 `/`를 앱(:3010)으로, `/uploads/`를 볼륨에서 직접 서빙한다. 절차·서버 설정은 **[docs/deploy/lightsail.md](docs/deploy/lightsail.md)** 참고.
 
 ```
-GitHub Actions: test → build-and-push(GHCR, :sha) → deploy(SSH: scripts/deploy-remote.sh — 커밋 이미지 pull → 배포 전 DB 백업 → up(+migrate) → 헬스 대기)
+GitHub Actions: test → build-and-push(GHCR, :sha) → deploy(SSH: scripts/deploy-remote.sh — 커밋 이미지 pull → 배포 전 DB 백업 → up(+migrate) → 헬스 대기 → 실패 시 이전 버전으로 자동 롤백)
 ```
 
 DB는 매일 04:00 KST `DB Backup` 워크플로가 서버에 백업(14일 회전)하고, **age 공개키로 암호화한 사본을 GitHub 아티팩트로 90일 보관**한다(공개키 시크릿 `BACKUP_AGE_RECIPIENT`, 복원 절차는 배포 문서 7-1). 계속 쌓이는 기록(조회 180일·알림·감사 로그 1년·재설정 코드 1일)은 앱이 하루 1회 정리한다(`lib/retention.ts`).
