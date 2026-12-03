@@ -23,6 +23,7 @@ function revalidate(slug: string) {
   revalidatePath("/admin/reports"); // 대기 탭
   revalidatePath("/admin/reports/hidden"); // 가려진 탭(숨김/복구로 양쪽 변동)
   revalidatePath(`/feed/${slug}`); // 숨김/복구 즉시 공개 화면 반영
+  revalidatePath("/admin/members", "layout"); // 회원 상세의 글·댓글 목록(숨김 표시)
 }
 
 // pending 대상 수를 관리자 라이브 배지로 전파.
