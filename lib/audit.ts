@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { pageWindow } from "@/lib/pagination";
 
 export type AuditTargetType =
-  "feed" | "member" | "report" | "series" | "site" | "admin";
+  "feed" | "member" | "report" | "series" | "site" | "admin" | "tag";
 
 export type AuditEntry = {
   action: string; // "feed.create" 등 점 표기
