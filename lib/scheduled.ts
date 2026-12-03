@@ -30,6 +30,38 @@ export function stopPublishScheduler(): void {
   stopBackgroundTask(TASK);
 }
 
+// 발행 전(초안·예약) 관리자 글 편집의 "발행" 선택 해석(순수, 테스트용). release 값은 폼이 보내지만
+// 서버 액션 인자는 조작될 수 있어 아는 값만 받는다(그 외·없음은 그대로 둠).
+// - "schedule" + 미래 시각 → 예약(변경), 비었거나 과거·무효 → 오류
+// - "draft" → 예약 취소(초안으로 보관) / "now" → 저장하면서 바로 게시
+export type ReleaseDecision =
+  | { kind: "keep" }
+  | { kind: "schedule"; at: Date }
+  | { kind: "draft" }
+  | { kind: "now" }
+  | { kind: "error"; message: string };
+
+export function decideRelease(
+  mode: string | undefined,
+  raw: string | undefined,
+  now: Date = new Date(),
+): ReleaseDecision {
+  switch (mode) {
+    case "draft":
+      return { kind: "draft" };
+    case "now":
+      return { kind: "now" };
+    case "schedule": {
+      const d = decideSchedule(raw, now);
+      if (d.kind === "scheduled") return { kind: "schedule", at: d.at };
+      if (d.kind === "error") return d;
+      return { kind: "error", message: "예약 시각을 선택하세요." };
+    }
+    default:
+      return { kind: "keep" };
+  }
+}
+
 // 작성 폼의 scheduledAt 입력(KST 벽시계 문자열) 해석. 생성 액션 공용(순수, 테스트용).
 // - 빈값 → { kind:"immediate" }(현행 즉시 발행)
 // - 미래 유효 → { kind:"scheduled", at }

@@ -6,6 +6,7 @@ import { getFeedById } from "@/lib/feeds";
 import { listSeries } from "@/lib/series";
 import { countRevisions } from "@/lib/revisions";
 import type { Visibility } from "@/lib/visibility";
+import { toKstWallClock } from "@/lib/kst";
 
 export default async function EditFeedPage({
   params,
@@ -44,6 +45,16 @@ export default async function EditFeedPage({
         action={action}
         seriesOptions={series.map((s) => ({ id: s.id, title: s.title }))}
         submitLabel="수정"
+        release={
+          // 발행 전(예약·초안) 관리자 글만 — 예약 변경·취소·바로 게시
+          feed.status === "draft" && !feed.authorId
+            ? {
+                scheduledAt: feed.scheduledAt
+                  ? toKstWallClock(feed.scheduledAt)
+                  : null,
+              }
+            : undefined
+        }
         defaultValues={{
           title: feed.title,
           slug: feed.slug,

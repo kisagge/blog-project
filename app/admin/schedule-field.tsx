@@ -8,12 +8,29 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const fmtDate = (d: Date) =>
   `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-// 관리자 글 작성(생성) 전용 예약 발행 필드. 선택값을 "YYYY-MM-DDTHH:MM"(KST 벽시계)로
+// "YYYY-MM-DDTHH:MM"(KST 벽시계) → 달력 선택값(그 날짜의 로컬 자정)·시각. 무효면 빈값.
+function splitWallClock(s?: string | null): { date?: Date; time?: string } {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/.exec(s ?? "");
+  if (!m) return {};
+  return { date: new Date(+m[1], +m[2] - 1, +m[3]), time: m[4] };
+}
+
+// 관리자 글 예약 발행 필드. 선택값을 "YYYY-MM-DDTHH:MM"(KST 벽시계)로
 // hidden input(name="scheduledAt")에 직렬화. 미체크/미선택이면 빈값(=즉시 게시).
-export default function ScheduleField() {
-  const [enabled, setEnabled] = useState(false);
-  const [date, setDate] = useState<Date | undefined>(undefined);
-  const [time, setTime] = useState("09:00");
+// - 작성 폼: 체크박스로 켜고 끔(기본 꺼짐)
+// - 편집 폼(ReleaseField의 "예약 발행"): fixed로 체크박스 없이 항상 켜짐, initial로 기존 예약 시각을 채움
+export default function ScheduleField({
+  initial,
+  fixed = false,
+}: {
+  initial?: string | null;
+  fixed?: boolean;
+} = {}) {
+  const init = splitWallClock(initial);
+  const [checked, setEnabled] = useState(false);
+  const enabled = fixed || checked;
+  const [date, setDate] = useState<Date | undefined>(init.date);
+  const [time, setTime] = useState(init.time ?? "09:00");
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -25,20 +42,23 @@ export default function ScheduleField() {
   return (
     <div className="flex flex-col gap-2">
       <input type="hidden" name="scheduledAt" value={value} />
-      <label className="flex items-center gap-2 text-sm font-medium">
-        <input
-          type="checkbox"
-          checked={enabled}
-          onChange={(e) => setEnabled(e.target.checked)}
-        />
-        예약 발행 (미설정 시 즉시 게시)
-      </label>
+      {!fixed && (
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={(e) => setEnabled(e.target.checked)}
+          />
+          예약 발행 (미설정 시 즉시 게시)
+        </label>
+      )}
       {enabled && (
         <div className="flex flex-col gap-3 rounded-lg border border-black/10 p-3 text-sm dark:border-white/15">
           <DayPicker
             mode="single"
             selected={date}
             onSelect={setDate}
+            defaultMonth={date}
             disabled={{ before: today }}
             aria-label="예약 발행 날짜"
           />

@@ -3,6 +3,7 @@ import {
   kstDateTime,
   isoInstant,
   kstWallClockToUtc,
+  toKstWallClock,
   formatKstWallClock,
   kstDayOf,
   kstRecentDays,
@@ -103,5 +104,19 @@ describe("kstDayOf·kstRecentDays·kstYearMonth", () => {
       year: 2027,
       month: 1,
     });
+  });
+});
+
+describe("toKstWallClock", () => {
+  test("UTC 시각 → KST 벽시계 문자열(예약 편집 폼 초기값), kstWallClockToUtc와 왕복", () => {
+    const at = new Date("2026-06-23T00:00:00Z");
+    expect(toKstWallClock(at)).toBe("2026-06-23T09:00");
+    expect(kstWallClockToUtc(toKstWallClock(at))?.toISOString()).toBe(
+      at.toISOString(),
+    );
+    // KST 기준 날짜가 넘어가는 경우
+    expect(toKstWallClock(new Date("2026-12-31T15:30:00Z"))).toBe(
+      "2027-01-01T00:30",
+    );
   });
 });

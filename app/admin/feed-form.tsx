@@ -6,6 +6,7 @@ import { uploadImage } from "@/app/admin/upload-action";
 import { ToastViewport, useToast } from "@/app/toast";
 import DraftRestoreBanner from "@/app/draft-restore-banner";
 import ScheduleField from "@/app/admin/schedule-field";
+import ReleaseField from "@/app/admin/release-field";
 import { draftKey } from "@/lib/draft-store";
 import { useDraft } from "@/app/ui/use-draft";
 import { imageMarkdown, IMAGE_ALT_HINT } from "@/lib/textarea";
@@ -35,7 +36,9 @@ type Props = {
   };
   seriesOptions?: { id: string; title: string }[];
   submitLabel: string;
-  allowSchedule?: boolean; // 생성 폼에서만 예약 발행 노출(수정은 불가)
+  allowSchedule?: boolean; // 생성 폼의 예약 발행(체크박스)
+  // 발행 전(예약·초안) 글의 편집 폼에서만: 현재 예약 시각(KST 벽시계) 또는 null(예약 없는 초안).
+  release?: { scheduledAt: string | null };
 };
 
 export default function FeedForm({
@@ -44,6 +47,7 @@ export default function FeedForm({
   seriesOptions = [],
   submitLabel,
   allowSchedule = false,
+  release,
 }: Props) {
   const [state, formAction, pending] = useActionState<FeedFormState, FormData>(
     action,
@@ -259,6 +263,12 @@ export default function FeedForm({
           <Fieldset label="예약 발행 (선택)" error={err.scheduledAt}>
             <ScheduleField />
           </Fieldset>
+        )}
+        {release && (
+          <ReleaseField
+            scheduledAt={release.scheduledAt}
+            error={err.scheduledAt}
+          />
         )}
         {state?.error && (
           <p role="alert" className="text-sm text-red-600 dark:text-red-400">

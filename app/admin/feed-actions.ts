@@ -11,7 +11,7 @@ import {
   fieldErrors,
 } from "@/lib/validation";
 import { parseTags, setFeedTags } from "@/lib/tags";
-import { decideSchedule } from "@/lib/scheduled";
+import { decideRelease, decideSchedule } from "@/lib/scheduled";
 import { assignFeedSeries } from "@/lib/series";
 import { logAudit } from "@/lib/audit";
 import { bodyChanged } from "@/lib/feed-dates";
@@ -84,6 +84,17 @@ export async function createFeed(
   redirect("/admin");
 }
 
+// 수정 감사 요약에 덧붙일 발행 변경.
+const RELEASE_NOTE: Record<
+  "keep" | "schedule" | "draft" | "now",
+  (raw?: string) => string
+> = {
+  keep: () => "",
+  schedule: (raw) => ` (예약: ${raw})`,
+  draft: () => " (예약 취소 — 초안 보관)",
+  now: () => " (바로 게시)",
+};
+
 export async function updateFeed(
   id: string,
   _state: FeedFormState,
@@ -95,23 +106,52 @@ export async function updateFeed(
   if (!parsed.success) {
     return { errors: fieldErrors(parsed.error), values };
   }
+  const { tags, seriesId, scheduledAt, ...feedData } = parsed.data;
+  const prev = await prisma.feed.findUnique({
+    where: { id },
+    select: {
+      status: true,
+      title: true,
+      content: true,
+      summary: true,
+      authorId: true,
+    },
+  });
+  // 발행 선택(예약 변경·취소·바로 게시)은 아직 게시 전인 관리자 글에만. 상태는 폼이 아니라 DB 기준 —
+  // 폼을 연 사이 예약 발행됐으면 무시된다. 회원 글은 예약 대상이 아니라 무시.
+  const release =
+    prev?.status === "draft" && prev.authorId === null
+      ? decideRelease(
+          String(formData.get("release") ?? "") || undefined,
+          scheduledAt,
+        )
+      : ({ kind: "keep" } as const);
+  if (release.kind === "error") {
+    return { errors: { scheduledAt: [release.message] }, values };
+  }
+  const releaseData =
+    release.kind === "schedule"
+      ? { status: "draft", scheduledAt: release.at }
+      : release.kind === "draft"
+        ? { status: "draft", scheduledAt: null }
+        : release.kind === "now"
+          ? { status: "published", publishedAt: new Date(), scheduledAt: null }
+          : {};
   try {
-    const { tags, seriesId, scheduledAt, ...feedData } = parsed.data;
-    void scheduledAt; // 예약은 생성 시에만 — 수정에선 무시
     // 제목·요약·본문이 실제로 바뀐 저장이면 바뀌기 직전 버전을 수정 이력으로 스냅샷(같은 트랜잭션 —
     // slug 중복 등으로 저장이 실패하면 이력도 남지 않음). 게시 글이면 수정 시각도 기록
     // (공개범위·태그만 바꾼 저장은 둘 다 제외).
-    const prev = await prisma.feed.findUnique({
-      where: { id },
-      select: { status: true, title: true, content: true, summary: true },
-    });
     const changed = !!prev && bodyChanged(prev, feedData);
     const edited = changed && prev?.status === "published";
     await prisma.$transaction(async (tx) => {
       if (changed && prev) await snapshotRevision(tx, id, prev);
       await tx.feed.update({
         where: { id },
-        data: edited ? { ...feedData, editedAt: new Date() } : feedData,
+        data: {
+          ...feedData,
+          ...(edited && { editedAt: new Date() }),
+          ...releaseData,
+        },
       });
     });
     await setFeedTags(id, parseTags(tags ?? ""));
@@ -127,18 +167,18 @@ export async function updateFeed(
     action: "feed.update",
     targetType: "feed",
     targetId: id,
-    summary: `글 수정: ${parsed.data.title}`,
+    summary: `글 수정: ${parsed.data.title}${RELEASE_NOTE[release.kind](scheduledAt)}`,
   });
   revalidateFeed();
   redirect("/admin");
 }
 
-// 예약 글을 지금 즉시 발행(관리자 목록의 안전밸브). 관리자 예약 초안만 전환.
+// 예약·초안 글을 지금 즉시 발행(관리자 목록). 관리자 초안(예약 여부 무관)만 전환.
 export async function publishNowAction(formData: FormData) {
   await verifySession();
   const id = String(formData.get("id") ?? "");
   const res = await prisma.feed.updateMany({
-    where: { id, authorId: null, status: "draft", scheduledAt: { not: null } },
+    where: { id, authorId: null, status: "draft" },
     data: { status: "published", publishedAt: new Date(), scheduledAt: null },
   });
   if (res.count > 0) {
@@ -146,9 +186,28 @@ export async function publishNowAction(formData: FormData) {
       action: "feed.publish",
       targetType: "feed",
       targetId: id,
-      summary: `예약 글 즉시 발행: ${await feedLabel(id)}`,
+      summary: `즉시 발행: ${await feedLabel(id)}`,
     });
     revalidateFeed();
+  }
+}
+
+// 예약 취소(관리자 목록): 예약된 관리자 글을 발행하지 않는 초안으로. 다시 예약·게시는 수정 화면·목록에서.
+export async function cancelScheduleAction(formData: FormData) {
+  await verifySession();
+  const id = String(formData.get("id") ?? "");
+  const res = await prisma.feed.updateMany({
+    where: { id, authorId: null, status: "draft", scheduledAt: { not: null } },
+    data: { scheduledAt: null },
+  });
+  if (res.count > 0) {
+    await logAudit({
+      action: "feed.schedule",
+      targetType: "feed",
+      targetId: id,
+      summary: `예약 취소(초안 보관): ${await feedLabel(id)}`,
+    });
+    revalidatePath("/admin", "layout");
   }
 }
 

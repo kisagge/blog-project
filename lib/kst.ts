@@ -83,6 +83,11 @@ export function kstWallClockToUtc(s: string): Date | null {
   return new Date(utcMs);
 }
 
+// UTC Date → "YYYY-MM-DDTHH:MM"(KST 벽시계). kstWallClockToUtc의 역 — 예약 편집 폼 초기값.
+export function toKstWallClock(d: Date): string {
+  return toKst(d).toISOString().slice(0, 16);
+}
+
 // "YYYY-MM-DDTHH:MM"(KST 벽시계) → 사람이 읽는 KST 표시. 예약 발행 미리보기용. 무효면 "".
 export function formatKstWallClock(wallClock: string): string {
   const at = kstWallClockToUtc(wallClock);
