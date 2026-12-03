@@ -13,6 +13,7 @@ export type NotificationPrefs = {
   onComment: boolean;
   onMention: boolean;
   onFollow: boolean;
+  onFollowedPost: boolean;
 };
 
 export async function getNotificationPrefs(
@@ -25,6 +26,7 @@ export async function getNotificationPrefs(
       notifyOnComment: true,
       notifyOnMention: true,
       notifyOnFollow: true,
+      notifyOnFollowedPost: true,
     },
   });
   return {
@@ -32,6 +34,7 @@ export async function getNotificationPrefs(
     onComment: u?.notifyOnComment ?? true,
     onMention: u?.notifyOnMention ?? true,
     onFollow: u?.notifyOnFollow ?? true,
+    onFollowedPost: u?.notifyOnFollowedPost ?? true,
   };
 }
 
@@ -46,6 +49,7 @@ export async function setNotificationPrefs(
       notifyOnComment: prefs.onComment,
       notifyOnMention: prefs.onMention,
       notifyOnFollow: prefs.onFollow,
+      notifyOnFollowedPost: prefs.onFollowedPost,
     },
   });
 }
@@ -153,6 +157,45 @@ export async function notifyFollow(args: {
   const url = `/u/${args.fromUserId}`;
   await createNotification(args.followingId, body, url);
   await sendToUser(args.followingId, { title: "새 팔로워", body, url });
+}
+
+// 알림 문구에 넣는 글 제목 최대 길이(넘으면 말줄임) — 알림 목록·푸시 한 줄에 맞게.
+const POST_TITLE_MAX = 30;
+
+// 회원 글이 새로 게시됨 → 작성자를 팔로우하는 승인 회원(설정 켠 사람)에게 인앱 + 푸시. url은 글.
+// 게시 상태·숨김을 다시 확인(호출과 발송 사이에 내려간 글 제외), 관리자 글(작성자 없음)은 팔로우 대상이 아니라 제외.
+// 수신자 수와 무관하게 상수 쿼리(일괄 생성·일괄 푸시).
+export async function notifyFollowersNewPost(feedId: string) {
+  const feed = await prisma.feed.findUnique({
+    where: { id: feedId },
+    select: {
+      slug: true,
+      title: true,
+      status: true,
+      hiddenAt: true,
+      authorId: true,
+      author: { select: { nickname: true } },
+    },
+  });
+  if (!feed?.authorId || !feed.author) return;
+  if (feed.status !== "published" || feed.hiddenAt) return;
+  const follows = await prisma.follow.findMany({
+    where: {
+      followingId: feed.authorId,
+      follower: { status: "approved", notifyOnFollowedPost: true },
+    },
+    select: { followerId: true },
+  });
+  const targets = follows.map((f) => f.followerId);
+  if (targets.length === 0) return;
+  const title =
+    feed.title.length > POST_TITLE_MAX
+      ? `${feed.title.slice(0, POST_TITLE_MAX)}…`
+      : feed.title;
+  const body = `${feed.author.nickname}님이 새 글을 올렸습니다: '${title}'`;
+  const url = `/feed/${feed.slug}`;
+  await createNotifications(targets, body, url);
+  await sendToUsers(targets, { title: "팔로우한 회원의 새 글", body, url });
 }
 
 // 최상위 댓글 → 글 주인에게 알림. 회원 글이면 작성자(authorId), 관리자 글이면 예약 관리자.

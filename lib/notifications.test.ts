@@ -198,18 +198,21 @@ describe("notification prefs", () => {
       onComment: true,
       onMention: true,
       onFollow: true,
+      onFollowedPost: true,
     });
     await m.setNotificationPrefs(u.id, {
       onReply: false,
       onComment: true,
       onMention: false,
       onFollow: false,
+      onFollowedPost: false,
     });
     expect(await m.getNotificationPrefs(u.id)).toEqual({
       onReply: false,
       onComment: true,
       onMention: false,
       onFollow: false,
+      onFollowedPost: false,
     });
   });
 
@@ -398,6 +401,7 @@ describe("notification prefs", () => {
       onComment: true,
       onMention: true,
       onFollow: true,
+      onFollowedPost: true,
     });
     await m.notifyCommentReply({
       parentId: parent.id,
@@ -543,5 +547,113 @@ describe("notifyContentModeration", () => {
       ["회원님의 글이 신고 검토 후 가려졌습니다.", null],
       ["회원님의 글이 다시 공개되었습니다.", "/feed/s"],
     ]);
+  });
+});
+
+describe("notifyFollowersNewPost", () => {
+  test("작성자를 팔로우하는 승인 회원 중 설정 켠 사람에게 인앱+푸시(글로 딥링크), 차단·설정 끔·비팔로워 제외", async () => {
+    const mk = (n: string, extra: object = {}) =>
+      prisma.user.create({
+        data: {
+          email: `${n}@fp.test`,
+          nickname: n,
+          passwordHash: "-",
+          status: "approved",
+          ...extra,
+        },
+      });
+    const author = await mk("글쓴이");
+    const fan = await mk("팬");
+    const muted = await mk("끈팬", { notifyOnFollowedPost: false });
+    const blocked = await mk("차단팬", { status: "blocked" });
+    const stranger = await mk("남");
+    for (const f of [fan, muted, blocked])
+      await prisma.follow.create({
+        data: { followerId: f.id, followingId: author.id },
+      });
+    const feed = await prisma.feed.create({
+      data: {
+        slug: "fp-new",
+        title:
+          "아주 긴 제목이 들어간 새 글입니다 — 알림 문구에서는 적당히 잘라서 보여 줘야 합니다",
+        content: "c",
+        visibility: "members",
+        status: "published",
+        authorId: author.id,
+      },
+    });
+    sendNotification.mockClear();
+    await prisma.pushSubscription.create({
+      data: {
+        userId: fan.id,
+        endpoint: "https://fcm.googleapis.com/fcm/send/fp",
+        p256dh: "k",
+        auth: "a",
+      },
+    });
+
+    await m.notifyFollowersNewPost(feed.id);
+
+    const got = await prisma.notification.findMany({
+      where: {
+        userId: { in: [fan.id, muted.id, blocked.id, stranger.id, author.id] },
+      },
+    });
+    expect(got.map((n) => n.userId)).toEqual([fan.id]);
+    expect(got[0].url).toBe("/feed/fp-new");
+    expect(got[0].body).toMatch(/^글쓴이님이 새 글을 올렸습니다: '/);
+    expect(got[0].body).toContain("…'"); // 긴 제목은 잘림
+    expect(got[0].body.length).toBeLessThan(80);
+    expect(sendNotification).toHaveBeenCalledTimes(1);
+  });
+
+  test("게시되지 않았거나 숨김·관리자 글이면 보내지 않음", async () => {
+    const author = await prisma.user.create({
+      data: {
+        email: "a2@fp.test",
+        nickname: "작성2",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const fan = await prisma.user.create({
+      data: {
+        email: "f2@fp.test",
+        nickname: "팬2",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    await prisma.follow.create({
+      data: { followerId: fan.id, followingId: author.id },
+    });
+    const base = { content: "c", visibility: "members", authorId: author.id };
+    const draft = await prisma.feed.create({
+      data: { ...base, slug: "fp-d", title: "초안", status: "draft" },
+    });
+    const hidden = await prisma.feed.create({
+      data: {
+        ...base,
+        slug: "fp-h",
+        title: "숨김",
+        status: "published",
+        hiddenAt: new Date(),
+      },
+    });
+    const admin = await prisma.feed.create({
+      data: {
+        slug: "fp-a",
+        title: "관리자 글",
+        content: "c",
+        visibility: "public",
+        status: "published",
+      },
+    });
+    for (const f of [draft, hidden, admin])
+      await m.notifyFollowersNewPost(f.id);
+    await m.notifyFollowersNewPost("없는-id");
+    expect(await prisma.notification.count({ where: { userId: fan.id } })).toBe(
+      0,
+    );
   });
 });
