@@ -72,7 +72,7 @@ export async function blockUserAction(formData: FormData) {
     targetId: id,
     summary: `회원 차단: ${await memberLabel(id)}`,
   });
-  revalidatePath("/admin/members");
+  revalidatePath("/admin/members", "layout"); // 목록 + 회원 상세
 }
 
 export async function unblockUserAction(formData: FormData) {
@@ -85,7 +85,7 @@ export async function unblockUserAction(formData: FormData) {
     targetId: id,
     summary: `회원 차단 해제: ${await memberLabel(id)}`,
   });
-  revalidatePath("/admin/members");
+  revalidatePath("/admin/members", "layout"); // 목록 + 회원 상세
 }
 
 // 차단 회원 탈퇴 처리(관리자 대행). 차단 회원은 로그인할 수 없어 스스로 탈퇴할 수 없으므로,
@@ -106,5 +106,5 @@ export async function withdrawMemberAction(formData: FormData) {
     targetId: id,
     summary: `차단 회원 탈퇴 처리: ${u.nickname}`,
   });
-  revalidatePath("/admin/members");
+  revalidatePath("/admin/members", "layout"); // 목록 + 회원 상세
 }
