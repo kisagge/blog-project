@@ -100,6 +100,19 @@ ${button(url, "로그인하기")}
 }
 
 // 가입 거절 알림. 거절 사유는 관리자 참고용이라 담지 않고(스키마 정책), 재신청 가능함을 알린다.
+// 관리자 설정의 메일 발송 테스트 — SMTP 연결·인증·보내는 주소가 실제로 동작하는지 확인용.
+export function smtpTestEmail(): Mail {
+  const text = `관리자 설정에서 보낸 테스트 메일입니다.\n\n이 메일을 받았다면 비밀번호 재설정 코드·가입 결과 안내 메일도 정상적으로 발송됩니다.`;
+  const html = layout({
+    title: "메일 발송 테스트",
+    preheader: "관리자 설정에서 보낸 테스트 메일입니다.",
+    heading: "메일 발송 테스트",
+    bodyHtml: `<p style="${P}">관리자 설정에서 보낸 테스트 메일입니다.</p>
+<p style="${NOTE}">이 메일을 받았다면 비밀번호 재설정 코드·가입 결과 안내 메일도 정상적으로 발송됩니다.</p>`,
+  });
+  return { subject: `[${SITE_NAME}] 메일 발송 테스트`, text, html };
+}
+
 // 로그인 상태에서 비밀번호를 바꾼 뒤 보내는 알림 — 본인이 아니면 재설정으로 되찾도록.
 export function passwordChangedEmail(nickname: string): Mail {
   const url = `${SITE_ORIGIN}/forgot-password`;
