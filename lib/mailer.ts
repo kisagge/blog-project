@@ -5,11 +5,14 @@ import {
   passwordResetEmail,
   signupApprovedEmail,
   signupRejectedEmail,
+  smtpTestEmail,
   type Mail,
 } from "@/lib/email-template";
 import { SITE_NAME } from "@/lib/share";
+import type { Result } from "@/lib/result";
 
-const FROM = process.env.SMTP_FROM ?? `${SITE_NAME} <no-reply@byjang.local>`;
+const DEFAULT_FROM = `${SITE_NAME} <no-reply@byjang.local>`;
+const FROM = process.env.SMTP_FROM ?? DEFAULT_FROM;
 
 // SMTP 설정이 없으면 null → 콘솔 폴백(로컬/CI). 운영에선 .env에 SMTP_* 지정.
 function transport() {
@@ -56,4 +59,50 @@ export async function sendSignupResult(
 export async function sendPasswordChanged(email: string, nickname: string) {
   const mail = passwordChangedEmail(nickname);
   await send(email, mail, mail.subject);
+}
+
+// 관리자 설정 화면용 SMTP 설정 요약. 비밀번호는 있는지만, 사용자명(SES면 액세스 키 id)은 앞뒤만 보이게 가린다.
+export type SmtpStatus = {
+  configured: boolean;
+  host: string | null;
+  port: number;
+  secure: boolean;
+  user: string | null;
+  hasPassword: boolean;
+  from: string;
+};
+
+function maskUser(u: string): string {
+  return u.length <= 6 ? "…" : `${u.slice(0, 4)}…${u.slice(-2)}`;
+}
+
+export function smtpStatus(
+  env: Record<string, string | undefined> = process.env,
+): SmtpStatus {
+  const host = env.SMTP_HOST || null;
+  return {
+    configured: !!host,
+    host,
+    port: Number(env.SMTP_PORT ?? 587),
+    secure: env.SMTP_SECURE === "true",
+    user: env.SMTP_USER ? maskUser(env.SMTP_USER) : null,
+    hasPassword: !!env.SMTP_PASS,
+    from: env.SMTP_FROM ?? DEFAULT_FROM,
+  };
+}
+
+// 테스트 메일 발송(관리자 설정). 미설정이면 보내지 않고, 실패는 SMTP 서버 응답(인증 실패 등)을 그대로 돌려준다.
+export async function sendTestMail(to: string): Promise<Result> {
+  const t = transport();
+  if (!t) return { ok: false, error: "SMTP가 설정되지 않았습니다." };
+  try {
+    await t.sendMail({ from: FROM, to, ...smtpTestEmail() });
+    return { ok: true };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    return {
+      ok: false,
+      error: msg.length > 200 ? `${msg.slice(0, 200)}…` : msg,
+    };
+  }
 }

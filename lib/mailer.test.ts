@@ -7,7 +7,12 @@ const { sendMail, createTransport } = vi.hoisted(() => {
 });
 vi.mock("nodemailer", () => ({ default: { createTransport } }));
 
-import { sendPasswordResetCode, sendSignupResult } from "@/lib/mailer";
+import {
+  sendPasswordResetCode,
+  sendSignupResult,
+  sendTestMail,
+  smtpStatus,
+} from "@/lib/mailer";
 
 const hadHost = process.env.SMTP_HOST;
 beforeEach(() => {
@@ -63,5 +68,77 @@ describe("sendSignupResult", () => {
     expect(sendMail).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalled();
     log.mockRestore();
+  });
+});
+
+describe("smtpStatus", () => {
+  test("미설정이면 configured=false", () => {
+    expect(smtpStatus({}).configured).toBe(false);
+  });
+
+  test("설정 요약: 비밀번호는 있음/없음만, 사용자명은 앞뒤만 보이게 가림", () => {
+    const s = smtpStatus({
+      SMTP_HOST: "email-smtp.ap-northeast-2.amazonaws.com",
+      SMTP_PORT: "465",
+      SMTP_SECURE: "true",
+      SMTP_USER: "AKIAEXAMPLEUSER1234",
+      SMTP_PASS: "super-secret-pass",
+      SMTP_FROM: "BY <no-reply@by.test>",
+    });
+    expect(s).toEqual({
+      configured: true,
+      host: "email-smtp.ap-northeast-2.amazonaws.com",
+      port: 465,
+      secure: true,
+      user: "AKIA…34",
+      hasPassword: true,
+      from: "BY <no-reply@by.test>",
+    });
+    expect(JSON.stringify(s)).not.toContain("super-secret-pass");
+    expect(JSON.stringify(s)).not.toContain("EXAMPLEUSER");
+  });
+
+  test("기본값: 포트 587·STARTTLS, 사용자 없음, 보내는 주소 기본", () => {
+    const s = smtpStatus({ SMTP_HOST: "smtp.x" });
+    expect(s).toMatchObject({
+      port: 587,
+      secure: false,
+      user: null,
+      hasPassword: false,
+    });
+    expect(s.from).toContain("no-reply@");
+  });
+});
+
+describe("sendTestMail", () => {
+  test("SMTP 설정 시 지정 주소로 테스트 메일 발송", async () => {
+    process.env.SMTP_HOST = "smtp.example.com";
+    expect(await sendTestMail("ops@x.com")).toEqual({ ok: true });
+    const arg = sendMail.mock.calls[0][0];
+    expect(arg.to).toBe("ops@x.com");
+    expect(arg.subject).toContain("메일 발송 테스트");
+  });
+
+  test("미설정이면 보내지 않고 안내", async () => {
+    delete process.env.SMTP_HOST;
+    expect(await sendTestMail("ops@x.com")).toEqual({
+      ok: false,
+      error: "SMTP가 설정되지 않았습니다.",
+    });
+    expect(createTransport).not.toHaveBeenCalled();
+  });
+
+  test("발송 실패는 서버 응답 메시지를 그대로(길면 자름) 돌려줌", async () => {
+    process.env.SMTP_HOST = "smtp.example.com";
+    sendMail.mockRejectedValueOnce(
+      new Error("Invalid login: 535 Authentication Credentials Invalid"),
+    );
+    expect(await sendTestMail("ops@x.com")).toEqual({
+      ok: false,
+      error: "Invalid login: 535 Authentication Credentials Invalid",
+    });
+    sendMail.mockRejectedValueOnce(new Error("x".repeat(500)));
+    const r = await sendTestMail("ops@x.com");
+    expect(!r.ok && r.error.length).toBeLessThanOrEqual(201);
   });
 });

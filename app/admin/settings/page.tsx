@@ -5,6 +5,8 @@ import {
   setAdminNicknameAction,
 } from "@/app/admin/site-actions";
 import AdminSessionsForm from "./admin-sessions-form";
+import SmtpTestForm from "./smtp-test-form";
+import { smtpStatus } from "@/lib/mailer";
 
 export const metadata = { title: "설정 · 관리자" };
 
@@ -13,6 +15,7 @@ export default async function AdminSettingsPage() {
     getPublicEnabled(),
     getAdminNickname(),
   ]);
+  const smtp = smtpStatus();
 
   return (
     <section>
@@ -68,6 +71,38 @@ export default async function AdminSettingsPage() {
           </button>
         </form>
       </div>
+      <section
+        aria-labelledby="smtp-heading"
+        className="mt-6 rounded-lg border border-black/[.08] p-4 dark:border-white/[.145]"
+      >
+        <h2 id="smtp-heading" className="font-medium">
+          메일 발송(SMTP)
+        </h2>
+        {smtp.configured ? (
+          <>
+            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-zinc-500">서버</dt>
+              <dd className="break-all">
+                {smtp.host}:{smtp.port} ({smtp.secure ? "TLS" : "STARTTLS"})
+              </dd>
+              <dt className="text-zinc-500">사용자</dt>
+              <dd>
+                {smtp.user ?? "없음"} · 비밀번호{" "}
+                {smtp.hasPassword ? "설정됨" : "없음"}
+              </dd>
+              <dt className="text-zinc-500">보내는 주소</dt>
+              <dd className="break-all">{smtp.from}</dd>
+            </dl>
+            <SmtpTestForm />
+          </>
+        ) : (
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
+            설정되지 않음 — 비밀번호 재설정 코드·가입 결과 안내 메일을 보내지
+            않고 서버 로그에만 남깁니다. 서버 <code>.env</code>에{" "}
+            <code>SMTP_HOST</code> 등을 설정하세요.
+          </p>
+        )}
+      </section>
       <AdminSessionsForm />
     </section>
   );

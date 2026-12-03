@@ -5,10 +5,12 @@ import type { FormState } from "@/lib/form-state";
 import { setAbout, setPublicEnabled } from "@/lib/site-config";
 import { bumpAdminSessionVersion, setAdminNickname } from "@/lib/admin-user";
 import { createAdminSession } from "@/lib/session";
-import { AboutSchema } from "@/lib/validation";
+import { AboutSchema, ResetEmailSchema } from "@/lib/validation";
+import { sendTestMail } from "@/lib/mailer";
+import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { logAudit } from "@/lib/audit";
 
-// 관리자 사이트 설정 액션: 점검 모드, 관리자 닉네임, 관리자 세션, 소개 페이지.
+// 관리자 사이트 설정 액션: 점검 모드, 관리자 닉네임, 관리자 세션, 메일 발송 테스트, 소개 페이지.
 
 // 사이트 점검 토글: 공개 사이트(홈+피드)를 비어드민에게 열고/닫는다.
 export async function setSitePublic(formData: FormData) {
@@ -48,6 +50,27 @@ export async function logoutOtherAdminSessionsAction(
     action: "admin.sessions",
     targetType: "admin",
     summary: "관리자 세션: 다른 모든 기기에서 로그아웃",
+  });
+  return { done: true };
+}
+
+// 메일 발송 테스트: 입력한 주소로 테스트 메일을 보내 SMTP 연결·인증·보내는 주소를 확인(남용 방지 한도, 감사 로그).
+export async function sendTestMailAction(
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await verifySession();
+  const values = { email: String(formData.get("email") ?? "") };
+  const parsed = ResetEmailSchema.safeParse(values);
+  if (!parsed.success)
+    return { errors: parsed.error.flatten().fieldErrors, values };
+  if (!allowAction("smtpTest", "admin")) return { error: TOO_MANY_REQUESTS };
+  const res = await sendTestMail(parsed.data.email);
+  if (!res.ok) return { error: `발송 실패: ${res.error}`, values };
+  await logAudit({
+    action: "site.smtp-test",
+    targetType: "site",
+    summary: `테스트 메일 발송: ${parsed.data.email}`,
   });
   return { done: true };
 }
