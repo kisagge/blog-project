@@ -103,3 +103,30 @@ describe("startPublishScheduler (앱 내부 인터벌)", () => {
     expect(run).toHaveBeenCalledTimes(3); // 인터벌 1개라 2회만 추가
   });
 });
+
+describe("decideRelease (순수 — 발행 전 관리자 글 편집)", () => {
+  const now = new Date("2026-06-22T00:00:00Z");
+  test("예약: 미래면 그 시각, 비었거나 과거·무효면 오류", () => {
+    const d = s.decideRelease("schedule", "2026-06-23T09:00", now);
+    expect(d).toEqual({
+      kind: "schedule",
+      at: new Date("2026-06-23T00:00:00.000Z"),
+    });
+    for (const raw of ["", "2026-06-21T09:00", "nope"])
+      expect(s.decideRelease("schedule", raw, now).kind).toBe("error");
+    expect(s.decideRelease("schedule", "", now)).toEqual({
+      kind: "error",
+      message: "예약 시각을 선택하세요.",
+    });
+  });
+  test("초안 보관·바로 게시는 시각 입력과 무관", () => {
+    expect(s.decideRelease("draft", "아무거나", now)).toEqual({
+      kind: "draft",
+    });
+    expect(s.decideRelease("now", "", now)).toEqual({ kind: "now" });
+  });
+  test("알 수 없는 값·없음이면 그대로 둠(서버 액션 인자 조작 방어)", () => {
+    expect(s.decideRelease(undefined, "", now)).toEqual({ kind: "keep" });
+    expect(s.decideRelease("publish-all", "", now)).toEqual({ kind: "keep" });
+  });
+});

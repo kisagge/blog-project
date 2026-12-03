@@ -3,7 +3,10 @@ import { getAdminFeedsPage } from "@/lib/feeds";
 import { DeleteFeedButton } from "@/app/admin/delete-feed-button";
 import FeedVisibilityControl from "@/app/admin/feed-visibility-control";
 import Pager, { parsePage } from "@/app/ui/pager";
-import { publishNowAction } from "@/app/admin/feed-actions";
+import {
+  cancelScheduleAction,
+  publishNowAction,
+} from "@/app/admin/feed-actions";
 import { type Visibility } from "@/lib/visibility";
 import KstTime from "@/app/ui/kst-time";
 
@@ -92,18 +95,36 @@ export default async function AdminFeedsPage({
               <div className="min-w-0">
                 <p className="truncate font-medium">{feed.title}</p>
                 <p className="truncate text-sm text-zinc-500">/{feed.slug}</p>
-                {feed.status === "draft" && feed.scheduledAt && (
-                  <p className="mt-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-                    🕒 예약: <KstTime value={feed.scheduledAt} withTime />
-                  </p>
-                )}
+                {feed.status === "draft" &&
+                  (feed.scheduledAt ? (
+                    <p className="mt-0.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+                      🕒 예약: <KstTime value={feed.scheduledAt} withTime />
+                    </p>
+                  ) : (
+                    <p className="mt-0.5 text-xs font-medium text-zinc-600 dark:text-zinc-300">
+                      📝 초안(발행 안 함)
+                    </p>
+                  ))}
               </div>
               <div className="flex shrink-0 items-center gap-2 text-sm">
                 {feed.status === "draft" && feed.scheduledAt && (
+                  <form action={cancelScheduleAction}>
+                    <input type="hidden" name="id" value={feed.id} />
+                    <button
+                      type="submit"
+                      aria-label={`예약 취소: ${feed.title}`}
+                      className="rounded border border-black/15 px-2 py-1 dark:border-white/20"
+                    >
+                      예약 취소
+                    </button>
+                  </form>
+                )}
+                {feed.status === "draft" && (
                   <form action={publishNowAction}>
                     <input type="hidden" name="id" value={feed.id} />
                     <button
                       type="submit"
+                      aria-label={`지금 게시: ${feed.title}`}
                       className="rounded border border-amber-400 px-2 py-1 text-amber-700 dark:border-amber-400/50 dark:text-amber-300"
                     >
                       지금 게시

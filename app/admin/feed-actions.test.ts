@@ -13,6 +13,8 @@ import { formData } from "@/test/helpers";
 
 type Actions = typeof import("@/app/admin/feed-actions");
 let updateFeed: Actions["updateFeed"];
+let publishNowAction: Actions["publishNowAction"];
+let cancelScheduleAction: Actions["cancelScheduleAction"];
 let prisma: Awaited<ReturnType<typeof setupTestDb>>["prisma"];
 let cleanup: () => Promise<void>;
 
@@ -20,7 +22,8 @@ beforeAll(async () => {
   const db = await setupTestDb();
   cleanup = db.cleanup;
   prisma = db.prisma;
-  ({ updateFeed } = await import("@/app/admin/feed-actions"));
+  ({ updateFeed, publishNowAction, cancelScheduleAction } =
+    await import("@/app/admin/feed-actions"));
 });
 afterAll(async () => {
   await cleanup();
@@ -119,5 +122,119 @@ describe("실패 응답의 제출값(입력 유지)", () => {
       content: "긴 본문",
       visibility: "public",
     });
+  });
+});
+
+describe("예약 발행 수정·취소", () => {
+  const FUTURE = "2099-01-02T09:30"; // KST
+  const FUTURE_UTC = "2099-01-02T00:30:00.000Z";
+  let n = 0;
+  async function scheduled(extra: object = {}) {
+    n += 1;
+    return prisma.feed.create({
+      data: {
+        ...base,
+        slug: `sched-${n}`,
+        status: "draft",
+        scheduledAt: new Date("2098-05-05T00:00:00Z"),
+        ...extra,
+      },
+    });
+  }
+
+  test("예약 시각 변경(미래) → scheduledAt 갱신, 초안 유지", async () => {
+    const f = await scheduled();
+    const row = await save(f.id, {
+      slug: f.slug,
+      release: "schedule",
+      scheduledAt: FUTURE,
+    });
+    expect(row.status).toBe("draft");
+    expect(row.scheduledAt?.toISOString()).toBe(FUTURE_UTC);
+    expect(row.publishedAt).toBeNull();
+  });
+
+  test("과거 시각으로 변경 → 필드 오류, 아무것도 바뀌지 않음(본문 포함)", async () => {
+    const f = await scheduled();
+    const res = await updateFeed(
+      f.id,
+      {},
+      formData({
+        ...base,
+        slug: f.slug,
+        content: "바뀐 본문",
+        release: "schedule",
+        scheduledAt: "2020-01-01T09:00",
+      }),
+    );
+    expect(res?.errors?.scheduledAt).toEqual(["예약 시각은 미래여야 합니다."]);
+    const row = await prisma.feed.findUniqueOrThrow({ where: { id: f.id } });
+    expect(row.content).toBe("원문");
+    expect(row.scheduledAt?.toISOString()).toBe("2098-05-05T00:00:00.000Z");
+  });
+
+  test("예약 취소(초안 보관) → scheduledAt 비움, 게시 안 됨", async () => {
+    const f = await scheduled();
+    const row = await save(f.id, { slug: f.slug, release: "draft" });
+    expect(row.status).toBe("draft");
+    expect(row.scheduledAt).toBeNull();
+  });
+
+  test("저장하면서 바로 게시 → published + publishedAt", async () => {
+    const f = await scheduled();
+    const row = await save(f.id, { slug: f.slug, release: "now" });
+    expect(row.status).toBe("published");
+    expect(row.publishedAt).not.toBeNull();
+    expect(row.scheduledAt).toBeNull();
+  });
+
+  test("초안(예약 없음)을 다시 예약", async () => {
+    const f = await scheduled({ scheduledAt: null });
+    const row = await save(f.id, {
+      slug: f.slug,
+      release: "schedule",
+      scheduledAt: FUTURE,
+    });
+    expect(row.scheduledAt?.toISOString()).toBe(FUTURE_UTC);
+  });
+
+  test("이미 게시된 글(폼을 연 사이 예약 발행됨 포함)은 발행 선택을 무시", async () => {
+    const f = await prisma.feed.create({
+      data: { ...base, slug: "sched-pub", status: "published" },
+    });
+    const row = await save(f.id, { slug: f.slug, release: "draft" });
+    expect(row.status).toBe("published");
+  });
+
+  test("회원 글은 발행 선택을 무시(예약은 관리자 글 전용)", async () => {
+    const u = await prisma.user.create({
+      data: { email: "sched-m@x.com", nickname: "예약회원", passwordHash: "-" },
+    });
+    const f = await scheduled({ authorId: u.id, scheduledAt: null });
+    const row = await save(f.id, { slug: f.slug, release: "now" });
+    expect(row.status).toBe("draft");
+  });
+
+  test("목록의 예약 취소: 예약된 관리자 글만 초안으로", async () => {
+    const f = await scheduled();
+    await cancelScheduleAction(formData({ id: f.id }));
+    const row = await prisma.feed.findUniqueOrThrow({ where: { id: f.id } });
+    expect(row.status).toBe("draft");
+    expect(row.scheduledAt).toBeNull();
+    const pub = await prisma.feed.create({
+      data: { ...base, slug: "sched-pub2", status: "published" },
+    });
+    await cancelScheduleAction(formData({ id: pub.id }));
+    expect(
+      (await prisma.feed.findUniqueOrThrow({ where: { id: pub.id } })).status,
+    ).toBe("published");
+  });
+
+  test("지금 게시: 예약 없는 관리자 초안도 게시", async () => {
+    const f = await scheduled({ scheduledAt: null });
+    await publishNowAction(formData({ id: f.id }));
+    const row = await prisma.feed.findUniqueOrThrow({ where: { id: f.id } });
+    expect(row.status).toBe("published");
+    expect(row.publishedAt).not.toBeNull();
   });
 });
