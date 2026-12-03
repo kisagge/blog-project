@@ -211,7 +211,7 @@ export default async function FeedDetailPage({
       {role === "admin" && feed.authorId && (
         <div className="mt-4 flex items-center justify-end gap-2 text-xs text-zinc-500">
           {feed.hiddenAt && <span>신고 등으로 가려진 글입니다.</span>}
-          <AdminModerationButton feedId={feed.id} hidden={!!feed.hiddenAt} />
+          <AdminModerationButton targetId={feed.id} hidden={!!feed.hiddenAt} />
         </div>
       )}
       <PrevNextNav prev={prev} next={next} />

@@ -75,9 +75,12 @@ export default async function AdminMembersPage({
               className="flex items-center justify-between gap-3 py-2 text-sm"
             >
               <span className="flex min-w-0 items-center gap-2 truncate">
-                <span className="truncate">
+                <Link
+                  href={`/admin/members/${u.id}`}
+                  className="truncate hover:underline"
+                >
                   {u.nickname} · {u.email}
-                </span>
+                </Link>
                 {u.status === "blocked" && (
                   <span className="shrink-0 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/40 dark:text-red-300">
                     차단됨

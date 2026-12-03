@@ -4,6 +4,7 @@ import {
   signupApprovedEmail,
   signupRejectedEmail,
   passwordChangedEmail,
+  smtpTestEmail,
 } from "@/lib/email-template";
 import { SITE_NAME } from "@/lib/share";
 
@@ -65,5 +66,14 @@ describe("passwordChangedEmail", () => {
     expect(m.text).toContain("/forgot-password");
     expect(m.html).toContain("&lt;b&gt;닉&lt;/b&gt;");
     expect(m.html).not.toContain("<b>닉</b>");
+  });
+});
+
+describe("smtpTestEmail", () => {
+  test("발송 테스트 안내(제목에 사이트명), 텍스트·HTML 모두", () => {
+    const m = smtpTestEmail();
+    expect(m.subject).toBe(`[${SITE_NAME}] 메일 발송 테스트`);
+    expect(m.text).toContain("관리자 설정에서 보낸 테스트 메일");
+    expect(m.html).toContain("<!doctype html>");
   });
 });
