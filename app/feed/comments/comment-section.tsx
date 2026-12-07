@@ -7,6 +7,7 @@ import { prefersReducedMotion } from "@/lib/motion";
 import { useFeedEvent } from "../feed-events-context";
 import CommentForm from "./comment-form";
 import CommentItem from "./comment-item";
+import { MutedUsersProvider } from "./muted-users";
 import {
   applyCreated,
   applyDeleted,
@@ -32,6 +33,7 @@ export default function CommentSection({
   initialItems,
   initialTotal,
   initialHighlightId,
+  mutedUserIds = [],
 }: {
   feedId: string;
   slug: string;
@@ -43,6 +45,7 @@ export default function CommentSection({
   initialItems: CommentNode[];
   initialTotal: number;
   initialHighlightId?: string;
+  mutedUserIds?: string[]; // 뷰어가 숨긴 회원 — 그 댓글은 접어서 표시
 }) {
   // items + total을 한 상태로 묶어 merge 헬퍼(낙관적·SSE 공용)가 원자적으로 갱신.
   const [tree, setTree] = useState({
@@ -159,7 +162,7 @@ export default function CommentSection({
   }
 
   return (
-    <>
+    <MutedUsersProvider ids={mutedUserIds}>
       <div className="mt-8 mb-4 flex items-center justify-between">
         <h2 className="text-lg font-semibold tracking-tight">댓글 {total}</h2>
         <div
@@ -248,7 +251,7 @@ export default function CommentSection({
       </dialog>
 
       <ToastViewport toasts={toasts} />
-    </>
+    </MutedUsersProvider>
   );
 }
 

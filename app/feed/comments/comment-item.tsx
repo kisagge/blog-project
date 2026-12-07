@@ -6,6 +6,7 @@ import CommentForm from "./comment-form";
 import CommentLikeButton from "./comment-like-button";
 import CommentReactions from "./comment-reactions";
 import { editCommentAction } from "./comment-actions";
+import { useIsMuted } from "./muted-users";
 import type { CommentNode } from "@/lib/comments";
 import { COMMENT_MAX_LENGTH } from "@/lib/limits";
 import KstTime from "@/app/ui/kst-time";
@@ -48,6 +49,11 @@ export default function CommentItem({
       node.replies.some((r) => r.id === initialHighlightId),
   );
   const gone = node.deleted || node.hidden; // 삭제·숨김이면 액션 비노출
+  // 뷰어가 숨긴 회원의 댓글: 접어서 안내만(펼치면 그대로). 삭제·가려진 댓글은 기존 안내가 우선.
+  const muted = useIsMuted(node.userId) && !gone;
+  const [revealed, setRevealed] = useState(false);
+  const collapsed = muted && !revealed;
+  const quiet = gone || collapsed; // 접힌 동안도 반응·답글·신고 비노출
   const canDelete =
     !gone && (isAdmin || (!!actorUserId && actorUserId === node.userId));
   // 수정은 작성자 본인만(관리자도 타인 댓글 본문은 수정 안 함).
@@ -94,6 +100,8 @@ export default function CommentItem({
       <div className="flex items-center gap-2 text-sm">
         {node.deleted || node.hidden ? (
           <span className="font-medium">—</span>
+        ) : collapsed ? (
+          <span className="font-medium text-zinc-500">숨긴 회원</span>
         ) : (
           // 관리자 작성자는 공개 프로필이 없어 링크하지 않음.
           <AuthorName
@@ -108,14 +116,38 @@ export default function CommentItem({
           withTime
           className="text-xs text-zinc-500"
         />
-        {node.edited && !gone && (
+        {node.edited && !quiet && (
           <span className="text-xs text-zinc-500">(수정됨)</span>
+        )}
+        {muted && revealed && (
+          <button
+            type="button"
+            onClick={() => setRevealed(false)}
+            aria-expanded="true"
+            aria-label="숨긴 댓글 접기"
+            className="text-xs text-zinc-500 underline hover:text-zinc-800 dark:hover:text-zinc-200"
+          >
+            접기
+          </button>
         )}
       </div>
       {node.deleted ? (
         <p className="mt-1 text-sm text-zinc-500">삭제된 댓글입니다.</p>
       ) : node.hidden ? (
         <p className="mt-1 text-sm text-zinc-500">신고로 가려진 댓글입니다.</p>
+      ) : collapsed ? (
+        <p className="mt-1 text-sm text-zinc-500">
+          숨긴 회원의 댓글입니다.{" "}
+          <button
+            type="button"
+            onClick={() => setRevealed(true)}
+            aria-expanded="false"
+            aria-label="숨긴 댓글 보기"
+            className="underline hover:text-zinc-800 dark:hover:text-zinc-200"
+          >
+            보기
+          </button>
+        </p>
       ) : editing ? (
         <div className="mt-1 flex flex-col gap-2">
           <textarea
@@ -157,7 +189,7 @@ export default function CommentItem({
           <CommentBody content={node.content} />
         </div>
       )}
-      {!gone && !editing && (
+      {!quiet && !editing && (
         <CommentReactions
           commentId={node.id}
           feedId={feedId}
@@ -170,7 +202,7 @@ export default function CommentItem({
         className="mt-1 flex items-center gap-3 text-xs text-zinc-500"
         hidden={editing}
       >
-        {!gone && (
+        {!quiet && (
           <CommentLikeButton
             commentId={node.id}
             feedId={feedId}
@@ -180,7 +212,7 @@ export default function CommentItem({
             canParticipate={canParticipate}
           />
         )}
-        {!isReply && !gone && (
+        {!isReply && !quiet && (
           <button
             type="button"
             onClick={() => setReplying((v) => !v)}
@@ -210,7 +242,7 @@ export default function CommentItem({
         {/* 신고: 로그인 회원(관리자 제외)이 타인의 살아있는 '회원' 댓글에만(관리자 댓글 제외). */}
         {canParticipate &&
           !isAdmin &&
-          !gone &&
+          !quiet &&
           node.authorRole === "member" &&
           !!actorUserId &&
           actorUserId !== node.userId && (

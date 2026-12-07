@@ -58,6 +58,8 @@ async function setup() {
     data: { followerId: other.id, followingId: me.id },
   });
   await prisma.notification.create({ data: { userId: me.id, body: "알림" } });
+  await prisma.mute.create({ data: { muterId: me.id, mutedId: other.id } });
+  await prisma.mute.create({ data: { muterId: other.id, mutedId: me.id } });
   return { me, other, othersFeed, myFeed, myDraft, myComment, reply, onMyFeed };
 }
 
@@ -105,6 +107,11 @@ describe("withdrawMember — 기본(글·댓글 보존, 개인정보 익명화)"
       await prisma.notification.count({ where: { userId: s.me.id } }),
     ).toBe(0);
     expect(await prisma.bookmark.count({ where: { userId: s.me.id } })).toBe(0);
+    expect(
+      await prisma.mute.count({
+        where: { OR: [{ muterId: s.me.id }, { mutedId: s.me.id }] },
+      }),
+    ).toBe(0);
   });
 
   test("탈퇴 회원은 공개 프로필 404·회원 목록 제외·로그인 불가", async () => {

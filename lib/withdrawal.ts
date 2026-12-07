@@ -41,6 +41,9 @@ export async function withdrawMember(
     prisma.follow.deleteMany({
       where: { OR: [{ followerId: userId }, { followingId: userId }] },
     }),
+    prisma.mute.deleteMany({
+      where: { OR: [{ muterId: userId }, { mutedId: userId }] },
+    }),
     prisma.notification.deleteMany({ where: { userId } }),
     prisma.pushSubscription.deleteMany({ where: { userId } }),
     prisma.bookmark.deleteMany({ where: { userId } }),

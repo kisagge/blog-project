@@ -657,3 +657,92 @@ describe("notifyFollowersNewPost", () => {
     );
   });
 });
+
+describe("숨긴 회원이 일으킨 알림은 오지 않음", () => {
+  const mk = (n: string) =>
+    prisma.user.create({
+      data: {
+        email: `${n}@mute.test`,
+        nickname: n,
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+  const count = (userId: string) =>
+    prisma.notification.count({ where: { userId } });
+
+  test("팔로우·답글·내 글 댓글·멘션·팔로우한 회원 새 글", async () => {
+    const me = await mk("뮤트수신자");
+    const noisy = await mk("시끄러운회원");
+    await prisma.mute.create({ data: { muterId: me.id, mutedId: noisy.id } });
+    const myFeed = await prisma.feed.create({
+      data: {
+        slug: "mute-my-feed",
+        title: "내 글",
+        content: "c",
+        visibility: "members",
+        authorId: me.id,
+        status: "published",
+      },
+    });
+    const myComment = await prisma.comment.create({
+      data: { feedId: myFeed.id, userId: me.id, content: "내 댓글" },
+    });
+    const before = await count(me.id);
+
+    await m.notifyFollow({
+      followingId: me.id,
+      fromUserId: noisy.id,
+      fromNickname: "시끄러운회원",
+    });
+    await m.notifyCommentReply({
+      parentId: myComment.id,
+      commentId: "r1",
+      slug: myFeed.slug,
+      fromUserId: noisy.id,
+      fromNickname: "시끄러운회원",
+      content: "답글",
+    });
+    await m.notifyFeedComment({
+      feedId: myFeed.id,
+      commentId: "c2",
+      slug: myFeed.slug,
+      fromUserId: noisy.id,
+      fromNickname: "시끄러운회원",
+    });
+    await m.notifyCommentMention({
+      content: "@뮤트수신자 안녕",
+      commentId: "c3",
+      slug: myFeed.slug,
+      fromUserId: noisy.id,
+      fromNickname: "시끄러운회원",
+    });
+    await prisma.follow.create({
+      data: { followerId: me.id, followingId: noisy.id },
+    });
+    const noisyPost = await prisma.feed.create({
+      data: {
+        slug: "mute-noisy-post",
+        title: "새 글",
+        content: "c",
+        visibility: "members",
+        authorId: noisy.id,
+        status: "published",
+      },
+    });
+    await m.notifyFollowersNewPost(noisyPost.id);
+
+    expect(await count(me.id)).toBe(before);
+  });
+
+  test("숨기지 않은 회원의 알림은 그대로", async () => {
+    const me = await mk("뮤트안함수신자");
+    const other = await mk("보통회원");
+    await m.notifyFollow({
+      followingId: me.id,
+      fromUserId: other.id,
+      fromNickname: "보통회원",
+    });
+    expect(await count(me.id)).toBe(1);
+  });
+});

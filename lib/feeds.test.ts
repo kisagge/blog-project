@@ -729,3 +729,53 @@ describe("getAdjacentFeeds", () => {
     expect((await adj("umem-1", "member")).prev).toBeNull();
   });
 });
+
+describe("searchFeeds excludeAuthorIds(숨긴 회원)", () => {
+  test("숨긴 회원의 글만 빠지고, 작성자 없는 관리자 글은 그대로(NULL NOT IN 함정)", async () => {
+    const muted = await prisma.user.create({
+      data: {
+        email: "mute-a@x.com",
+        nickname: "숨김작성",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const kept = await prisma.user.create({
+      data: {
+        email: "mute-b@x.com",
+        nickname: "보임작성",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    for (const [slug, authorId] of [
+      ["mute-x-muted", muted.id],
+      ["mute-x-kept", kept.id],
+      ["mute-x-admin", null],
+    ] as const)
+      await prisma.feed.create({
+        data: {
+          slug,
+          title: `뮤트확인단어 ${slug}`,
+          content: "c",
+          visibility: "members",
+          authorId,
+        },
+      });
+    const { items } = await searchFeeds({
+      role: "member",
+      q: "뮤트확인단어",
+      excludeAuthorIds: [muted.id],
+    });
+    expect(items.map((f) => f.slug).sort()).toEqual([
+      "mute-x-admin",
+      "mute-x-kept",
+    ]);
+    const none = await searchFeeds({
+      role: "member",
+      q: "뮤트확인단어",
+      excludeAuthorIds: [],
+    });
+    expect(none.items).toHaveLength(3);
+  });
+});
