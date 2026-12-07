@@ -17,7 +17,7 @@ jobs:
   backup:
     runs-on: ubuntu-latest
     steps:
-      - uses: appleboy/ssh-action@v1
+      - uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
@@ -83,7 +83,7 @@ jobs:
 
       - name: 암호화 사본을 아티팩트로 보관
         if: steps.offsite.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: db-backup-${{ env.NAME }}
           path: ${{ env.NAME }}.age
@@ -92,7 +92,7 @@ jobs:
 
       - name: 업로드 이미지 묶음을 아티팩트로 보관
         if: steps.offsite.outputs.enabled == 'true' && env.UPLOADS != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: uploads-backup-${{ env.UPLOADS }}
           path: ${{ env.UPLOADS }}.age
@@ -108,7 +108,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: scripts
       - name: 실패면 장애 이슈, 성공이면 닫기
