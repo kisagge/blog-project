@@ -746,3 +746,53 @@ describe("숨긴 회원이 일으킨 알림은 오지 않음", () => {
     expect(await count(me.id)).toBe(1);
   });
 });
+
+describe("멘션 매칭(각 @ 위치에서 가장 긴 닉네임)", () => {
+  const mk = (n: string) =>
+    prisma.user.create({
+      data: {
+        email: `${encodeURIComponent(n)}@mention.test`,
+        nickname: n,
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+  const notified = async (ids: string[]) =>
+    (
+      await prisma.notification.findMany({
+        where: { userId: { in: ids }, body: { contains: "멘션" } },
+      })
+    ).map((n) => n.userId);
+
+  test("'@Kimchi'는 Kimchi만(접두 닉네임 Kim 오탐 없음), '@철수님'처럼 조사가 붙어도 철수", async () => {
+    const kim = await mk("Kim");
+    const kimchi = await mk("Kimchi");
+    const cs = await mk("철수");
+    const from = await mk("보낸이M");
+    await m.notifyCommentMention({
+      content: "@Kimchi 그리고 @철수님 안녕",
+      commentId: "cm1",
+      slug: "p",
+      fromUserId: from.id,
+      fromNickname: "보낸이M",
+    });
+    expect((await notified([kim.id, kimchi.id, cs.id])).sort()).toEqual(
+      [kimchi.id, cs.id].sort(),
+    );
+  });
+
+  test("댓글 하나로 알릴 수 있는 인원 상한(MAX_MENTIONS)", async () => {
+    const from = await mk("보낸이N");
+    const many = [];
+    for (let i = 0; i < m.MAX_MENTIONS + 3; i++)
+      many.push(await mk(`다수${i}호`));
+    await m.notifyCommentMention({
+      content: many.map((u) => `@${u.nickname}`).join(" "),
+      commentId: "cm2",
+      slug: "p",
+      fromUserId: from.id,
+      fromNickname: "보낸이N",
+    });
+    expect(await notified(many.map((u) => u.id))).toHaveLength(m.MAX_MENTIONS);
+  });
+});

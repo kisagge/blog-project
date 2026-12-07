@@ -237,9 +237,34 @@ export async function notifyFeedComment(args: {
 
 // 댓글 본문의 @닉네임 멘션 → 멘션된 승인 회원에게 인앱+푸시.
 // 닉네임은 DB 유일 제약 없음 + 공백·구두점 허용이라 정규식 파싱이 어려워,
-// 승인 회원을 순회하며 content에 "@<닉네임>"이 들어있는지로 느슨 매칭한다.
-// 느슨 매칭을 택한 이유: 한국어 존칭/조사(@닉네임'님'/'아')도 멘션으로 잡기 위함.
-// 한계: 어떤 닉네임이 다른 닉네임의 접두면 과매칭(예 "철수"가 "@철수네"에도 매칭)될 수 있다 — 드물고 알림 1건 추가 수준이라 수용.
+// 각 "@" 위치에서 그 뒤에 이어지는 닉네임 중 **가장 긴 것** 하나만 멘션으로 본다.
+// 뒤에 조사·존칭이 붙어도 잡히고("@철수님" → 철수), 다른 닉네임의 접두인 닉네임이 과매칭되지 않는다
+// ("@Kimchi"가 Kim에게 가지 않음). 예전엔 content.includes("@닉네임")이라 접두 닉네임이 함께 알림을 받았다.
+export const MAX_MENTIONS = 10; // 댓글 하나로 알릴 수 있는 인원(멘션 남발 방지)
+
+export function pickMentioned<T extends { id: string; nickname: string }>(
+  content: string,
+  members: T[],
+): T[] {
+  const picked: T[] = [];
+  const seen = new Set<string>();
+  for (let i = content.indexOf("@"); i >= 0; i = content.indexOf("@", i + 1)) {
+    let best: T | undefined;
+    for (const mb of members)
+      if (
+        mb.nickname &&
+        content.startsWith(mb.nickname, i + 1) &&
+        (!best || mb.nickname.length > best.nickname.length)
+      )
+        best = mb;
+    if (best && !seen.has(best.id)) {
+      seen.add(best.id);
+      picked.push(best);
+    }
+  }
+  return picked;
+}
+
 export async function notifyCommentMention(args: {
   content: string;
   commentId: string;
@@ -247,6 +272,7 @@ export async function notifyCommentMention(args: {
   fromUserId: string;
   fromNickname: string;
 }) {
+  if (!args.content.includes("@")) return; // 멘션이 없으면 회원 목록을 읽지 않는다
   const members = await prisma.user.findMany({
     where: { role: "member", status: "approved" },
     select: { id: true, nickname: true, notifyOnMention: true },
@@ -254,13 +280,9 @@ export async function notifyCommentMention(args: {
   const url = commentPermalink(args.slug, args.commentId);
   const body = `${args.fromNickname}님이 회원님을 멘션했습니다.`;
   // 멘션 대상(본인·off·미멘션·보낸 회원을 숨긴 회원 제외)을 모은 뒤 인앱·푸시를 각각 한 번에(대상 수 무관 상수 쿼리).
-  let targets = members
-    .filter(
-      (mb) =>
-        mb.id !== args.fromUserId &&
-        mb.notifyOnMention &&
-        args.content.includes(`@${mb.nickname}`),
-    )
+  let targets = pickMentioned(args.content, members)
+    .filter((mb) => mb.id !== args.fromUserId && mb.notifyOnMention)
+    .slice(0, MAX_MENTIONS)
     .map((mb) => mb.id);
   const muted = await mutedAmong(targets, args.fromUserId);
   targets = targets.filter((id) => !muted.has(id));

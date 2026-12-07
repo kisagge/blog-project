@@ -144,13 +144,19 @@ export async function searchFeeds({
 
   // 빈 검색어 또는 2자 폴백: 기존 contains 최신순.
   const rows = await prisma.feed.findMany({
+    // 검색 OR는 AND로 묶는다 — baseWhere에도 OR(숨긴 회원 제외)가 있어, 펼쳐 넣으면 검색 OR가 그것을 덮어써
+    // 2자 검색에서 숨긴 회원의 글이 다시 나왔다.
     where: {
       ...baseWhere,
       ...(term && {
-        OR: [
-          { title: { contains: term } },
-          { content: { contains: term } },
-          { summary: { contains: term } },
+        AND: [
+          {
+            OR: [
+              { title: { contains: term } },
+              { content: { contains: term } },
+              { summary: { contains: term } },
+            ],
+          },
         ],
       }),
     },

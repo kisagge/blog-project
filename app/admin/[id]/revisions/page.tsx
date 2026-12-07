@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getFeedById } from "@/lib/feeds";
@@ -15,6 +16,7 @@ export default async function RevisionsPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ restored?: string }>;
 }) {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const [{ id }, { restored }] = await Promise.all([params, searchParams]);
   const feed = await getFeedById(id);
   if (!feed) notFound();

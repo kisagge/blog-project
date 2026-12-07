@@ -70,12 +70,25 @@ describe("글 상세 generateMetadata", () => {
     expect(await meta()).toEqual({ title: "비밀 제목" });
   });
 
-  test("회원공개 + 비회원: 요약 없이 noindex", async () => {
+  test("회원공개 + 비회원: 제목·요약 없이 noindex(공유 카드에도 제목이 새지 않게)", async () => {
     vi.mocked(getFeedBySlug).mockResolvedValue(
       feed({ visibility: "members" }) as never,
     );
     const m = await meta();
-    expect(m).toMatchObject({ title: "비밀 제목", robots: { index: false } });
+    expect(m).toMatchObject({
+      title: "회원 전용 글",
+      openGraph: { title: "회원 전용 글" },
+      robots: { index: false },
+    });
+    expect(JSON.stringify(m)).not.toContain("비밀 제목");
     expect((m as { description?: string }).description).toBeUndefined();
+  });
+
+  test("회원공개 + 회원: 제목 그대로", async () => {
+    vi.mocked(getViewerRole).mockResolvedValue("member");
+    vi.mocked(getFeedBySlug).mockResolvedValue(
+      feed({ visibility: "members" }) as never,
+    );
+    expect(await meta()).toMatchObject({ title: "비밀 제목" });
   });
 });

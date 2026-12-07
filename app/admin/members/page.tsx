@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import Link from "next/link";
 import { INPUT_CLASS } from "@/lib/ui";
 import { countUsersByStatus, listUsersPage } from "@/lib/users";
@@ -15,6 +16,7 @@ export default async function AdminMembersPage({
 }: {
   searchParams: Promise<{ page?: string; q?: string }>;
 }) {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const sp = await searchParams;
   const page = parsePage(sp.page);
   const q = (sp.q ?? "").trim();

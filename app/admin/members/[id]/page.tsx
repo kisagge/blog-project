@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -48,6 +49,7 @@ export default async function AdminMemberDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string; page?: string }>;
 }) {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const member = await getMemberDetail(id);
   if (!member) notFound();
