@@ -216,7 +216,8 @@ tar -tzf uploads.tar.gz | head                                    # uploads/<uui
 # 서버 교체: tar -xzf uploads.tar.gz -C /srv/byjang/data   (→ /srv/byjang/data/uploads/)
 ```
 
-- 정기 점검: 분기마다 한 번 위 복원 절차로 최신 사본이 열리는지(`integrity_check` = ok) 확인 권장.
+- **매일 자동 무결성 점검**: `DB Backup` 워크플로가 최신 백업을 암호화하기 전에 `scripts/verify-backup.sh`로 압축을 풀어 `PRAGMA integrity_check`(=ok)·필수 테이블(User·Feed·Comment·_prisma_migrations)·실패한 마이그레이션 기록 없음까지 확인한다. 실패하면 백업 잡이 실패해 `[장애:backup]` 이슈가 열린다. 결과 요약(마이그레이션 수·회원·글·댓글 수)은 실행의 작업 요약(Summary)에 남는다.
+- 정기 점검: 분기마다 한 번 위 복원 절차로 **암호화 사본을 실제로 복호화**해 열리는지 확인 권장(자동 점검은 복호화 전 평문 단계까지만 — 개인키는 CI에 없음).
 - **마이그레이션**: 새 마이그레이션이 포함된 이미지가 뜨면 컨테이너 entrypoint의 `prisma migrate deploy`가 자동 적용.
 
 ### 7-2. 장애 알림
