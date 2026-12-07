@@ -26,7 +26,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       INCIDENT_ASSIGNEE: ${{ github.repository_owner }} # 담당자로 지정해야 메일·앱 알림이 간다
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: scripts
       - name: 알림 테스트

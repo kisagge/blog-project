@@ -12,6 +12,10 @@
 
 - 워크플로 외부 액션을 커밋 SHA로 고정(태그가 옮겨져도 배포 키가 있는 잡에서 바뀐 코드가 돌지 않게) + 고정 가드 테스트 (#285)
 
+### Changed
+
+- 의존성: Next 16.5.0, Mermaid 12.4.1, DOMPurify 3.5.1, nodemailer 10.6.3 등 부 버전 묶음 13개(#284), dotenv 18(#280 — `import "dotenv/config"`만 사용해 미리 불러오기 제거와 무관), @testing-library/jest-dom 8(#279 — vitest 5 전용)
+
 ## [0.131.0] - 2026-12-07
 
 ### Added
