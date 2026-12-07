@@ -79,6 +79,37 @@ beforeAll(async () => {
         expiresAt: new Date(NOW.getTime() - ms + 180_000),
       },
     });
+  // 가입 인증: 하루 지난 미인증 신청(삭제 — 이메일을 다시 쓸 수 있게) / 방금 미인증(유지) / 하루 지난 인증 신청(유지)
+  for (const [id, d, verified] of [
+    ["s-unv-old", 2, false],
+    ["s-unv-new", 0, false],
+    ["s-ver-old", 2, true],
+  ] as const)
+    await prisma.user.create({
+      data: {
+        id,
+        email: `${id}@x.com`,
+        nickname: id,
+        passwordHash: "-",
+        status: "pending",
+        createdAt: daysAgo(d),
+        emailVerifiedAt: verified ? daysAgo(d) : null,
+      },
+    });
+  // 가입 인증 코드: 2일 전(삭제) / 방금(유지)
+  for (const [id, ms] of [
+    ["e-old", 2 * 86_400_000],
+    ["e-new", 60_000],
+  ] as const)
+    await prisma.emailVerificationCode.create({
+      data: {
+        id,
+        email: "y@x.com",
+        codeHash: "-",
+        createdAt: new Date(NOW.getTime() - ms),
+        expiresAt: new Date(NOW.getTime() - ms + 600_000),
+      },
+    });
   m = await import("@/lib/retention");
 });
 afterAll(async () => {
@@ -100,7 +131,17 @@ describe("pruneOldRecords", () => {
       notifications: 2,
       auditLogs: 1,
       resetCodes: 1,
+      unverifiedSignups: 1,
+      signupCodes: 1,
     });
+    expect(
+      (await prisma.user.findMany({ where: { id: { startsWith: "s-" } } }))
+        .map((u) => u.id)
+        .sort(),
+    ).toEqual(["s-unv-new", "s-ver-old"]);
+    expect(
+      (await prisma.emailVerificationCode.findMany()).map((r) => r.id),
+    ).toEqual(["e-new"]);
     expect(await ids()).toEqual({
       views: ["v-new"],
       notes: ["n-read-new", "n-unread-100"],
@@ -115,6 +156,8 @@ describe("pruneOldRecords", () => {
       notifications: 0,
       auditLogs: 0,
       resetCodes: 0,
+      unverifiedSignups: 0,
+      signupCodes: 0,
     });
   });
 });

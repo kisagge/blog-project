@@ -1,5 +1,6 @@
 import { SITE_NAME, SITE_ORIGIN, SITE_DESCRIPTION } from "@/lib/share";
 import { RESET_CODE_TTL_MINUTES } from "@/lib/reset-policy";
+import { SIGNUP_CODE_TTL_MINUTES } from "@/lib/signup-policy";
 
 // 사이트 메일(브랜드 HTML + 텍스트 폴백). 이메일 클라이언트 안전 원칙:
 // 테이블 레이아웃 + 인라인 스타일 only + 외부 이미지/웹폰트/JS 0(차단·의존 회피).
@@ -100,6 +101,23 @@ ${button(url, "로그인하기")}
 }
 
 // 가입 거절 알림. 거절 사유는 관리자 참고용이라 담지 않고(스키마 정책), 재신청 가능함을 알린다.
+// 가입 이메일 인증 코드.
+export function signupVerificationEmail(code: string): Mail {
+  const text = `가입 이메일 인증 코드: ${code}\n\n${SIGNUP_CODE_TTL_MINUTES}분 이내에 입력해 주세요.\n본인이 가입을 신청하지 않았다면 이 메일을 무시하세요.`;
+  const html = layout({
+    title: "가입 이메일 인증 코드",
+    preheader: `가입 이메일 인증 코드 ${code} — ${SIGNUP_CODE_TTL_MINUTES}분 이내에 입력해 주세요.`,
+    heading: "가입 이메일 인증",
+    bodyHtml: `<p style="${P}">아래 인증 코드를 가입 화면에 입력하면 신청이 관리자에게 전달됩니다.</p>
+<div style="text-align:center;margin:0 0 22px;">
+<span style="display:inline-block;padding:14px 22px 14px 30px;background:#fef3c7;border:1px solid #fde68a;border-radius:10px;font-family:'Courier New',Consolas,monospace;font-size:30px;font-weight:700;letter-spacing:8px;color:#b45309;">${code}</span>
+</div>
+<p style="margin:0 0 6px;font-size:13px;line-height:1.6;color:#71717a;">⏱ <strong style="color:#52525b;">${SIGNUP_CODE_TTL_MINUTES}분 이내</strong>에 입력해 주세요.</p>
+<p style="${NOTE}">본인이 가입을 신청하지 않았다면 이 메일을 무시하셔도 됩니다.</p>`,
+  });
+  return { subject: `[${SITE_NAME}] 가입 이메일 인증 코드`, text, html };
+}
+
 // 관리자 설정의 메일 발송 테스트 — SMTP 연결·인증·보내는 주소가 실제로 동작하는지 확인용.
 export function smtpTestEmail(): Mail {
   const text = `관리자 설정에서 보낸 테스트 메일입니다.\n\n이 메일을 받았다면 비밀번호 재설정 코드·가입 결과 안내 메일도 정상적으로 발송됩니다.`;

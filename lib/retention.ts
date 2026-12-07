@@ -10,12 +10,15 @@ import { pruneOrphanUploads } from "@/lib/upload-cleanup";
 // - 알림: 알림 센터는 30개씩 페이지로 이전 알림까지 보여준다. 읽은 알림 90일, 안 읽은 알림은 놓치지 않게 1년.
 // - 감사 로그: 관리 기록이라 1년.
 // - 재설정 코드: 유효 3분 + 검증 후 15분 유예라 하루 지나면 쓸 일이 없다.
+// - 가입 인증: 코드는 10분 유효라 하루면 충분, 하루 안에 인증하지 않은 신청은 지워 그 이메일로 다시 가입할 수 있게.
 export const RETENTION_DAYS = {
   views: 180,
   readNotifications: 90,
   unreadNotifications: 365,
   auditLogs: 365,
   resetCodes: 1,
+  unverifiedSignups: 1,
+  signupCodes: 1,
 } as const;
 
 export type PruneResult = {
@@ -23,6 +26,8 @@ export type PruneResult = {
   notifications: number;
   auditLogs: number;
   resetCodes: number;
+  unverifiedSignups: number;
+  signupCodes: number;
 };
 
 export async function pruneOldRecords(
@@ -53,6 +58,17 @@ export async function pruneOldRecords(
   const resetCodes = await prisma.passwordResetCode.deleteMany({
     where: { createdAt: { lt: before(RETENTION_DAYS.resetCodes) } },
   });
+  const unverifiedSignups = await prisma.user.deleteMany({
+    where: {
+      status: "pending",
+      role: "member",
+      emailVerifiedAt: null,
+      createdAt: { lt: before(RETENTION_DAYS.unverifiedSignups) },
+    },
+  });
+  const signupCodes = await prisma.emailVerificationCode.deleteMany({
+    where: { createdAt: { lt: before(RETENTION_DAYS.signupCodes) } },
+  });
   // 대량 삭제 뒤 쿼리 플래너 통계 갱신(SQLite 권장 — 바뀐 게 없으면 거의 비용 없음).
   await prisma.$executeRawUnsafe("PRAGMA optimize");
   return {
@@ -60,6 +76,8 @@ export async function pruneOldRecords(
     notifications: notifications.count,
     auditLogs: auditLogs.count,
     resetCodes: resetCodes.count,
+    unverifiedSignups: unverifiedSignups.count,
+    signupCodes: signupCodes.count,
   };
 }
 
@@ -68,7 +86,7 @@ async function pruneAndLog(): Promise<void> {
   // 어디에서도 참조하지 않는 오래된 업로드 파일(작성 취소·본문에서 뺀 이미지) 정리.
   const u = await pruneOrphanUploads();
   console.log(
-    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} orphanUploads=${u.deleted}`,
+    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} orphanUploads=${u.deleted}`,
   );
 }
 

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ADMIN_PAGE_SIZE, pageWindow } from "@/lib/pagination";
 import { getAdminNickname, RESERVED_EMAIL_DOMAIN } from "@/lib/admin-user";
 import { hashPassword, verifyPassword } from "@/lib/password";
-import type { Result, ValueResult } from "@/lib/result";
+import type { ValueResult } from "@/lib/result";
 import { normalizeEmail } from "@/lib/email";
 import { isEmailBlocked } from "@/lib/blocked-email";
 import { WITHDRAWN_NICKNAME } from "@/lib/withdrawal";
@@ -38,11 +38,18 @@ export const RESERVED_EMAIL_MESSAGE = "사용할 수 없는 이메일입니다."
 export const BLOCKED_SIGNUP_MESSAGE =
   "이 이메일로는 가입할 수 없습니다. 관리자에게 문의해 주세요.";
 
-export async function createPendingUser(input: {
-  email: string;
-  nickname: string;
-  password: string;
-}): Promise<Result> {
+// 가입 신청. verify면(SMTP 설정 시) 미인증으로 만들고 인증 필요를 알린다 — 인증해야 승인 대기 목록에 오른다.
+// 아직 인증하지 않은 신청 중인 이메일로 다시 신청하면 덮어쓴다: 남의 이메일로 신청을 선점해도 코드는
+// 진짜 주인에게만 가므로 선점자는 인증할 수 없고, 주인은 막히지 않고 가입할 수 있다.
+export async function createPendingUser(
+  input: {
+    email: string;
+    nickname: string;
+    password: string;
+  },
+  { verify = false }: { verify?: boolean } = {},
+): Promise<ValueResult<{ needsVerification: boolean }>> {
+  const emailVerifiedAt = verify ? null : new Date();
   const email = normalizeEmail(input.email);
   // 관리자 예약 계정 도메인은 가입 불가(예약 계정 선점 방지).
   if (email.endsWith(RESERVED_EMAIL_DOMAIN))
@@ -52,10 +59,13 @@ export async function createPendingUser(input: {
     return { ok: false, error: BLOCKED_SIGNUP_MESSAGE };
   const existing = await prisma.user.findUnique({
     where: { email },
-    select: { id: true, status: true },
+    select: { id: true, status: true, emailVerifiedAt: true },
   });
   if (existing) {
-    if (existing.status === "pending")
+    // 인증 전 신청은 다시 신청하면 새 입력으로 덮어쓰고 다시 인증(선점 무력화).
+    const unverifiedPending =
+      verify && existing.status === "pending" && !existing.emailVerifiedAt;
+    if (existing.status === "pending" && !unverifiedPending)
       return {
         ok: false,
         error: "이미 회원가입 신청 중입니다. 관리자 승인을 기다려 주세요.",
@@ -68,7 +78,8 @@ export async function createPendingUser(input: {
       return { ok: false, error: BLOCKED_SIGNUP_MESSAGE };
     if (await isNicknameTaken(input.nickname, existing.id))
       return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
-    // rejected → 재신청: 같은 행을 pending으로 되돌리고 새 입력값으로 갱신.
+    // rejected → 재신청(또는 미인증 신청 덮어쓰기): 같은 행을 pending으로 되돌리고 새 입력값으로 갱신,
+    // 인증은 다시(이메일만 아는 제3자가 비밀번호를 덮어써도 인증할 수 없다).
     // 이전 rejectionReason/rejectedAt는 보존(관리자가 과거 거절 사유 참고).
     await prisma.user.update({
       where: { id: existing.id },
@@ -76,9 +87,10 @@ export async function createPendingUser(input: {
         nickname: input.nickname.trim(),
         passwordHash: await hashPassword(input.password),
         status: "pending",
+        emailVerifiedAt,
       },
     });
-    return { ok: true };
+    return { ok: true, value: { needsVerification: verify } };
   }
   if (await isNicknameTaken(input.nickname))
     return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
@@ -87,9 +99,10 @@ export async function createPendingUser(input: {
       email,
       nickname: input.nickname.trim(),
       passwordHash: await hashPassword(input.password),
+      emailVerifiedAt,
     },
   });
-  return { ok: true };
+  return { ok: true, value: { needsVerification: verify } };
 }
 
 export async function findUserByEmail(email: string) {
@@ -189,12 +202,14 @@ export async function updateProfile(
   return { nickname, replacedAvatarUrl };
 }
 
-export async function approveUser(id: string) {
+// 승인: 이메일 인증을 마친 대기 신청만. 승인했으면 true(아니면 아무것도 바꾸지 않음).
+export async function approveUser(id: string): Promise<boolean> {
   // 승인 시 과거 거절 이력 정리.
-  await prisma.user.update({
-    where: { id },
+  const res = await prisma.user.updateMany({
+    where: { id, status: "pending", emailVerifiedAt: { not: null } },
     data: { status: "approved", rejectionReason: null, rejectedAt: null },
   });
+  return res.count === 1;
 }
 
 // 거절: 행을 삭제하지 않고 status=rejected로 두고 사유를 기록.
@@ -226,9 +241,13 @@ export async function unblockUser(id: string) {
 
 // role: "member"로 예약 admin 작성자(role admin)를 회원 목록/카운트에서 제외.
 // rejectionReason: 재신청(rejected→pending)한 신청의 과거 거절 사유를 대기 목록에 표시.
+// 승인 대기(pending)는 이메일 인증을 마친 신청만 — 미인증 신청은 관리자에게 보이지 않고 하루 뒤 정리된다.
+const verifiedIfPending = (status: UserStatus | UserStatus[]) =>
+  status === "pending" ? { emailVerifiedAt: { not: null } } : {};
+
 export async function listUsersByStatus(status: UserStatus) {
   return prisma.user.findMany({
-    where: { status, role: "member" },
+    where: { status, role: "member", ...verifiedIfPending(status) },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -246,6 +265,7 @@ export async function countUsersByStatus(status: UserStatus | UserStatus[]) {
     where: {
       status: Array.isArray(status) ? { in: status } : status,
       role: "member",
+      ...verifiedIfPending(status),
     },
   });
 }

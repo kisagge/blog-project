@@ -408,3 +408,108 @@ describe("changeMemberPassword", () => {
     expect(after.sessionVersion).toBe(u.sessionVersion);
   });
 });
+
+describe("가입 이메일 인증(verify: true)", () => {
+  const input = (email: string, nickname: string) => ({
+    email,
+    nickname,
+    password: "Pass1!aaaa",
+  });
+
+  test("새 신청은 미인증으로 만들고 인증 필요 표시", async () => {
+    const r = await m.createPendingUser(input("v1@x.com", "인증신청1"), {
+      verify: true,
+    });
+    expect(r).toEqual({ ok: true, value: { needsVerification: true } });
+    const prisma = (await import("@/lib/prisma")).prisma;
+    const u = await prisma.user.findUniqueOrThrow({
+      where: { email: "v1@x.com" },
+    });
+    expect(u.emailVerifiedAt).toBeNull();
+  });
+
+  test("미인증 신청 중인 이메일은 다시 신청하면 덮어씀(남의 이메일 선점 무력화 — 코드는 진짜 주인만 받음)", async () => {
+    await m.createPendingUser(input("squat@x.com", "선점자"), { verify: true });
+    const r = await m.createPendingUser(input("squat@x.com", "진짜주인"), {
+      verify: true,
+    });
+    expect(r).toEqual({ ok: true, value: { needsVerification: true } });
+    const prisma = (await import("@/lib/prisma")).prisma;
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { email: "squat@x.com" } }))
+        .nickname,
+    ).toBe("진짜주인");
+  });
+
+  test("인증까지 마친 신청은 그대로 '신청 중' 안내", async () => {
+    await m.createPendingUser(input("done@x.com", "인증끝"), { verify: true });
+    const prisma = (await import("@/lib/prisma")).prisma;
+    await prisma.user.update({
+      where: { email: "done@x.com" },
+      data: { emailVerifiedAt: new Date() },
+    });
+    expect(
+      (
+        await m.createPendingUser(input("done@x.com", "다른이"), {
+          verify: true,
+        })
+      ).ok,
+    ).toBe(false);
+  });
+
+  test("거절 후 재신청은 다시 인증 필요", async () => {
+    const prisma = (await import("@/lib/prisma")).prisma;
+    await prisma.user.create({
+      data: {
+        email: "rej-verify@x.com",
+        nickname: "거절됨인증",
+        passwordHash: "-",
+        status: "rejected",
+        emailVerifiedAt: new Date(),
+      },
+    });
+    const r = await m.createPendingUser(input("rej-verify@x.com", "재신청"), {
+      verify: true,
+    });
+    expect(r).toEqual({ ok: true, value: { needsVerification: true } });
+    expect(
+      (
+        await prisma.user.findUniqueOrThrow({
+          where: { email: "rej-verify@x.com" },
+        })
+      ).emailVerifiedAt,
+    ).toBeNull();
+  });
+
+  test("인증 끔(SMTP 미설정)이면 바로 인증된 신청", async () => {
+    const r = await m.createPendingUser(input("nov@x.com", "인증없음"));
+    expect(r).toEqual({ ok: true, value: { needsVerification: false } });
+    const prisma = (await import("@/lib/prisma")).prisma;
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { email: "nov@x.com" } }))
+        .emailVerifiedAt,
+    ).not.toBeNull();
+  });
+
+  test("승인 대기 목록·개수는 인증한 신청만, 미인증은 승인 불가", async () => {
+    const prisma = (await import("@/lib/prisma")).prisma;
+    const unv = await prisma.user.create({
+      data: {
+        email: "unv@x.com",
+        nickname: "미인증",
+        passwordHash: "-",
+        status: "pending",
+      },
+    });
+    const pendingEmails = (await m.listUsersByStatus("pending")).map(
+      (u) => u.email,
+    );
+    expect(pendingEmails).not.toContain("unv@x.com");
+    const before = await m.countUsersByStatus("pending");
+    expect(before).toBe((await m.listUsersByStatus("pending")).length);
+    expect(await m.approveUser(unv.id)).toBe(false);
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: unv.id } })).status,
+    ).toBe("pending");
+  });
+});

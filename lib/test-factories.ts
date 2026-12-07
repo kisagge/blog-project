@@ -18,6 +18,7 @@ export async function makeUser(
       nickname: `유저${n}`,
       passwordHash: "-",
       status: "approved",
+      emailVerifiedAt: new Date(), // 가입 이메일 인증을 마친 회원(기본)
       ...overrides,
     },
   });

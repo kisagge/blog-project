@@ -111,6 +111,7 @@ model User {
   notifyOnFollowedPost Boolean @default(true)   // 내가 팔로우한 회원이 새 글을 게시하면 알림 수신 여부
   sessionVersion  Int     @default(0)           // 세션 무효화 버전. JWT의 sv와 다르면 로그인 무효(비번 재설정·차단 시 +1)
   totpLastStep    Int     @default(0)           // 관리자 시스템 계정 전용: 마지막으로 로그인에 쓴 TOTP 스텝(같은·이전 코드 재사용 거부)
+  emailVerifiedAt DateTime?                     // 가입 이메일 인증 시각. null=미인증(승인 대기 목록·승인 대상 아님). 도입 전 회원은 가입 시각으로 채움
   withdrawnAt     DateTime?                     // 탈퇴 시각. 탈퇴 회원은 role/status "withdrawn" + 개인정보 익명화(글·댓글은 "탈퇴한 회원"으로 보존)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -213,6 +214,18 @@ model View {
 
   @@unique([entityType, entityId, visitorId, day])
   @@index([entityType, day]) // countTodayVisitors(entityType="site", day) 커버
+}
+
+// 가입 이메일 인증 6자리 코드(해시 저장). 이메일별 최신 1건만 유효, 인증하면 삭제.
+model EmailVerificationCode {
+  id        String   @id @default(uuid())
+  email     String
+  codeHash  String   // scrypt(코드) — 평문 미저장
+  expiresAt DateTime // 생성 + 10분
+  attempts  Int      @default(0) // 확인 시도 횟수(상한 초과 시 무효)
+  createdAt DateTime @default(now())
+
+  @@index([email])
 }
 
 // 회원 비밀번호 재설정 6자리 코드(해시 저장). 이메일별 최신 1건만 유효.

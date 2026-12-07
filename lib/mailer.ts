@@ -5,6 +5,7 @@ import {
   passwordResetEmail,
   signupApprovedEmail,
   signupRejectedEmail,
+  signupVerificationEmail,
   smtpTestEmail,
   type Mail,
 } from "@/lib/email-template";
@@ -40,6 +41,11 @@ async function send(to: string, mail: Mail, fallbackLog: string) {
 
 export async function sendPasswordResetCode(email: string, code: string) {
   await send(email, passwordResetEmail(code), `재설정 코드: ${code}`);
+}
+
+// 가입 이메일 인증 코드.
+export async function sendSignupVerificationCode(email: string, code: string) {
+  await send(email, signupVerificationEmail(code), `가입 인증 코드: ${code}`);
 }
 
 // 가입 승인·거절 결과 안내.
