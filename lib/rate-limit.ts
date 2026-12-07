@@ -64,6 +64,7 @@ export const ACTION_LIMITS = {
   avatarUpload: { limit: 20, windowMs: 10 * 60_000 }, // 회원 아바타 업로드(디스크 채우기 방지)
   postImageUpload: { limit: 30, windowMs: 10 * 60_000 }, // 회원 본문 이미지 업로드(여러 장 가능)
   follow: { limit: 60, windowMs: 10 * 60_000 }, // 팔로우/언팔로우 토글 남용 방지
+  mute: { limit: 60, windowMs: 10 * 60_000 }, // 숨기기/해제 토글 남용 방지
   comment: { limit: 30, windowMs: 10 * 60_000 }, // 회원 댓글 작성(도배·멘션 알림 남발 방지)
   view: { limit: 60, windowMs: 10 * 60_000 }, // IP당 조회 기록(쿠키 없이 반복 호출로 조회수 부풀리기 방지)
   pushSubscribe: { limit: 20, windowMs: 10 * 60_000 }, // 회원 푸시 구독 등록(구독 교체 난타 방지)

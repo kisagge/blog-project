@@ -16,6 +16,7 @@ vi.mock("@/app/report/report-button", () => ({
 }));
 
 import CommentItem from "./comment-item";
+import { MutedUsersProvider } from "./muted-users";
 
 function node(over: Partial<CommentNode> = {}): CommentNode {
   return {
@@ -127,5 +128,50 @@ describe("CommentItem 수정 흐름", () => {
       ),
     );
     expect(onEdited).toHaveBeenCalledWith("c1", "고친 내용");
+  });
+});
+
+describe("숨긴 회원의 댓글", () => {
+  function renderMuted(over: Partial<CommentNode> = {}) {
+    return renderFeed(
+      <MutedUsersProvider ids={["u1"]}>
+        <CommentItem
+          node={node(over)}
+          feedId="f1"
+          slug="hello"
+          canParticipate
+          isAdmin={false}
+          linkAuthors
+          onRequestDelete={vi.fn()}
+          onCreatedReply={vi.fn()}
+          onEdited={vi.fn()}
+        />
+      </MutedUsersProvider>,
+    );
+  }
+
+  test("접어서 안내만, 작성자·본문·반응 버튼 숨김 → '보기'로 펼침(aria-expanded)", () => {
+    renderMuted();
+    expect(screen.getByText("숨긴 회원의 댓글입니다.")).toBeInTheDocument();
+    expect(screen.queryByText("원본 내용")).toBeNull();
+    expect(screen.queryByRole("link", { name: "철수" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /좋아요/ })).toBeNull();
+    const show = screen.getByRole("button", { name: "숨긴 댓글 보기" });
+    expect(show).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(show);
+    expect(screen.getByText("원본 내용")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "숨긴 댓글 접기" }),
+    ).toHaveAttribute("aria-expanded", "true");
+  });
+
+  test("숨기지 않은 회원(다른 userId)의 댓글은 그대로", () => {
+    renderMuted({ userId: "u2" });
+    expect(screen.getByText("원본 내용")).toBeInTheDocument();
+  });
+
+  test("숨긴 회원의 댓글이 이미 삭제·가려졌으면 기존 안내 그대로", () => {
+    renderMuted({ deleted: true });
+    expect(screen.getByText("삭제된 댓글입니다.")).toBeInTheDocument();
   });
 });
