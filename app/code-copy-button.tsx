@@ -45,7 +45,7 @@ export default function CodeCopyButton({ code }: { code: string }) {
         type="button"
         onClick={copy}
         aria-label={LABEL[state][1]}
-        className="rounded px-1.5 py-0.5 hover:bg-black/[.06] dark:hover:bg-white/[.1]"
+        className="rounded px-1.5 py-0.5 hover:bg-black/[.06] dark:hover:bg-white/[.1] print:hidden"
       >
         {LABEL[state][0]}
       </button>

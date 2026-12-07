@@ -31,7 +31,7 @@ export default function BackToTopButton() {
       onClick={toTop}
       aria-label="맨 위로"
       title="맨 위로"
-      className="bg-foreground text-background fixed right-6 bottom-6 z-40 flex h-10 w-10 items-center justify-center rounded-full shadow-lg transition-opacity hover:opacity-90"
+      className="bg-foreground text-background fixed right-6 bottom-6 z-40 flex h-10 w-10 items-center justify-center rounded-full shadow-lg transition-opacity hover:opacity-90 print:hidden"
     >
       <svg
         width="18"
