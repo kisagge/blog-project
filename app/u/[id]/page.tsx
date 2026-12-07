@@ -8,6 +8,8 @@ import { getFollowCounts, isFollowing } from "@/lib/follows";
 import MemberGate from "@/app/member-gate";
 import Avatar from "@/app/avatar";
 import FollowButton from "@/app/u/follow-button";
+import MuteButton from "@/app/u/mute-button";
+import { isMuted } from "@/lib/mutes";
 import { guardPublicAccess } from "@/lib/site-config";
 import { commentPermalink } from "@/lib/share";
 import KstTime from "@/app/ui/kst-time";
@@ -60,12 +62,14 @@ export default async function MemberProfilePage({
   const session = await getMemberSession();
   const viewerId = session?.userId;
   const isOwn = viewerId === id;
-  const [posts, comments, counts, viewerFollows] = await Promise.all([
-    listMemberPosts(id),
-    getCommentsByUser(id, 20),
-    getFollowCounts(id),
-    viewerId && !isOwn ? isFollowing(viewerId, id) : Promise.resolve(false),
-  ]);
+  const [posts, comments, counts, viewerFollows, viewerMuted] =
+    await Promise.all([
+      listMemberPosts(id),
+      getCommentsByUser(id, 20),
+      getFollowCounts(id),
+      viewerId && !isOwn ? isFollowing(viewerId, id) : Promise.resolve(false),
+      viewerId && !isOwn ? isMuted(viewerId, id) : Promise.resolve(false),
+    ]);
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-10 px-6 py-16">
@@ -83,8 +87,13 @@ export default async function MemberProfilePage({
             {counts.following.toLocaleString()}
           </p>
           {!isOwn && viewerId && (
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-start gap-2">
               <FollowButton targetId={id} initialFollowing={viewerFollows} />
+              <MuteButton
+                targetId={id}
+                nickname={profile.nickname}
+                initialMuted={viewerMuted}
+              />
             </div>
           )}
           {profile.bio && (

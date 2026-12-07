@@ -13,6 +13,7 @@ export default function FeedArticle({
   authorId,
   linkAuthors = true,
   tags = [],
+  printUrl,
 }: {
   feed: {
     title: string;
@@ -26,6 +27,7 @@ export default function FeedArticle({
   authorId?: string | null; // 회원 글이면 작성자 id(프로필 링크). 관리자 글은 null/undefined.
   linkAuthors?: boolean; // 비회원(anon) 뷰어에겐 false → 닉네임 평문(막다른 프로필 링크 제거).
   tags?: { name: string; slug: string }[];
+  printUrl?: string; // 인쇄·PDF에서만 보이는 원문 주소(종이에서 원문을 다시 찾게)
 }) {
   const minutes = readingTimeMinutes(feed.content);
   const toc = extractToc(feed.content);
@@ -74,6 +76,11 @@ export default function FeedArticle({
       </header>
       <Toc items={toc} />
       <MarkdownContent content={feed.content} />
+      {printUrl && (
+        <p className="mt-10 hidden text-xs text-zinc-500 print:block">
+          원문: {printUrl}
+        </p>
+      )}
     </article>
   );
 }

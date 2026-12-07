@@ -6,6 +6,7 @@ import { ensureAdminUser, findAdminUserId } from "@/lib/admin-user";
 import { publishUnread } from "@/lib/events";
 import { commentPermalink } from "@/lib/share";
 import { pageWindow } from "@/lib/pagination";
+import { isMuted, mutedAmong } from "@/lib/mutes";
 
 // 회원 알림 환경설정(종류별 on/off). off면 해당 이벤트는 인앱·푸시 모두 미생성.
 export type NotificationPrefs = {
@@ -135,6 +136,7 @@ export async function notifyCommentReply(args: {
   });
   if (!parent || parent.userId === args.fromUserId) return;
   if (!parent.user.notifyOnReply) return; // 수신자가 답글 알림을 끔
+  if (await isMuted(parent.userId, args.fromUserId)) return; // 수신자가 보낸 회원을 숨김
   const body = `${args.fromNickname}님이 회원님의 댓글에 답글을 남겼습니다.`;
   const url = commentPermalink(args.slug, args.commentId);
   await createNotification(parent.userId, body, url);
@@ -153,6 +155,7 @@ export async function notifyFollow(args: {
     select: { notifyOnFollow: true },
   });
   if (!target || !target.notifyOnFollow) return;
+  if (await isMuted(args.followingId, args.fromUserId)) return;
   const body = `${args.fromNickname}님이 회원님을 팔로우했습니다.`;
   const url = `/u/${args.fromUserId}`;
   await createNotification(args.followingId, body, url);
@@ -186,7 +189,13 @@ export async function notifyFollowersNewPost(feedId: string) {
     },
     select: { followerId: true },
   });
-  const targets = follows.map((f) => f.followerId);
+  const muted = await mutedAmong(
+    follows.map((f) => f.followerId),
+    feed.authorId,
+  );
+  const targets = follows
+    .map((f) => f.followerId)
+    .filter((id) => !muted.has(id)); // 팔로우해도 숨긴 회원의 새 글 알림은 받지 않음
   if (targets.length === 0) return;
   const title =
     feed.title.length > POST_TITLE_MAX
@@ -219,6 +228,7 @@ export async function notifyFeedComment(args: {
     select: { notifyOnComment: true },
   });
   if (!owner?.notifyOnComment) return;
+  if (await isMuted(ownerId, args.fromUserId)) return;
   const body = `${args.fromNickname}님이 '${feed?.title ?? "글"}'에 댓글을 남겼습니다.`;
   const url = commentPermalink(args.slug, args.commentId);
   await createNotification(ownerId, body, url);
@@ -243,8 +253,8 @@ export async function notifyCommentMention(args: {
   });
   const url = commentPermalink(args.slug, args.commentId);
   const body = `${args.fromNickname}님이 회원님을 멘션했습니다.`;
-  // 멘션 대상(본인·off·미멘션 제외)을 모은 뒤 인앱·푸시를 각각 한 번에(대상 수 무관 상수 쿼리).
-  const targets = members
+  // 멘션 대상(본인·off·미멘션·보낸 회원을 숨긴 회원 제외)을 모은 뒤 인앱·푸시를 각각 한 번에(대상 수 무관 상수 쿼리).
+  let targets = members
     .filter(
       (mb) =>
         mb.id !== args.fromUserId &&
@@ -252,6 +262,8 @@ export async function notifyCommentMention(args: {
         args.content.includes(`@${mb.nickname}`),
     )
     .map((mb) => mb.id);
+  const muted = await mutedAmong(targets, args.fromUserId);
+  targets = targets.filter((id) => !muted.has(id));
   if (targets.length === 0) return;
   await createNotifications(targets, body, url);
   await sendToUsers(targets, { title: "멘션", body, url });

@@ -339,3 +339,47 @@ body {
 [data-theme="brand"] .md-content figcaption {
   color: #a1a1aa;
 }
+
+/* 인쇄(종이·PDF 저장): 화면 전용 요소(머리말·공유·댓글·목차·버튼 등)는 각 컴포넌트의 print:hidden으로 빼고,
+   여기선 종이용 본문 서식. 색은 인쇄 직전 PrintTheme이 라이트 테마로 바꾸며, JS가 못 도는 경우를 위해
+   기본 글자·배경색도 밝게 고정한다. */
+@media print {
+  :root,
+  [data-theme="dark"],
+  [data-theme="brand"] {
+    --background: #ffffff;
+    --foreground: #171717;
+    color-scheme: light;
+  }
+  @page {
+    margin: 18mm 16mm;
+  }
+  body {
+    font-size: 11pt;
+  }
+  /* 종이에선 누를 수 없으니 외부 링크 주소를 글 뒤에 적는다(본문 내 # 링크·각주는 제외). */
+  .md-content a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.85em;
+    word-break: break-all;
+  }
+  /* 화면에선 가로 스크롤인 긴 코드 줄을 종이에선 줄바꿈. */
+  .md-content pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .md-content pre,
+  .md-content img,
+  .md-content table,
+  .md-content blockquote,
+  .md-content figure,
+  .md-callout {
+    break-inside: avoid;
+  }
+  .md-content h1,
+  .md-content h2,
+  .md-content h3,
+  .md-content h4 {
+    break-after: avoid;
+  }
+}

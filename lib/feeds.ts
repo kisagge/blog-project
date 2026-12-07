@@ -91,11 +91,14 @@ export async function searchFeeds({
   author,
   tag,
   sort,
+  excludeAuthorIds,
 }: {
   q?: string;
   skip?: number;
   take?: number;
   role: ViewerRole;
+  // 뷰어가 숨긴 회원의 글 제외(작성자 없는 관리자 글은 유지 — SQL NULL NOT IN은 행을 떨어뜨리므로 OR null).
+  excludeAuthorIds?: string[];
   author?: "admin" | "member"; // 관리자 글(authorId null) vs 회원 글(authorId 있음)
   tag?: string; // 태그 slug 필터
   sort?: "latest" | "popular"; // 미전달=현행(FTS 관련도순·그 외 최신순), latest=최신순, popular=조회수순
@@ -105,6 +108,9 @@ export async function searchFeeds({
     ...visibleFeedWhere(role), // 게시·미숨김·뷰어 가시 범위
     ...authorScopeWhere(author),
     ...(tag && { feedTags: { some: { tag: { slug: tag } } } }),
+    ...(excludeAuthorIds?.length && {
+      OR: [{ authorId: null }, { authorId: { notIn: excludeAuthorIds } }],
+    }),
   };
 
   const tokens = term ? ftsTokens(term) : null;

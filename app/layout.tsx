@@ -11,6 +11,7 @@ import SiteVisitTracker from "@/app/site-visit-tracker";
 import ServiceWorkerRegister from "@/app/service-worker-register";
 import "./globals.css";
 import { DEFAULT_THEME, THEME_ORDER, THEME_STORAGE_KEY } from "@/lib/theme";
+import PrintTheme from "@/app/print-theme";
 
 // 페인트 전에 data-theme를 확정해 깜빡임 방지(저장된 선택, 없거나 무효면 기본 테마). lib/theme 상수로 생성해
 // 토글(theme-toggle)과 저장 키·허용값·기본값이 어긋나지 않게 한다.
@@ -81,7 +82,8 @@ export default async function RootLayout({
         >
           본문으로 건너뛰기
         </a>
-        <header className="border-b border-black/[.08] dark:border-white/[.145]">
+        <PrintTheme />
+        <header className="border-b border-black/[.08] dark:border-white/[.145] print:hidden">
           <div className="mx-auto flex w-full max-w-3xl items-center gap-3 px-6 py-4">
             <NavDrawer
               session={navSession}

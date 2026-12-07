@@ -173,56 +173,63 @@ export default async function FeedDetailPage({
         authorId={profileId}
         linkAuthors={role !== "anon"}
         tags={feed.feedTags.map((ft) => ft.tag)}
+        printUrl={absoluteUrl(`/feed/${feed.slug}`)}
       />
-      {/* 비공개(초안)는 공유해도 타인에겐 404, 차단 회원은 공유 불가 — 공유 버튼 비노출. */}
-      {feed.visibility !== "private" && !blocked && (
-        <div className="mt-6 border-t border-black/[.06] pt-6 dark:border-white/[.1]">
-          <ShareBar
-            url={absoluteUrl(`/feed/${feed.slug}`)}
-            title={feed.title}
-            description={feed.summary?.trim() || undefined}
-            kakaoKey={process.env.KAKAO_JS_KEY}
-            imageUrl={shareImage}
-          />
-        </div>
-      )}
-      {isAuthor && (
-        <div className="mt-4 flex justify-end gap-3 text-sm">
-          <Link
-            href={`/account/posts/${feed.id}/edit`}
-            className="text-zinc-600 hover:underline dark:text-zinc-300"
-          >
-            수정
-          </Link>
-          <DeletePostButton
-            id={feed.id}
-            title={feed.title}
-            kind="post"
-            redirectTo="/account/posts"
-          />
-        </div>
-      )}
-      {canReportFeed && (
-        <div className="mt-4 text-right text-xs text-zinc-500">
-          <ReportButton targetType="feed" targetId={feed.id} />
-        </div>
-      )}
-      {/* 관리자: 회원 글 바로 숨김/해제(관리자 글은 비공개 전환으로 관리) */}
-      {role === "admin" && feed.authorId && (
-        <div className="mt-4 flex items-center justify-end gap-2 text-xs text-zinc-500">
-          {feed.hiddenAt && <span>신고 등으로 가려진 글입니다.</span>}
-          <AdminModerationButton targetId={feed.id} hidden={!!feed.hiddenAt} />
-        </div>
-      )}
-      <PrevNextNav prev={prev} next={next} />
-      {seriesCtx && <SeriesNav ctx={seriesCtx} />}
-      <FeedEngagement
-        feedId={feed.id}
-        slug={feed.slug}
-        sort={sort}
-        highlightCommentId={sp.c}
-      />
-      <RelatedFeeds items={related} />
+      {/* 글 아래 화면 전용 영역(공유·작성자 메뉴·신고·이전/다음·시리즈·댓글·관련 글) — 인쇄에선 본문만 남긴다. */}
+      <div className="print:hidden">
+        {/* 비공개(초안)는 공유해도 타인에겐 404, 차단 회원은 공유 불가 — 공유 버튼 비노출. */}
+        {feed.visibility !== "private" && !blocked && (
+          <div className="mt-6 border-t border-black/[.06] pt-6 dark:border-white/[.1]">
+            <ShareBar
+              url={absoluteUrl(`/feed/${feed.slug}`)}
+              title={feed.title}
+              description={feed.summary?.trim() || undefined}
+              kakaoKey={process.env.KAKAO_JS_KEY}
+              imageUrl={shareImage}
+            />
+          </div>
+        )}
+        {isAuthor && (
+          <div className="mt-4 flex justify-end gap-3 text-sm">
+            <Link
+              href={`/account/posts/${feed.id}/edit`}
+              className="text-zinc-600 hover:underline dark:text-zinc-300"
+            >
+              수정
+            </Link>
+            <DeletePostButton
+              id={feed.id}
+              title={feed.title}
+              kind="post"
+              redirectTo="/account/posts"
+            />
+          </div>
+        )}
+        {canReportFeed && (
+          <div className="mt-4 text-right text-xs text-zinc-500">
+            <ReportButton targetType="feed" targetId={feed.id} />
+          </div>
+        )}
+        {/* 관리자: 회원 글 바로 숨김/해제(관리자 글은 비공개 전환으로 관리) */}
+        {role === "admin" && feed.authorId && (
+          <div className="mt-4 flex items-center justify-end gap-2 text-xs text-zinc-500">
+            {feed.hiddenAt && <span>신고 등으로 가려진 글입니다.</span>}
+            <AdminModerationButton
+              targetId={feed.id}
+              hidden={!!feed.hiddenAt}
+            />
+          </div>
+        )}
+        <PrevNextNav prev={prev} next={next} />
+        {seriesCtx && <SeriesNav ctx={seriesCtx} />}
+        <FeedEngagement
+          feedId={feed.id}
+          slug={feed.slug}
+          sort={sort}
+          highlightCommentId={sp.c}
+        />
+        <RelatedFeeds items={related} />
+      </div>
     </main>
   );
 }

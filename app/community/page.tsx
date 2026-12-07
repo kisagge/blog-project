@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { searchFeeds } from "@/lib/feeds";
 import { getTagsWithCounts } from "@/lib/tags";
-import { getViewerRole } from "@/lib/dal";
+import { getMemberSession, getViewerRole } from "@/lib/dal";
+import { getMutedIds } from "@/lib/mutes";
 import { guardPublicAccess } from "@/lib/site-config";
 import FeedList from "@/app/feed/(list)/feed-list";
 import { toFeedCard } from "@/app/feed/(list)/feed-card";
@@ -48,8 +49,18 @@ export default async function CommunityPage({
   const q = sp.q ?? "";
   const tag = sp.tag || undefined;
   const sort = sp.sort === "popular" ? "popular" : "latest";
+  // 뷰어가 숨긴 회원의 글은 목록에서 뺀다(무한스크롤 loadFeeds도 동일).
+  const session = await getMemberSession();
+  const mutedIds = session ? await getMutedIds(session.userId) : undefined;
   const [{ items, hasMore }, tags] = await Promise.all([
-    searchFeeds({ q, role, author: "member", tag, sort }),
+    searchFeeds({
+      q,
+      role,
+      author: "member",
+      tag,
+      sort,
+      excludeAuthorIds: mutedIds,
+    }),
     getTagsWithCounts(role, { author: "member", limit: 12 }),
   ]);
 

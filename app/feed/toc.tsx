@@ -6,7 +6,7 @@ export default function Toc({ items }: { items: TocItem[] }) {
   return (
     <details
       open
-      className="mb-8 rounded-lg border border-black/[.06] bg-black/[.02] p-3 dark:border-white/[.1] dark:bg-white/[.03]"
+      className="mb-8 rounded-lg border border-black/[.06] bg-black/[.02] p-3 dark:border-white/[.1] dark:bg-white/[.03] print:hidden"
     >
       <summary className="cursor-pointer text-sm font-medium text-zinc-600 dark:text-zinc-300">
         목차

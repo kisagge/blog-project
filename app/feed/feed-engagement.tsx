@@ -4,6 +4,7 @@ import { getFeedComments, type CommentSort } from "@/lib/comments";
 import { getLikeSummary } from "@/lib/likes";
 import { getFeedReactionSummary } from "@/lib/feed-reactions";
 import { getBookmarkStatus } from "@/lib/bookmarks";
+import { getMutedIds } from "@/lib/mutes";
 import LikeButton from "./like-button";
 import BookmarkButton from "./bookmark-button";
 import FeedReactions from "./feed-reactions";
@@ -29,11 +30,13 @@ export default async function FeedEngagement({
   const canParticipate = !!actor;
   // 비회원(anon) 뷰어에겐 작성자 닉네임을 평문으로(막다른 프로필 링크 제거).
   const linkAuthors = role !== "anon";
-  const [page, like, reactions, bookmarked] = await Promise.all([
+  const [page, like, reactions, bookmarked, mutedUserIds] = await Promise.all([
     getFeedComments(feedId, { sort, viewerUserId: actor?.userId }),
     getLikeSummary(feedId, actor?.userId),
     getFeedReactionSummary(feedId, actor?.userId),
     getBookmarkStatus(feedId, actor?.userId),
+    // 숨기기는 회원 기능 — 회원 뷰어만 숨긴 회원의 댓글을 접는다.
+    session?.role === "member" ? getMutedIds(session.userId) : [],
   ]);
 
   return (
@@ -81,6 +84,7 @@ export default async function FeedEngagement({
             initialItems={page.items}
             initialTotal={page.total}
             initialHighlightId={highlightCommentId}
+            mutedUserIds={mutedUserIds}
           />
         </LoginPromptProvider>
       </FeedEventsProvider>
