@@ -1,28 +1,8 @@
 "use client";
 import { INPUT_CLASS, PRIMARY_BTN } from "@/lib/ui";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState } from "react";
+import { formatCountdown, useCountdown } from "@/app/ui/countdown";
 import { verifyCode, resendCode, type VerifyState } from "../actions";
-
-function useCountdown(expiresAtMs: number) {
-  const [remaining, setRemaining] = useState(() =>
-    Math.max(0, expiresAtMs - Date.now()),
-  );
-  useEffect(() => {
-    const id = setInterval(
-      () => setRemaining(Math.max(0, expiresAtMs - Date.now())),
-      1000,
-    );
-    return () => clearInterval(id);
-  }, [expiresAtMs]);
-  return remaining;
-}
-
-function format(ms: number) {
-  const s = Math.ceil(ms / 1000);
-  const mm = String(Math.floor(s / 60)).padStart(2, "0");
-  const ss = String(s % 60).padStart(2, "0");
-  return `${mm}:${ss}`;
-}
 
 export default function VerifyForm({ expiresAt }: { expiresAt: string }) {
   const [state, action, pending] = useActionState<VerifyState, FormData>(
@@ -44,7 +24,7 @@ export default function VerifyForm({ expiresAt }: { expiresAt: string }) {
             <span
               className={`text-sm tabular-nums ${expired ? "text-red-600 dark:text-red-400" : "text-zinc-500"}`}
             >
-              {expired ? "만료됨" : format(remaining)}
+              {expired ? "만료됨" : formatCountdown(remaining)}
             </span>
           </div>
           <input

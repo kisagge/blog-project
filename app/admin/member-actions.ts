@@ -36,7 +36,7 @@ async function mailSignupResult(id: string, result: "approved" | "rejected") {
 export async function approveUserAction(formData: FormData) {
   await verifySession();
   const id = String(formData.get("id") ?? "");
-  await approveUser(id);
+  if (!(await approveUser(id))) return; // 이메일 인증 전·이미 처리된 신청은 승인하지 않음
   await mailSignupResult(id, "approved");
   await logAudit({
     action: "member.approve",

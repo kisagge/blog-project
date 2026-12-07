@@ -5,6 +5,7 @@ import {
   signupRejectedEmail,
   passwordChangedEmail,
   smtpTestEmail,
+  signupVerificationEmail,
 } from "@/lib/email-template";
 import { SITE_NAME } from "@/lib/share";
 
@@ -75,5 +76,16 @@ describe("smtpTestEmail", () => {
     expect(m.subject).toBe(`[${SITE_NAME}] 메일 발송 테스트`);
     expect(m.text).toContain("관리자 설정에서 보낸 테스트 메일");
     expect(m.html).toContain("<!doctype html>");
+  });
+});
+
+describe("signupVerificationEmail", () => {
+  test("6자리 코드·유효시간, 본인이 신청하지 않았으면 무시 안내", () => {
+    const m = signupVerificationEmail("123456");
+    expect(m.subject).toBe(`[${SITE_NAME}] 가입 이메일 인증 코드`);
+    expect(m.text).toContain("123456");
+    expect(m.text).toContain("10분");
+    expect(m.html).toContain("123456");
+    expect(m.text).toContain("신청하지 않았다면");
   });
 });

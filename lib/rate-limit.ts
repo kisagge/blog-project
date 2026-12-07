@@ -59,6 +59,10 @@ export const ACTION_LIMITS = {
   resetVerifyEmail: { limit: 10, windowMs: 60 * 60_000 }, // 이메일당 코드 검증
   resetVerifyIp: { limit: 20, windowMs: 10 * 60_000 }, // IP당 코드 검증(여러 이메일 두드리기)
   smtpTest: { limit: 5, windowMs: 10 * 60_000 }, // 관리자 테스트 메일(외부 발송 남용 방지)
+  // 가입 이메일 인증 코드 — 재설정 코드와 같은 이유로 이메일당 발급·확인과 IP당 확인을 묶는다.
+  signupCodeIssue: { limit: 10, windowMs: 60 * 60_000 }, // 이메일당 코드 발급(신청+재전송)
+  signupVerifyEmail: { limit: 10, windowMs: 60 * 60_000 }, // 이메일당 코드 확인
+  signupVerifyIp: { limit: 20, windowMs: 10 * 60_000 }, // IP당 코드 확인
   adminLogin: { limit: 5, windowMs: 15 * 60_000 }, // 관리자 로그인 브루트포스(TOTP 미설정 시 비밀번호만)
   report: { limit: 10, windowMs: 10 * 60_000 }, // 신고 남용
   avatarUpload: { limit: 20, windowMs: 10 * 60_000 }, // 회원 아바타 업로드(디스크 채우기 방지)

@@ -6,7 +6,7 @@ vi.mock("@/lib/dal", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/users", () => ({
-  approveUser: vi.fn(),
+  approveUser: vi.fn(async () => true),
   rejectUser: vi.fn(),
   blockUser: vi.fn(),
   unblockUser: vi.fn(),
@@ -39,6 +39,12 @@ describe("가입 결과 메일", () => {
       "신청자",
       "approved",
     );
+  });
+
+  test("이메일 인증 전 신청(승인 거부)은 메일·기록 없음", async () => {
+    vi.mocked(approveUser).mockResolvedValueOnce(false);
+    await approveUserAction(formData({ id: "u1" }));
+    expect(sendSignupResult).not.toHaveBeenCalled();
   });
 
   test("거절 → 거절 메일(사유는 전달하지 않음)", async () => {
