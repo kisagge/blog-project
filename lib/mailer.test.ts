@@ -142,3 +142,31 @@ describe("sendTestMail", () => {
     expect(!r.ok && r.error.length).toBeLessThanOrEqual(201);
   });
 });
+
+describe("SMTP 미설정 폴백 로그", () => {
+  test("운영(NODE_ENV=production)에선 코드·전체 이메일을 로그에 남기지 않음", async () => {
+    delete process.env.SMTP_HOST;
+    vi.stubEnv("NODE_ENV", "production");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await sendPasswordResetCode("person@example.com", "482913");
+    const line = log.mock.calls.map((c) => c.join(" ")).join("\n");
+    expect(line).toContain("SMTP 미설정");
+    expect(line).not.toContain("482913");
+    expect(line).not.toContain("person@example.com");
+    expect(line).toContain("p***@example.com");
+    log.mockRestore();
+    vi.unstubAllEnvs();
+  });
+
+  test("개발에선 그대로 남김(로컬에서 코드 확인용)", async () => {
+    delete process.env.SMTP_HOST;
+    vi.stubEnv("NODE_ENV", "development");
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await sendPasswordResetCode("dev@example.com", "111222");
+    expect(log.mock.calls.map((c) => c.join(" ")).join("\n")).toContain(
+      "111222",
+    );
+    log.mockRestore();
+    vi.unstubAllEnvs();
+  });
+});

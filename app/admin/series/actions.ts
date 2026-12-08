@@ -1,4 +1,5 @@
 "use server";
+import { swallow } from "@/lib/log";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/dal";
@@ -32,6 +33,20 @@ function toInput(formData: FormData) {
   };
 }
 
+// slug 유일 제약 위반(P2002)만 "slug 중복", 나머지는 원인을 로그에 남기고 일반 안내.
+function seriesSaveFailed(
+  e: unknown,
+  values: ReturnType<typeof toInput>,
+): SeriesFormState {
+  if ((e as { code?: string }).code === "P2002")
+    return { errors: { slug: ["이미 사용 중인 slug입니다."] }, values };
+  swallow("admin:series-save")(e);
+  return {
+    error: "저장 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.",
+    values,
+  };
+}
+
 export async function createSeriesAction(
   _state: SeriesFormState,
   formData: FormData,
@@ -44,8 +59,8 @@ export async function createSeriesAction(
   try {
     const s = await createSeries(parsed.data);
     createdId = s.id;
-  } catch {
-    return { errors: { slug: ["이미 사용 중인 slug입니다."] }, values };
+  } catch (e) {
+    return seriesSaveFailed(e, values);
   }
   await logAudit({
     action: "series.create",
@@ -68,8 +83,8 @@ export async function updateSeriesAction(
   if (!parsed.success) return { errors: fieldErrors(parsed.error), values };
   try {
     await updateSeries(id, parsed.data);
-  } catch {
-    return { errors: { slug: ["이미 사용 중인 slug입니다."] }, values };
+  } catch (e) {
+    return seriesSaveFailed(e, values);
   }
   await logAudit({
     action: "series.update",

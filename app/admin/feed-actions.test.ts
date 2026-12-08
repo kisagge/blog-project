@@ -13,6 +13,7 @@ import { formData } from "@/test/helpers";
 
 type Actions = typeof import("@/app/admin/feed-actions");
 let updateFeed: Actions["updateFeed"];
+let createFeed: Actions["createFeed"];
 let publishNowAction: Actions["publishNowAction"];
 let cancelScheduleAction: Actions["cancelScheduleAction"];
 let prisma: Awaited<ReturnType<typeof setupTestDb>>["prisma"];
@@ -22,7 +23,7 @@ beforeAll(async () => {
   const db = await setupTestDb();
   cleanup = db.cleanup;
   prisma = db.prisma;
-  ({ updateFeed, publishNowAction, cancelScheduleAction } =
+  ({ updateFeed, createFeed, publishNowAction, cancelScheduleAction } =
     await import("@/app/admin/feed-actions"));
 });
 afterAll(async () => {
@@ -236,5 +237,77 @@ describe("예약 발행 수정·취소", () => {
     const row = await prisma.feed.findUniqueOrThrow({ where: { id: f.id } });
     expect(row.status).toBe("published");
     expect(row.publishedAt).not.toBeNull();
+  });
+});
+
+describe("글 저장은 한 번에(태그·시리즈 포함), 오류는 원인대로", () => {
+  test("작성: 시리즈 연결이 실패하면 글도 만들어지지 않고(롤백) '저장 실패' 안내 + 원인 로그 — 예전엔 글은 남고 'slug 중복'이라 안내", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await createFeed(
+      {},
+      formData({
+        ...base,
+        slug: "atomic-create",
+        tags: "원자,태그",
+        seriesId: "없는-시리즈",
+      }),
+    );
+    expect(res?.error).toBe(
+      "저장 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.",
+    );
+    expect(res?.errors?.slug).toBeUndefined();
+    expect(
+      await prisma.feed.findUnique({ where: { slug: "atomic-create" } }),
+    ).toBeNull();
+    expect(err).toHaveBeenCalledWith("[admin:feed-save]", expect.any(String));
+    err.mockRestore();
+  });
+
+  test("작성: 진짜 slug 중복이면 slug 칸에 안내", async () => {
+    await prisma.feed.create({ data: { ...base, slug: "taken-slug" } });
+    const res = await createFeed({}, formData({ ...base, slug: "taken-slug" }));
+    expect(res?.errors?.slug).toEqual(["이미 사용 중인 slug입니다."]);
+  });
+
+  test("작성: 태그·시리즈 포함 정상 저장", async () => {
+    const s = await prisma.series.create({
+      data: { slug: "atomic-s", title: "시리즈" },
+    });
+    await expect(
+      createFeed(
+        {},
+        formData({ ...base, slug: "atomic-ok", tags: "가,나", seriesId: s.id }),
+      ),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    const f = await prisma.feed.findUniqueOrThrow({
+      where: { slug: "atomic-ok" },
+      include: { feedTags: true },
+    });
+    expect(f.feedTags).toHaveLength(2);
+    expect(f.seriesId).toBe(s.id);
+  });
+
+  test("수정: 시리즈 연결이 실패하면 제목·본문 수정도 저장되지 않음", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const f = await prisma.feed.create({
+      data: { ...base, slug: "atomic-edit", status: "published" },
+    });
+    const res = await updateFeed(
+      f.id,
+      {},
+      formData({
+        ...base,
+        slug: "atomic-edit",
+        title: "바뀐 제목",
+        seriesId: "없는-시리즈",
+      }),
+    );
+    expect(res?.error).toBe(
+      "저장 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.",
+    );
+    expect(
+      (await prisma.feed.findUniqueOrThrow({ where: { id: f.id } })).title,
+    ).toBe("원제");
+    err.mockRestore();
   });
 });
