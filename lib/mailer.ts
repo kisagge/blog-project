@@ -29,11 +29,22 @@ function transport() {
   });
 }
 
-// 전송. SMTP 미설정이면 콘솔에 남기고 끝(fallbackLog — 로컬 개발에서 내용 확인용).
+// 로그용 이메일 가림(첫 글자만): person@example.com → p***@example.com
+function maskEmail(email: string): string {
+  const at = email.indexOf("@");
+  return at > 0 ? `${email[0]}***${email.slice(at)}` : "***";
+}
+
+// 전송. SMTP 미설정이면 콘솔에 남기고 끝. 개발에선 fallbackLog(코드 등)까지 — 로컬에서 내용 확인용.
+// 운영에선 재설정·가입 인증 코드와 전체 이메일을 로그에 남기지 않는다(로그를 보는 사람이 남의 계정을 가로챌 수 있음).
 async function send(to: string, mail: Mail, fallbackLog: string) {
   const t = transport();
   if (!t) {
-    console.log(`[mailer] SMTP 미설정 — ${to} ${fallbackLog}`);
+    if (process.env.NODE_ENV === "production")
+      console.log(
+        `[mailer] SMTP 미설정 — 메일을 보내지 않음(${maskEmail(to)}, ${mail.subject})`,
+      );
+    else console.log(`[mailer] SMTP 미설정 — ${to} ${fallbackLog}`);
     return;
   }
   await t.sendMail({ from: FROM, to, ...mail });

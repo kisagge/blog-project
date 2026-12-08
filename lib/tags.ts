@@ -112,13 +112,17 @@ export async function getPublicTagSlugs(): Promise<string[]> {
   return tags.map((t) => t.slug);
 }
 
+type TagDb = Pick<typeof prisma, "feedTag" | "tag">;
+
 // 한 글의 태그를 주어진 집합으로 교체. Tag는 slug로 upsert, FeedTag는 전량 삭제 후 재생성.
+// db를 넘기면 호출부 트랜잭션 안에서(글 저장과 함께 원자적으로), 없으면 자체 트랜잭션으로.
 export async function setFeedTags(
   feedId: string,
   tagNames: string[],
+  db?: TagDb,
 ): Promise<void> {
   const names = parseTags(tagNames.join(",")); // 방어적 재정규화
-  await prisma.$transaction(async (tx) => {
+  const replace = async (tx: TagDb) => {
     await tx.feedTag.deleteMany({ where: { feedId } });
     for (const name of names) {
       const tag = await tx.tag.upsert({
@@ -128,7 +132,9 @@ export async function setFeedTags(
       });
       await tx.feedTag.create({ data: { feedId, tagId: tag.id } });
     }
-  });
+  };
+  if (db) await replace(db);
+  else await prisma.$transaction(replace);
 }
 
 // 태그 slug 조회 — 같은 요청 안(generateMetadata + 페이지 등)의 중복 조회를 1회로(React cache).
