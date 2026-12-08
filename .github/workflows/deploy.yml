@@ -88,21 +88,24 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
       # 레포 compose.yaml을 서버에 맞추기 위해 base64로 전달(스크립트가 검증·백업·diff 후 교체).
-      - name: compose.yaml 인코딩
+      - name: compose.yaml·자동 복구 스크립트 인코딩
         id: compose
         if: steps.guard.outputs.skip != 'true'
-        run: echo "b64=$(base64 -w0 compose.yaml)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "b64=$(base64 -w0 compose.yaml)" >> "$GITHUB_OUTPUT"
+          echo "autoheal=$(base64 -w0 scripts/autoheal.sh)" >> "$GITHUB_OUTPUT"
       # 서버 작업은 scripts/deploy-remote.sh(compose 동기화 → 커밋 이미지 pull → 배포 전 DB 백업 → 기동 → 헬스 대기).
       - uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         if: steps.guard.outputs.skip != 'true'
         env:
           DEPLOY_SHA: ${{ github.sha }}
           DEPLOY_COMPOSE_B64: ${{ steps.compose.outputs.b64 }}
+          DEPLOY_AUTOHEAL_B64: ${{ steps.compose.outputs.autoheal }}
         with:
           host: ${{ secrets.SSH_HOST }}
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
-          envs: DEPLOY_SHA,DEPLOY_COMPOSE_B64,DEPLOY_DIR
+          envs: DEPLOY_SHA,DEPLOY_COMPOSE_B64,DEPLOY_AUTOHEAL_B64,DEPLOY_DIR
           command_timeout: 20m
           script_path: scripts/deploy-remote.sh
       - name: 외부 헬스 확인(nginx 경유)

@@ -16,7 +16,7 @@ OUT="$DIR/prod-$TS.db"
 sqlite3 "$DB" ".backup '$OUT'"
 gzip -f "$OUT" # → prod-$TS.db.gz
 
-# mtime 기준 회전(KEEP일 초과 스냅샷 삭제).
-find "$DIR" -name 'prod-*.db.gz' -type f -mtime +"$KEEP" -delete
+# mtime 기준 회전(KEEP일 초과 스냅샷 삭제). 자동 롤백이 남긴 실패 시점 DB(failed-deploy-*.db)도 같은 기한.
+find "$DIR" \( -name 'prod-*.db.gz' -o -name 'failed-deploy-*.db' \) -type f -mtime +"$KEEP" -delete
 
 echo "[backup] $DIR/prod-$TS.db.gz ($(du -h "$DIR/prod-$TS.db.gz" | cut -f1))"

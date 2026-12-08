@@ -217,6 +217,7 @@ tar -tzf uploads.tar.gz | head                                    # uploads/<uui
 ```
 
 - **매일 자동 무결성 점검**: `DB Backup` 워크플로가 최신 백업을 암호화하기 전에 `scripts/verify-backup.sh`로 압축을 풀어 `PRAGMA integrity_check`(=ok)·필수 테이블(User·Feed·Comment·_prisma_migrations)·실패한 마이그레이션 기록 없음까지 확인한다. 실패하면 백업 잡이 실패해 `[장애:backup]` 이슈가 열린다. 결과 요약(마이그레이션 수·회원·글·댓글 수)은 실행의 작업 요약(Summary)에 남는다.
+- **자동 복구(autoheal)**: Docker는 healthcheck가 unhealthy가 돼도 컨테이너를 재시작하지 않는다(재시작 정책은 프로세스 종료에만 반응). 그래서 배포가 `scripts/autoheal.sh`를 앱 디렉터리에 두고 호스트 cron(1분)을 한 번만 등록한다 — unhealthy면 직전 로그 40줄을 남기고 `docker compose restart web`. 배포 중(`.deploying` 잠금, 30분 이내)이거나 최근 15분 안에 재시작했으면 건너뛴다(재시작으로 안 고쳐지는 장애는 외부 감시가 알림). 기록: `/srv/byjang/autoheal.log`. 확인: `crontab -l | grep autoheal`. 끄려면 그 줄을 지우면 된다(다음 배포가 다시 등록하니 영구히 끄려면 워크플로의 `DEPLOY_AUTOHEAL_B64`도 뺄 것).
 - 정기 점검: 분기마다 한 번 위 복원 절차로 **암호화 사본을 실제로 복호화**해 열리는지 확인 권장(자동 점검은 복호화 전 평문 단계까지만 — 개인키는 CI에 없음).
 - **마이그레이션**: 새 마이그레이션이 포함된 이미지가 뜨면 컨테이너 entrypoint의 `prisma migrate deploy`가 자동 적용.
 
@@ -224,12 +225,14 @@ tar -tzf uploads.tar.gz | head                                    # uploads/<uui
 
 **GitHub 이슈 알림 (설정 불필요)** — 문제가 생기면 저장소에 라벨 `incident` 이슈가 **저장소 주인을 담당자로** 열려 메일·GitHub 앱 푸시로 온다. 제목은 `[장애:<키>] …`라 같은 장애는 한 이슈에 모이고(다시 실패하면 댓글로 누적), 복구되면 댓글을 남기고 자동으로 닫힌다. 스크립트: `scripts/incident.sh`.
 
-| 키       | 언제 열림                                                               | 언제 닫힘      | 워크플로                  |
-| -------- | ----------------------------------------------------------------------- | -------------- | ------------------------- |
-| `deploy` | main 배포의 test·build·deploy 중 하나라도 실패(자동 롤백돼도 실패로 봄) | 다음 배포 성공 | `Deploy`의 `notify` 잡    |
-| `backup` | 매일 DB 백업 실패                                                       | 다음 백업 성공 | `DB Backup`의 `notify` 잡 |
-| `site`   | 하루 1회 점검에서 `/api/health`가 3회 연속 실패                         | 다음 점검 정상 | `Ops Check`               |
-| `cert`   | HTTPS 인증서가 **14일 안에 만료**(또는 인증서를 못 받음)                | 갱신 확인      | `Ops Check`               |
+| 키             | 언제 열림                                                                                          | 언제 닫힘                    | 워크플로                  |
+| -------------- | -------------------------------------------------------------------------------------------------- | ---------------------------- | ------------------------- |
+| `deploy`       | main 배포의 test·build·deploy 중 하나라도 실패(자동 롤백돼도 실패로 봄)                            | 다음 배포 성공               | `Deploy`의 `notify` 잡    |
+| `backup`       | 매일 DB 백업 실패                                                                                  | 다음 백업 성공               | `DB Backup`의 `notify` 잡 |
+| `site`         | 하루 1회 점검에서 `/api/health`가 3회 연속 실패                                                    | 다음 점검 정상               | `Ops Check`               |
+| `cert`         | HTTPS 인증서가 **14일 안에 만료**(또는 인증서를 못 받음)                                           | 갱신 확인                    | `Ops Check`               |
+| `disk`         | 매일 점검에서 서버 디스크 사용률 **85% 이상**(SSH `df`)                                            | 다음 점검에서 기준 미만      | `Ops Check`               |
+| `backup-stale` | 마지막으로 성공한 DB 백업이 **48시간보다 오래됨**(백업 워크플로가 아예 안 돌면 실패 알림도 없어서) | 다음 점검에서 최근 백업 확인 | `Ops Check`               |
 
 - 알림이 오는지 확인: `gh workflow run ops-check.yml -R kisagge/blog-project -f test=true` → `[장애:test] 알림 테스트` 이슈가 열렸다가 바로 닫힌다(메일·앱 알림 확인).
 - **GitHub 예약 실행은 이 레포에서 5~14시간 늦게 돈다**(실측: 04:00 KST 예정 백업이 오후~밤에 실행). 그래서 `Ops Check`는 인증서 만료처럼 **며칠 단위 점검용**이고, 분 단위 다운 감지는 아래 외부 감시가 맡는다. 또한 공개 저장소의 예약 워크플로는 **60일간 저장소 활동이 없으면 GitHub이 꺼 버린다** — 오래 커밋이 없으면 Actions 탭에서 다시 켤 것.
