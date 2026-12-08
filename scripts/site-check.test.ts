@@ -141,3 +141,41 @@ exit 22
     );
   });
 });
+
+describe("서버 디스크·백업 최신성(워크플로가 값을 넘겨줄 때만)", () => {
+  test("디스크 사용률이 기준(85%) 이상이면 disk 이슈, 아래면 닫기", () => {
+    const hi = check({
+      DISK_USED_PCT: "91",
+      DISK_INFO: "/dev/root 58G 53G 5G 91% /",
+    });
+    expect(hi.status).toBe(1);
+    const disk = incidents().find((l) => l.includes(" disk "))!;
+    expect(disk).toMatch(/^incident open disk 서버 디스크 부족 /);
+    expect(disk).toContain("91%");
+    writeFileSync(log, "");
+    check({ DISK_USED_PCT: "40" });
+    expect(incidents().find((l) => l.includes(" disk "))).toMatch(
+      /^incident resolve disk /,
+    );
+  });
+
+  test("마지막 성공 백업이 48시간보다 오래되면 backup-stale 이슈, 최근이면 닫기", () => {
+    const stale = check({ BACKUP_AGE_HOURS: "60" });
+    expect(stale.status).toBe(1);
+    expect(incidents().find((l) => l.includes(" backup-stale "))).toMatch(
+      /^incident open backup-stale DB 백업이 오래됨 .*60시간/,
+    );
+    writeFileSync(log, "");
+    check({ BACKUP_AGE_HOURS: "20" });
+    expect(incidents().find((l) => l.includes(" backup-stale "))).toMatch(
+      /^incident resolve backup-stale /,
+    );
+  });
+
+  test("값이 없으면 두 점검은 건너뜀(기존 사이트·인증서 점검만)", () => {
+    check({});
+    expect(incidents().some((l) => / (disk|backup-stale) /.test(l))).toBe(
+      false,
+    );
+  });
+});

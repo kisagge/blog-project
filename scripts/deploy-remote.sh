@@ -19,6 +19,10 @@ TRIES="${DEPLOY_HEALTH_TRIES:-36}"
 INTERVAL="${DEPLOY_HEALTH_INTERVAL:-5}"
 cd "${DEPLOY_DIR:-/srv/byjang}"
 
+# 배포 잠금: 자동 복구(autoheal.sh, cron 1분)가 배포 중 컨테이너를 재시작하지 않게. 성공·실패(롤백 포함) 모두 끝나면 지운다.
+touch .deploying
+trap 'rm -f .deploying' EXIT
+
 # compose.yaml 동기화: 워크플로가 레포의 compose.yaml을 base64로 넘긴다(DEPLOY_COMPOSE_B64).
 # 서버 사본이 손으로 복사한 옛 파일이라 healthcheck·UPLOAD_DIR·로그 제한이 빠져 있었다 → 레포를 기준으로 맞춘다.
 # 먼저 문법 검증 후, 다르면 기존 파일을 백업하고 diff를 남긴 뒤 교체. 값이 없으면(수동 실행) 서버 파일 그대로.
@@ -50,6 +54,18 @@ PREV=""
 prev_cid=$(docker compose ps -aq web 2>/dev/null | head -n1 || true)
 if [ -n "$prev_cid" ]; then
   PREV=$(docker inspect --format '{{.Image}}' "$prev_cid" 2>/dev/null || true)
+fi
+
+# 자동 복구 설치: 워크플로가 레포의 scripts/autoheal.sh를 base64로 넘긴다(DEPLOY_AUTOHEAL_B64).
+# 스크립트를 앱 디렉터리에 두고, 1분 cron을 한 번만 등록(기존 crontab 항목 보존). 값이 없으면(수동 실행) 건너뜀.
+if [ -n "${DEPLOY_AUTOHEAL_B64:-}" ]; then
+  printf '%s' "$DEPLOY_AUTOHEAL_B64" | base64 -d > autoheal.sh.new && mv autoheal.sh.new autoheal.sh
+  if ! command -v crontab >/dev/null 2>&1; then
+    echo "::warning::crontab이 없어 자동 복구를 등록하지 못함"
+  elif ! crontab -l 2>/dev/null | grep -Fq "$PWD/autoheal.sh"; then
+    { crontab -l 2>/dev/null || true; echo "* * * * * DEPLOY_DIR=$PWD sh $PWD/autoheal.sh >> $PWD/autoheal.log 2>&1"; } | crontab -
+    echo "== 자동 복구(autoheal) cron 등록 =="
+  fi
 fi
 
 echo "== disk before =="

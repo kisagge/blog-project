@@ -62,6 +62,7 @@ function deploy(env: Record<string, string>) {
       NODE_ENV: "test",
       PATH: `${dir}:/usr/bin:/bin`,
       FAKE_LOG: log,
+      FAKE_CRON: join(dir, "cron.txt"),
       DEPLOY_DIR: dir,
       DEPLOY_HEALTH_INTERVAL: "0",
       ...env,
@@ -81,6 +82,18 @@ beforeEach(() => {
   writeFileSync(log, "");
   writeFileSync(join(dir, "docker"), FAKE_DOCKER);
   chmodSync(join(dir, "docker"), 0o755);
+  // 가짜 crontab: -l은 저장된 내용(없으면 실패), -는 표준입력으로 교체
+  writeFileSync(
+    join(dir, "crontab"),
+    `#!/bin/sh
+F="$FAKE_CRON"
+case "$1" in
+  -l) [ -f "$F" ] && cat "$F" || exit 1 ;;
+  -) cat > "$F.tmp" && mv "$F.tmp" "$F" ;; # 진짜 crontab처럼 입력을 다 읽은 뒤 교체(-l과 동시에 돌아도 안전)
+esac
+`,
+  );
+  chmodSync(join(dir, "crontab"), 0o755);
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -346,5 +359,59 @@ describe("deploy-remote.sh", () => {
     const r = deploy({});
     expect(r.status).not.toBe(0);
     expect(readFileSync(log, "utf8")).toBe("");
+  });
+});
+
+describe("자동 복구(autoheal) 설치·배포 잠금", () => {
+  const AUTOHEAL = "#!/bin/sh\necho heal\n";
+  const b64 = (t: string) => Buffer.from(t).toString("base64");
+  const cron = () =>
+    existsSync(join(dir, "cron.txt"))
+      ? readFileSync(join(dir, "cron.txt"), "utf8")
+      : "";
+
+  test("DEPLOY_AUTOHEAL_B64를 받으면 스크립트를 두고 1분 cron을 한 번만 등록(기존 항목 보존)", () => {
+    writeFileSync(join(dir, "cron.txt"), "0 3 * * * echo other\n");
+    const r = deploy({
+      DEPLOY_SHA: SHA,
+      FAKE_RUNNING: "1",
+      DEPLOY_AUTOHEAL_B64: b64(AUTOHEAL),
+    });
+    expect(r.status).toBe(0);
+    expect(readFileSync(join(dir, "autoheal.sh"), "utf8")).toBe(AUTOHEAL);
+    deploy({
+      DEPLOY_SHA: SHA,
+      FAKE_RUNNING: "1",
+      DEPLOY_AUTOHEAL_B64: b64(AUTOHEAL),
+    });
+    const lines = cron().trim().split("\n");
+    expect(lines).toContain("0 3 * * * echo other");
+    expect(lines.filter((l) => l.includes("autoheal.sh"))).toHaveLength(1);
+    expect(lines.find((l) => l.includes("autoheal.sh"))).toMatch(
+      new RegExp(
+        `^\\* \\* \\* \\* \\* DEPLOY_DIR=${dir} sh ${dir}/autoheal.sh >> ${dir}/autoheal.log 2>&1$`,
+      ),
+    );
+  });
+
+  test("배포 중엔 잠금 파일(.deploying) — 성공·실패 모두 끝나면 지움", () => {
+    // 배포 도중 잠금이 있는지: 가짜 docker가 'compose up -d' 때 잠금 존재 여부를 기록
+    writeFileSync(
+      join(dir, "docker"),
+      readFileSync(join(dir, "docker"), "utf8").replace(
+        'echo "$*" >> "$FAKE_LOG"',
+        'echo "$*" >> "$FAKE_LOG"; [ "$*" = "compose up -d" ] && [ -f "$DEPLOY_DIR/.deploying" ] && echo LOCKED >> "$FAKE_LOG"',
+      ),
+    );
+    expect(deploy({ DEPLOY_SHA: SHA, FAKE_RUNNING: "1" }).status).toBe(0);
+    expect(readFileSync(log, "utf8")).toContain("LOCKED");
+    expect(existsSync(join(dir, ".deploying"))).toBe(false);
+    const fail = deploy({
+      DEPLOY_SHA: SHA,
+      FAKE_RUNNING: "1",
+      FAKE_HEALTH: "unhealthy",
+    });
+    expect(fail.status).not.toBe(0);
+    expect(existsSync(join(dir, ".deploying"))).toBe(false);
   });
 });

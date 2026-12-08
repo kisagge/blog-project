@@ -1,6 +1,6 @@
 name: Ops Check
 
-# 하루 1회 사이트 헬스·HTTPS 인증서 만료 점검 → 문제면 GitHub 장애 이슈(라벨 incident), 정상이면 닫는다.
+# 하루 1회 사이트 헬스·HTTPS 인증서 만료·서버 디스크·백업 최신성 점검 → 문제면 GitHub 장애 이슈(라벨 incident), 정상이면 닫는다.
 # 분 단위 다운 감지는 외부 감시 서비스 몫(docs/deploy/lightsail.md "장애 알림") — GitHub 예약 실행은
 # 이 레포에서 5~14시간 늦게 돈다(실측). 인증서 만료처럼 며칠 단위 점검엔 충분하다.
 # 수동 실행에서 test를 켜면 알림 테스트 이슈를 열고 바로 닫는다(메일·앱 알림이 오는지 확인용).
@@ -17,6 +17,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read # 마지막 성공 백업 실행 기록 조회
 
 jobs:
   check:
@@ -36,5 +37,34 @@ jobs:
         run: |
           sh scripts/incident.sh open test "알림 테스트" "수동 실행한 알림 테스트입니다 — $RUN_URL"
           sh scripts/incident.sh resolve test "알림 테스트 완료 — 자동으로 닫습니다."
-      - name: 사이트·인증서 점검
+      # 서버 디스크 사용률(SSH, 배포와 같은 키) — 실패해도 사이트 점검은 진행(값이 없으면 그 항목만 건너뜀).
+      - name: 서버 디스크 사용률
+        id: disk
+        continue-on-error: true
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/check_key && chmod 600 ~/.ssh/check_key
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          line=$(ssh -i ~/.ssh/check_key -o BatchMode=yes "$SSH_USER@$SSH_HOST" "df -P /srv/byjang | tail -1")
+          rm -f ~/.ssh/check_key
+          echo "info=$line" >> "$GITHUB_OUTPUT"
+          echo "pct=$(echo "$line" | awk '{gsub("%","",$5); print $5}')" >> "$GITHUB_OUTPUT"
+      # 마지막으로 성공한 DB 백업이 몇 시간 전인지(실행 기록) — 백업 워크플로가 아예 안 돌면 실패 알림도 없기 때문.
+      - name: 마지막 성공 백업 경과 시간
+        id: backup
+        continue-on-error: true
+        run: |
+          age=$(gh run list --workflow backup.yml --status success --limit 1 --json createdAt \
+            -q 'if length == 0 then 9999 else ((now - (.[0].createdAt | fromdateiso8601)) / 3600 | floor) end')
+          echo "hours=$age" >> "$GITHUB_OUTPUT"
+      - name: 사이트·인증서·디스크·백업 점검
+        env:
+          DISK_USED_PCT: ${{ steps.disk.outputs.pct }}
+          DISK_INFO: ${{ steps.disk.outputs.info }}
+          BACKUP_AGE_HOURS: ${{ steps.backup.outputs.hours }}
         run: sh scripts/site-check.sh

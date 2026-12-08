@@ -87,4 +87,19 @@ describe("backup-db.sh", () => {
     expect(existsSync(old)).toBe(false); // 30 > 14일 → 삭제
     expect(gzFiles().length).toBeGreaterThanOrEqual(1); // 신규 스냅샷 존재
   });
+
+  run(
+    "회전: 자동 롤백이 남긴 실패 시점 DB(failed-deploy-*.db)도 KEEP일이 지나면 삭제",
+    () => {
+      const old = join(backups, "failed-deploy-20261001-000000.db");
+      const fresh = join(backups, "failed-deploy-20261207-000000.db");
+      writeFileSync(old, "x");
+      writeFileSync(fresh, "x");
+      const past = new Date(Date.now() - 30 * 86400 * 1000);
+      utimesSync(old, past, past);
+      runBackup();
+      expect(existsSync(old)).toBe(false);
+      expect(existsSync(fresh)).toBe(true);
+    },
+  );
 });
