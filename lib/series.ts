@@ -186,26 +186,27 @@ export async function deleteSeries(id: string) {
 export async function assignFeedSeries(
   feedId: string,
   seriesId: string | null,
+  db: Pick<typeof prisma, "feed"> = prisma, // 글 저장 트랜잭션 안에서 호출 가능
 ) {
-  const cur = await prisma.feed.findUnique({
+  const cur = await db.feed.findUnique({
     where: { id: feedId },
     select: { seriesId: true },
   });
   const current = cur?.seriesId ?? null;
   if (current === (seriesId || null)) return;
   if (!seriesId) {
-    await prisma.feed.update({
+    await db.feed.update({
       where: { id: feedId },
       data: { seriesId: null },
     });
     return;
   }
-  const agg = await prisma.feed.aggregate({
+  const agg = await db.feed.aggregate({
     where: { seriesId, id: { not: feedId } },
     _max: { seriesOrder: true },
   });
   const order = (agg._max.seriesOrder ?? -1) + 1;
-  await prisma.feed.update({
+  await db.feed.update({
     where: { id: feedId },
     data: { seriesId, seriesOrder: order },
   });

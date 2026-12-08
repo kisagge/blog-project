@@ -14,6 +14,7 @@ import { parseTags, setFeedTags } from "@/lib/tags";
 import { decideRelease, decideSchedule } from "@/lib/scheduled";
 import { assignFeedSeries } from "@/lib/series";
 import { logAudit } from "@/lib/audit";
+import { swallow } from "@/lib/log";
 import { bodyChanged } from "@/lib/feed-dates";
 import { restoreRevision, snapshotRevision } from "@/lib/revisions";
 import { isVisibility, type Visibility } from "@/lib/visibility";
@@ -30,6 +31,32 @@ async function feedLabel(id: string): Promise<string> {
 }
 
 export type FeedFormState = FormState;
+
+const SAVE_FAILED = "저장 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.";
+
+// slug 유일 제약 위반(P2002)만 "slug 중복"으로 안내 — 그 밖의 실패를 slug 탓으로 돌리면 재시도해도 원인을 알 수 없다.
+function isSlugTaken(e: unknown): boolean {
+  const err = e as {
+    code?: string;
+    meta?: {
+      target?: unknown; // 기본 엔진
+      driverAdapterError?: { cause?: { constraint?: { fields?: string[] } } }; // 드라이버 어댑터(better-sqlite3)
+    };
+  };
+  if (err.code !== "P2002") return false;
+  const fields = err.meta?.driverAdapterError?.cause?.constraint?.fields ?? [
+    String(err.meta?.target ?? ""),
+  ];
+  return fields.some((f) => f.includes("slug"));
+}
+
+// 저장 실패 응답: slug 충돌은 칸 오류, 나머지는 원인을 로그에 남기고 일반 안내(입력 유지).
+function saveFailed(e: unknown, values: Record<string, string>): FeedFormState {
+  if (isSlugTaken(e))
+    return { errors: { slug: ["이미 사용 중인 slug입니다."] }, values };
+  swallow("admin:feed-save")(e);
+  return { error: SAVE_FAILED, values };
+}
 
 function revalidateFeed() {
   revalidatePath("/feed", "layout"); // 목록 + 모든 상세
@@ -60,16 +87,15 @@ export async function createFeed(
       sched.kind === "scheduled"
         ? { ...feedData, status: "draft", scheduledAt: sched.at }
         : feedData;
-    const feed = await prisma.feed.create({ data });
-    createdId = feed.id;
-    await setFeedTags(feed.id, parseTags(tags ?? ""));
-    await assignFeedSeries(feed.id, seriesId || null);
-  } catch {
-    return {
-      error: "이미 사용 중인 slug일 수 있습니다.",
-      errors: { slug: ["중복되었거나 저장에 실패했습니다."] },
-      values,
-    };
+    // 글·태그·시리즈를 한 트랜잭션으로 — 중간에 실패하면 글도 남지 않는다(예전엔 글만 남고 "slug 중복" 안내).
+    createdId = await prisma.$transaction(async (tx) => {
+      const feed = await tx.feed.create({ data });
+      await setFeedTags(feed.id, parseTags(tags ?? ""), tx);
+      await assignFeedSeries(feed.id, seriesId || null, tx);
+      return feed.id;
+    });
+  } catch (e) {
+    return saveFailed(e, values);
   }
   await logAudit({
     action: "feed.create",
@@ -153,15 +179,12 @@ export async function updateFeed(
           ...releaseData,
         },
       });
+      // 태그·시리즈도 같은 트랜잭션 — 어느 단계가 실패해도 수정 전체가 취소된다.
+      await setFeedTags(id, parseTags(tags ?? ""), tx);
+      await assignFeedSeries(id, seriesId || null, tx);
     });
-    await setFeedTags(id, parseTags(tags ?? ""));
-    await assignFeedSeries(id, seriesId || null);
-  } catch {
-    return {
-      error: "저장 실패(중복 slug 등).",
-      errors: { slug: ["중복되었거나 저장에 실패했습니다."] },
-      values,
-    };
+  } catch (e) {
+    return saveFailed(e, values);
   }
   await logAudit({
     action: "feed.update",
