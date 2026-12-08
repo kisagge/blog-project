@@ -376,6 +376,7 @@ model Upload {
   name      String   @id
   ownerId   String?
   kind      String   // "avatar" | "post"(회원 본문) | "admin"
+  size      Int      @default(0) // 저장 크기(바이트, 메타데이터 제거 후) — 회원별 용량 상한 합산. 도입 전 업로드는 0
   createdAt DateTime @default(now())
   owner     User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 

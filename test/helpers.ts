@@ -7,9 +7,9 @@ export function formData(fields: Record<string, string>): FormData {
   return f;
 }
 
-// 1×1 투명 PNG(매직바이트·치수 검증을 통과하는 최소 이미지).
+// 1×1 PNG(매직바이트·치수 검증을 통과하는 최소 이미지). 청크 길이·CRC가 맞아야 함 — 업로드가 메타데이터 제거를 위해 구조를 끝까지 검사한다.
 export const PNG_1x1 = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
 );
 
