@@ -4,6 +4,7 @@ import { mkdir, writeFile, unlink } from "fs/promises";
 import { join } from "path";
 import { checkImage, UPLOAD_URL_RE } from "@/lib/upload";
 import { imageDimensions } from "@/lib/image-size";
+import { stripMetadata } from "@/lib/strip-metadata";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR ?? "data/uploads";
 
@@ -41,26 +42,45 @@ export function sniffImageType(buf: Buffer): "jpg" | "png" | "webp" | null {
   return null;
 }
 
-// 업로드 이미지 저장 공용 로직(인증 없음 — 호출부가 각자 가드).
-// 형식·크기 검증(선언 MIME) + 매직바이트 검증(실제 내용) 후 UUID 파일명으로 저장하고,
-// 치수를 URL 쿼리로 실어 반환(CLS 방지). nginx·dev 라우트는 쿼리를 무시하고 파일을 그대로 서빙한다.
-export async function saveImage(file: unknown): Promise<UploadResult> {
+export type PreparedImage = { buf: Buffer; ext: string };
+
+// 업로드 이미지 검증·정리(저장 전 단계). 형식·크기 검증(선언 MIME) + 매직바이트 검증(실제 내용) 후
+// 위치(GPS)·기기 등 메타데이터를 제거한다(lib/strip-metadata). 구조를 따라가지 못한 파일은 거부 —
+// 정보가 남았을 수 있는 원본을 공개 주소에 두지 않기 위해.
+export async function prepareImage(
+  file: unknown,
+): Promise<PreparedImage | { error: string }> {
   if (!(file instanceof File)) return { error: "파일이 없습니다." };
 
   const check = checkImage(file.type, file.size);
   if (!check.ok) return { error: check.error };
 
-  const buf = Buffer.from(await file.arrayBuffer());
+  const raw = Buffer.from(await file.arrayBuffer());
   // 선언 확장자와 실제 매직바이트가 일치해야 저장(checkImage가 image/jpeg를 "jpg"로 정규화).
-  if (sniffImageType(buf) !== check.ext)
+  const kind = sniffImageType(raw);
+  if (!kind || kind !== check.ext)
     return { error: "이미지 형식이 올바르지 않습니다." };
+  const buf = stripMetadata(raw, kind);
+  if (!buf) return { error: "이미지 형식이 올바르지 않습니다." };
+  return { buf, ext: kind };
+}
 
-  const name = `${randomUUID()}.${check.ext}`;
-  const dim = imageDimensions(buf);
+// 정리된 이미지를 UUID 파일명으로 저장하고, 치수를 URL 쿼리로 실어 반환(CLS 방지).
+// nginx·dev 라우트는 쿼리를 무시하고 파일을 그대로 서빙한다.
+export async function writeImage(img: PreparedImage): Promise<{ url: string }> {
+  const name = `${randomUUID()}.${img.ext}`;
+  const dim = imageDimensions(img.buf);
   await mkdir(/* turbopackIgnore: true */ UPLOAD_DIR, { recursive: true });
-  await writeFile(uploadPath(name), buf);
+  await writeFile(uploadPath(name), img.buf);
   const q = dim ? `?w=${dim.width}&h=${dim.height}` : "";
   return { url: `/uploads/${name}${q}` };
+}
+
+// 업로드 이미지 저장 공용 로직(인증 없음 — 호출부가 각자 가드).
+export async function saveImage(file: unknown): Promise<UploadResult> {
+  const img = await prepareImage(file);
+  if ("error" in img) return img;
+  return writeImage(img);
 }
 
 // `/uploads/<uuid>.<ext>[?…]` → 디스크 파일명(<uuid>.<ext>). 그 외 형태는 null(경로 조작 차단).

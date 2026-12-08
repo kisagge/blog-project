@@ -1,7 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import {
-  saveImage,
+  prepareImage,
+  writeImage,
   deleteUpload,
   uploadNameFromUrl,
   type UploadResult,
@@ -12,17 +13,50 @@ import {
 // 삭제를 본인 기록과 일치할 때만 허용한다. ownerId null = 관리자 업로드.
 export type UploadKind = "avatar" | "post" | "admin";
 
-// 저장 + 소유 기록. 기록에 실패하면 방금 쓴 파일도 지워 고아 파일을 남기지 않는다.
+const MB = 1024 * 1024;
+// 회원별 업로드 용량 상한(관리자 제외). 요청 한도(10분 30장)만으론 하루 수십 GB까지 올릴 수 있어
+// 디스크를 채울 수 있었다. 저장 크기(메타데이터 제거 후)를 기록해 합산한다.
+// 크기 기록 도입 전 업로드는 0으로 계산된다(백필 없음 — 한도를 넉넉히 잡은 이유).
+export const UPLOAD_QUOTA = { dailyBytes: 50 * MB, totalBytes: 1024 * MB };
+
+// 이번 파일까지 더해 한도를 넘으면 안내 문구, 아니면 null. 동시 업로드가 같은 합계를 읽으면 조금 넘을 수 있으나
+// 요청 한도가 동시 건수를 묶어 초과분은 몇 장 수준.
+async function quotaError(
+  ownerId: string,
+  size: number,
+): Promise<string | null> {
+  const since = new Date(Date.now() - 24 * 3600_000);
+  const [day, all] = await Promise.all([
+    prisma.upload.aggregate({
+      where: { ownerId, createdAt: { gte: since } },
+      _sum: { size: true },
+    }),
+    prisma.upload.aggregate({ where: { ownerId }, _sum: { size: true } }),
+  ]);
+  if ((all._sum.size ?? 0) + size > UPLOAD_QUOTA.totalBytes)
+    return `회원당 전체 업로드 용량(${UPLOAD_QUOTA.totalBytes / MB}MB)을 다 썼어요. 관리자에게 문의해 주세요.`;
+  if ((day._sum.size ?? 0) + size > UPLOAD_QUOTA.dailyBytes)
+    return `24시간 동안 올릴 수 있는 용량(${UPLOAD_QUOTA.dailyBytes / MB}MB)을 넘었어요. 나중에 다시 시도해 주세요.`;
+  return null;
+}
+
+// 검증·정리 → (회원이면) 용량 확인 → 저장 + 소유·크기 기록. 기록에 실패하면 방금 쓴 파일도 지워 고아 파일을 남기지 않는다.
 export async function saveOwnedImage(
   file: unknown,
   ownerId: string | null,
   kind: UploadKind,
 ): Promise<UploadResult> {
-  const res = await saveImage(file);
-  if (!("url" in res)) return res;
+  const img = await prepareImage(file);
+  if ("error" in img) return img;
+  const size = img.buf.length;
+  if (ownerId) {
+    const error = await quotaError(ownerId, size);
+    if (error) return { error };
+  }
+  const res = await writeImage(img);
   const name = uploadNameFromUrl(res.url)!;
   try {
-    await prisma.upload.create({ data: { name, ownerId, kind } });
+    await prisma.upload.create({ data: { name, ownerId, kind, size } });
   } catch (e) {
     await deleteUpload(res.url);
     throw e;
