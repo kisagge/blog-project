@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import { getServers } from "@/lib/neople";
 import { listFeatured } from "@/lib/df-characters";
 import DfManager from "./df-manager";
@@ -7,6 +8,7 @@ import type { Visibility } from "@/lib/visibility";
 export const metadata = { title: "던파 캐릭터 · 관리자" };
 
 export default async function AdminDfPage() {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const [servers, featured] = await Promise.all([
     getServers().catch(() => []),
     listFeatured(),

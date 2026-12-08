@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import { countUsersByStatus, listUsersByStatus } from "@/lib/users";
 import { approveUserAction } from "@/app/admin/member-actions";
 import { RejectUserButton } from "@/app/admin/reject-user-button";
@@ -6,6 +7,7 @@ import MemberTabs from "@/app/admin/member-tabs";
 export const metadata = { title: "가입 대기 · 관리자" };
 
 export default async function PendingMembersPage() {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const [pending, memberCount] = await Promise.all([
     listUsersByStatus("pending"),
     countUsersByStatus(["approved", "blocked"]),

@@ -771,6 +771,14 @@ describe("searchFeeds excludeAuthorIds(숨긴 회원)", () => {
       "mute-x-admin",
       "mute-x-kept",
     ]);
+    // 2자 검색어(FTS 대신 contains 폴백)에서도 숨긴 회원 제외가 유지돼야 함(검색 OR가 덮어쓰던 문제)
+    const short = await searchFeeds({
+      role: "member",
+      q: "뮤트",
+      excludeAuthorIds: [muted.id],
+    });
+    expect(short.items.map((f) => f.slug)).not.toContain("mute-x-muted");
+    expect(short.items.map((f) => f.slug)).toContain("mute-x-kept");
     const none = await searchFeeds({
       role: "member",
       q: "뮤트확인단어",

@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import { notFound } from "next/navigation";
 import { getSeriesById, listSeriesPostsAdmin } from "@/lib/series";
 import SeriesForm from "../series-form";
@@ -11,6 +12,7 @@ export default async function EditSeriesPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const { id } = await params;
   const [series, posts] = await Promise.all([
     getSeriesById(id),

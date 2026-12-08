@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import Link from "next/link";
 import {
   getStatsSummary,
@@ -14,6 +15,7 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "통계" };
 
 export default async function StatsPage() {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const [summary, viewTrend, signupTrend, topFeeds, readStats] =
     await Promise.all([
       getStatsSummary(),

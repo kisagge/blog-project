@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import { getAuditPage } from "@/lib/audit";
 import Pager, { parsePage } from "@/app/ui/pager";
 import KstTime from "@/app/ui/kst-time";
@@ -21,6 +22,7 @@ export default async function AdminAuditPage({
 }: {
   searchParams: Promise<{ page?: string }>;
 }) {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const page = parsePage((await searchParams).page);
   const { items, total, pageSize } = await getAuditPage(page);
 

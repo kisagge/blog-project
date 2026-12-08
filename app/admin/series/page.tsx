@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import Link from "next/link";
 import { listSeries } from "@/lib/series";
 import SeriesForm from "./series-form";
@@ -6,6 +7,7 @@ import { createSeriesAction } from "./actions";
 export const metadata = { title: "시리즈 · 관리자" };
 
 export default async function AdminSeriesPage() {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const series = await listSeries();
 
   return (

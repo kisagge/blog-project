@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import Link from "next/link";
 import { countFeeds } from "@/lib/feeds";
 import { getPublicEnabled } from "@/lib/site-config";
@@ -9,6 +10,7 @@ import { version } from "@/package.json";
 export const metadata = { title: "관리자" };
 
 export default async function AdminDashboardPage() {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const [
     feeds,
     publicEnabled,

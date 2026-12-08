@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import { getPublicEnabled } from "@/lib/site-config";
 import { getAdminNickname } from "@/lib/admin-user";
 import {
@@ -11,6 +12,7 @@ import { smtpStatus } from "@/lib/mailer";
 export const metadata = { title: "설정 · 관리자" };
 
 export default async function AdminSettingsPage() {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const [publicEnabled, adminNickname] = await Promise.all([
     getPublicEnabled(),
     getAdminNickname(),

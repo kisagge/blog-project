@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import Link from "next/link";
 import { listHiddenTargets, countPendingReportTargets } from "@/lib/reports";
 import ReportActionButtons from "../report-actions-buttons";
@@ -9,6 +10,7 @@ import AuthorName from "@/app/ui/author-name";
 export const dynamic = "force-dynamic";
 
 export default async function AdminHiddenReportsPage() {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const [hidden, queueCount] = await Promise.all([
     listHiddenTargets(),
     countPendingReportTargets(),

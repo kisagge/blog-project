@@ -46,13 +46,16 @@ export async function generateMetadata({
   if (view === "draft-preview") return { title: feed.title }; // 본인 임시저장
   const description =
     view === "ok" ? feed.summary?.trim() || undefined : undefined;
+  // 회원공개 글을 비회원이 보면 본문은 가입 안내뿐 — 제목도 가린다(공유 카드·탭 제목으로 새지 않게,
+  // og:image·던파·프로필 메타데이터와 같은 기준).
+  const title = view === "members-only" ? "회원 전용 글" : feed.title;
   // og:image는 파일 기반 opengraph-image.tsx가 동적 생성(전체공개 글만 제목 노출).
   return {
-    title: feed.title,
+    title,
     description,
     // 명시적 canonical로 ?c=·?sort= 쿼리 중복 인덱싱 방지(metadataBase가 절대화).
     alternates: { canonical: `/feed/${slug}` },
-    openGraph: { type: "article", title: feed.title, description },
+    openGraph: { type: "article", title, description },
     // 회원공개 글을 비회원(=크롤러)이 보면 가입 안내 게이트뿐 — 색인 제외.
     ...(view === "members-only" && { robots: { index: false } }),
   };

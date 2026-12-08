@@ -1,6 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
+// 관리자 페이지는 데이터 조회 전에 verifySession(admin-guard.test) — 여기선 세션 통과로 본다.
+vi.mock("@/lib/dal", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/stats", () => ({
   getStatsSummary: vi.fn(async () => ({
     totalViews: 10,

@@ -1,3 +1,4 @@
+import { verifySession } from "@/lib/dal";
 import { readAboutRaw } from "@/lib/site-config";
 import { kstDateTime } from "@/lib/kst";
 import AboutEditor from "./about-editor";
@@ -7,8 +8,9 @@ export const metadata = { title: "소개 · 관리자" };
 // 런타임 DB 조회.
 export const dynamic = "force-dynamic";
 
-// 공개 /about 본문 편집(관리자 레이아웃이 세션 가드). 저장 액션이 다시 verifySession.
+// 공개 /about 본문 편집. 저장 액션도 다시 verifySession.
 export default async function AdminAboutPage() {
+  await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const about = await readAboutRaw();
   return (
     <section>
