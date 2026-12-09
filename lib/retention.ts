@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { startBackgroundTask, stopBackgroundTask } from "@/lib/background-task";
 import { DAY_MS, kstDayOf } from "@/lib/kst";
 import { pruneOrphanUploads } from "@/lib/upload-cleanup";
+import { sweepLegacyUploads } from "@/lib/upload-sweep";
 
 // 계속 쌓이기만 하는 기록의 보존 기간(일). 단일 SQLite·512MB 인스턴스라 무한 증가를 막는다.
 // - 조회 기록: 통계·읽기 지표는 최대 30일만 읽고 중복 판정은 당일만 본다 → 넉넉히 180일.
@@ -81,12 +82,28 @@ export async function pruneOldRecords(
   };
 }
 
-async function pruneAndLog(): Promise<void> {
+// 기존 업로드 1회 정리(위치·기기 정보 제거 + 크기 기록) — 한 번 끝나면 "done". 실패해도 다른 정리 결과는 남긴다.
+async function sweepSummary(): Promise<string> {
+  try {
+    const s = await sweepLegacyUploads();
+    if ("skipped" in s) return "done";
+    return `files:${s.files},stripped:${s.stripped},sizesFilled:${s.sizesFilled},unreadable:${s.unreadable.length},failed:${s.failed}`;
+  } catch (e) {
+    console.error(
+      "[retention] upload-sweep",
+      e instanceof Error ? e.message : String(e),
+    );
+    return "error";
+  }
+}
+
+export async function runRetention(): Promise<void> {
   const r = await pruneOldRecords();
-  // 어디에서도 참조하지 않는 오래된 업로드 파일(작성 취소·본문에서 뺀 이미지) 정리.
+  // 어디에서도 참조하지 않는 오래된 업로드 파일(작성 취소·본문에서 뺀 이미지) 정리 — 지울 파일을 먼저 지운 뒤 훑는다.
   const u = await pruneOrphanUploads();
+  const sweep = await sweepSummary();
   console.log(
-    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} orphanUploads=${u.deleted}`,
+    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} orphanUploads=${u.deleted} uploadSweep=${sweep}`,
   );
 }
 
@@ -94,7 +111,7 @@ async function pruneAndLog(): Promise<void> {
 // (기동·마이그레이션과 경합 회피).
 const TASK = "retention";
 export function startRetentionScheduler(
-  run: () => Promise<unknown> = pruneAndLog, // 테스트 주입용
+  run: () => Promise<unknown> = runRetention, // 테스트 주입용
   { firstDelayMs = 10 * 60_000, intervalMs = DAY_MS } = {},
 ): void {
   startBackgroundTask(TASK, run, { firstDelayMs, intervalMs });
