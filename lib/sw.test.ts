@@ -51,7 +51,10 @@ function makeCaches() {
   };
 }
 
+let shown: { title: string; options: unknown }[] = [];
+
 function load() {
+  shown = [];
   handlers = {};
   const self = {
     location: { origin: ORIGIN },
@@ -62,7 +65,11 @@ function load() {
       matchAll: async () => [],
       openWindow: async () => {},
     },
-    registration: { showNotification: async () => {} },
+    registration: {
+      showNotification: async (title: string, options: unknown) => {
+        shown.push({ title, options });
+      },
+    },
   };
   const fetchFn = async (req: Request | string) => {
     const url = typeof req === "string" ? new URL(req, ORIGIN).href : req.url;
@@ -186,5 +193,39 @@ describe("서비스 워커 캐시 정책", () => {
       expect(await dispatch(p)).toBe(`net:${ORIGIN}${p}`);
       online = true;
     }
+  });
+});
+
+describe("웹 푸시 표시", () => {
+  const push = async (data: object) => {
+    const waits: Promise<unknown>[] = [];
+    handlers.push({
+      data: { json: () => data },
+      waitUntil: (p: Promise<unknown>) => waits.push(p),
+    });
+    await Promise.all(waits);
+    return shown.at(-1)!;
+  };
+
+  test("묶은 알림(tag)은 기기에서 이전 것을 교체하고 다시 알림", async () => {
+    const n = await push({
+      title: "새 댓글",
+      body: "와이님 외 1명이",
+      url: "/feed/a?c=1",
+      tag: "comment:f1",
+    });
+    expect(n.title).toBe("새 댓글");
+    expect(n.options).toMatchObject({
+      body: "와이님 외 1명이",
+      tag: "comment:f1",
+      renotify: true,
+      data: { url: "/feed/a?c=1" },
+    });
+  });
+
+  test("tag가 없으면 그대로 쌓임(교체·renotify 없음)", async () => {
+    const n = await push({ title: "새 글", body: "본문", url: "/feed/b" });
+    expect(n.options).not.toHaveProperty("tag");
+    expect(n.options).not.toHaveProperty("renotify");
   });
 });

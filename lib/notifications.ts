@@ -1,12 +1,13 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { sendToUser, sendToUsers } from "@/lib/push";
+import { sendEach, sendToUser, sendToUsers } from "@/lib/push";
 import { getSession } from "@/lib/dal";
 import { ensureAdminUser, findAdminUserId } from "@/lib/admin-user";
 import { publishUnread } from "@/lib/events";
 import { commentPermalink } from "@/lib/share";
 import { pageWindow } from "@/lib/pagination";
 import { isMuted, mutedAmong } from "@/lib/mutes";
+import { isUniqueViolation } from "@/lib/prisma-errors";
 
 // 회원 알림 환경설정(종류별 on/off). off면 해당 이벤트는 인앱·푸시 모두 미생성.
 export type NotificationPrefs = {
@@ -88,6 +89,101 @@ async function createNotifications(
     publishUnread(userId, countMap.get(userId) ?? 0);
 }
 
+// ── 알림 묶기 ──
+// 읽지 않은 같은 종류·대상(groupKey)의 알림은 한 행으로 합친다 — "철수님 외 2명이 …", "댓글 3개". 갱신되면
+// 마지막 사건 시각으로 목록 맨 위에 오고 링크는 가장 최근 사건으로. 읽으면 묶음이 끝나 다음 사건은 새 항목.
+// 읽지 않은 묶음은 (받는 사람, groupKey)당 하나(부분 유일 인덱스) — 동시에 온 사건은 낙관적 갱신을 다시 시도해 합친다.
+export type GroupState = {
+  count: number; // 묶인 사건 수(이번 것 포함)
+  actors: number; // 서로 다른 행위자 수(이번 것 포함)
+};
+
+const MAX_GROUP_ACTORS = 100; // 행위자 목록 상한(몇 명인지 세는 용도 — 무한히 늘지 않게)
+const GROUP_RETRIES = 10;
+
+// 묶음에 사건 하나를 더하고(없으면 새 묶음) 최종 문구를 돌려준다. 미읽음 수 SSE 반영 포함.
+async function addToGroup(
+  userId: string,
+  e: {
+    key: string;
+    actorId: string;
+    url?: string;
+    body: (g: GroupState) => string;
+  },
+): Promise<string> {
+  for (let i = 0; i < GROUP_RETRIES; i++) {
+    const open = await prisma.notification.findFirst({
+      where: { userId, groupKey: e.key, readAt: null },
+      select: { id: true, count: true, actorIds: true },
+    });
+    const actors = new Set<string>(
+      open?.actorIds ? (JSON.parse(open.actorIds) as string[]) : [],
+    );
+    actors.delete(e.actorId);
+    actors.add(e.actorId); // 가장 최근 행위자를 목록 끝으로(상한을 넘으면 오래된 쪽부터 버림)
+    const count = (open?.count ?? 0) + 1;
+    const body = e.body({ count, actors: actors.size });
+    const data = {
+      body,
+      url: e.url ?? null,
+      count,
+      actorIds: JSON.stringify([...actors].slice(-MAX_GROUP_ACTORS)),
+      createdAt: new Date(),
+    };
+    try {
+      if (open) {
+        // 읽은 사이·다른 사건이 먼저 더한 경우(count가 바뀜)엔 갱신되지 않음 → 다시 읽고 시도
+        const { count: n } = await prisma.notification.updateMany({
+          where: { id: open.id, readAt: null, count: open.count },
+          data,
+        });
+        if (n === 0) continue;
+      } else {
+        await prisma.notification.create({
+          data: { userId, groupKey: e.key, ...data },
+        });
+      }
+      publishUnread(userId, await countUnread(userId));
+      return body;
+    } catch (err) {
+      if (!isUniqueViolation(err, "groupKey")) throw err;
+      // 동시에 다른 사건이 묶음을 먼저 만들었다 → 다시 읽어 그 묶음에 더한다
+    }
+  }
+  // 경합이 계속되면 묶지 않고 따로 남긴다(알림을 잃지 않게)
+  const body = e.body({ count: 1, actors: 1 });
+  await createNotification(userId, body, e.url);
+  return body;
+}
+
+// 묶음 문구: 여러 명이면 "마지막 사람 외 N명", 한 사람이 여러 번이면 repeat(n), 하나면 single.
+function groupedText(
+  g: GroupState,
+  t: {
+    many: (others: number) => string;
+    repeat: (n: number) => string;
+    single: string;
+  },
+): string {
+  if (g.actors > 1) return t.many(g.actors - 1);
+  if (g.count > 1) return t.repeat(g.count);
+  return t.single;
+}
+
+// 묶은 알림 + 같은 묶음의 푸시는 기기에서 교체되도록 tag(쌓이지 않게, 소리·진동은 다시).
+async function notifyGrouped(
+  userId: string,
+  e: Parameters<typeof addToGroup>[1] & { pushTitle: string },
+) {
+  const body = await addToGroup(userId, e);
+  await sendToUser(userId, {
+    title: e.pushTitle,
+    body,
+    url: e.url,
+    tag: e.key,
+  });
+}
+
 export const NOTIFICATION_PAGE_SIZE = 30;
 
 // 알림 센터 한 페이지(최신순) + 전체 개수. 이전 알림도 페이지를 넘겨 볼 수 있다(보존 기간은 lib/retention).
@@ -137,10 +233,19 @@ export async function notifyCommentReply(args: {
   if (!parent || parent.userId === args.fromUserId) return;
   if (!parent.user.notifyOnReply) return; // 수신자가 답글 알림을 끔
   if (await isMuted(parent.userId, args.fromUserId)) return; // 수신자가 보낸 회원을 숨김
-  const body = `${args.fromNickname}님이 회원님의 댓글에 답글을 남겼습니다.`;
-  const url = commentPermalink(args.slug, args.commentId);
-  await createNotification(parent.userId, body, url);
-  await sendToUser(parent.userId, { title: "새 답글", body, url });
+  const name = args.fromNickname;
+  await notifyGrouped(parent.userId, {
+    key: `reply:${args.parentId}`,
+    actorId: args.fromUserId,
+    url: commentPermalink(args.slug, args.commentId),
+    pushTitle: "새 답글",
+    body: (g) =>
+      groupedText(g, {
+        many: (n) => `${name}님 외 ${n}명이 회원님의 댓글에 답글을 남겼습니다.`,
+        repeat: (n) => `${name}님이 회원님의 댓글에 답글 ${n}개를 남겼습니다.`,
+        single: `${name}님이 회원님의 댓글에 답글을 남겼습니다.`,
+      }),
+  });
 }
 
 // 팔로우 → 팔로우당한 회원에게 알림 + 푸시. 수신자가 팔로우 알림을 끄면 미생성.
@@ -156,10 +261,20 @@ export async function notifyFollow(args: {
   });
   if (!target || !target.notifyOnFollow) return;
   if (await isMuted(args.followingId, args.fromUserId)) return;
-  const body = `${args.fromNickname}님이 회원님을 팔로우했습니다.`;
-  const url = `/u/${args.fromUserId}`;
-  await createNotification(args.followingId, body, url);
-  await sendToUser(args.followingId, { title: "새 팔로워", body, url });
+  const name = args.fromNickname;
+  const single = `${name}님이 회원님을 팔로우했습니다.`;
+  await notifyGrouped(args.followingId, {
+    key: "follow",
+    actorId: args.fromUserId,
+    url: `/u/${args.fromUserId}`, // 가장 최근 팔로워 프로필
+    pushTitle: "새 팔로워",
+    body: (g) =>
+      groupedText(g, {
+        many: (n) => `${name}님 외 ${n}명이 회원님을 팔로우했습니다.`,
+        repeat: () => single, // 같은 회원이 팔로우를 끊었다 다시 함 — 한 번으로
+        single,
+      }),
+  });
 }
 
 // 알림 문구에 넣는 글 제목 최대 길이(넘으면 말줄임) — 알림 목록·푸시 한 줄에 맞게.
@@ -229,10 +344,20 @@ export async function notifyFeedComment(args: {
   });
   if (!owner?.notifyOnComment) return;
   if (await isMuted(ownerId, args.fromUserId)) return;
-  const body = `${args.fromNickname}님이 '${feed?.title ?? "글"}'에 댓글을 남겼습니다.`;
-  const url = commentPermalink(args.slug, args.commentId);
-  await createNotification(ownerId, body, url);
-  await sendToUser(ownerId, { title: "새 댓글", body, url });
+  const name = args.fromNickname;
+  const title = feed?.title ?? "글";
+  await notifyGrouped(ownerId, {
+    key: `comment:${args.feedId}`,
+    actorId: args.fromUserId,
+    url: commentPermalink(args.slug, args.commentId),
+    pushTitle: "새 댓글",
+    body: (g) =>
+      groupedText(g, {
+        many: (n) => `${name}님 외 ${n}명이 '${title}'에 댓글을 남겼습니다.`,
+        repeat: (n) => `${name}님이 '${title}'에 댓글 ${n}개를 남겼습니다.`,
+        single: `${name}님이 '${title}'에 댓글을 남겼습니다.`,
+      }),
+  });
 }
 
 // 댓글 본문의 @닉네임 멘션 → 멘션된 승인 회원에게 인앱+푸시.
@@ -278,17 +403,32 @@ export async function notifyCommentMention(args: {
     select: { id: true, nickname: true, notifyOnMention: true },
   });
   const url = commentPermalink(args.slug, args.commentId);
-  const body = `${args.fromNickname}님이 회원님을 멘션했습니다.`;
-  // 멘션 대상(본인·off·미멘션·보낸 회원을 숨긴 회원 제외)을 모은 뒤 인앱·푸시를 각각 한 번에(대상 수 무관 상수 쿼리).
+  const name = args.fromNickname;
+  // 멘션 대상(본인·off·미멘션·보낸 회원을 숨긴 회원 제외). 받는 사람마다 같은 글에서 받은 멘션끼리 묶는다(최대 MAX_MENTIONS명).
   let targets = pickMentioned(args.content, members)
     .filter((mb) => mb.id !== args.fromUserId && mb.notifyOnMention)
     .slice(0, MAX_MENTIONS)
     .map((mb) => mb.id);
   const muted = await mutedAmong(targets, args.fromUserId);
   targets = targets.filter((id) => !muted.has(id));
-  if (targets.length === 0) return;
-  await createNotifications(targets, body, url);
-  await sendToUsers(targets, { title: "멘션", body, url });
+  // 묶음 갱신은 받는 사람마다(최대 MAX_MENTIONS명), 푸시는 구독 조회 한 번으로 각자의 문구를.
+  const pushes = [];
+  for (const userId of targets) {
+    const key = `mention:${args.slug}`;
+    const body = await addToGroup(userId, {
+      key,
+      actorId: args.fromUserId,
+      url,
+      body: (g) =>
+        groupedText(g, {
+          many: (n) => `${name}님 외 ${n}명이 회원님을 멘션했습니다.`,
+          repeat: (n) => `${name}님이 회원님을 ${n}번 멘션했습니다.`,
+          single: `${name}님이 회원님을 멘션했습니다.`,
+        }),
+    });
+    pushes.push({ userId, payload: { title: "멘션", body, url, tag: key } });
+  }
+  await sendEach(pushes);
 }
 
 // 새 신고 접수 → 예약 관리자에게 인앱 알림 + 푸시. 신고 큐로 딥링크.
@@ -317,10 +457,16 @@ export async function notifyContentModeration(args: {
 // 새 가입 신청 → 관리자에게(승인 대기 목록으로). 인앱 + 웹 푸시.
 export async function notifyAdminSignup(nickname: string) {
   const adminId = (await ensureAdminUser()).id;
-  const body = `새 가입 신청: ${nickname}`;
-  const url = "/admin/members/pending";
-  await createNotification(adminId, body, url);
-  await sendToUser(adminId, { title: "새 가입 신청", body, url });
+  await notifyGrouped(adminId, {
+    key: "signup",
+    actorId: nickname, // 신청자(행이 아직 확정 전일 수 있어 닉네임으로 구분)
+    url: "/admin/members/pending",
+    pushTitle: "새 가입 신청",
+    body: (g) =>
+      g.actors > 1
+        ? `새 가입 신청: ${nickname} 외 ${g.actors - 1}명`
+        : `새 가입 신청: ${nickname}`,
+  });
 }
 
 export async function notifyAdminReport(args: {
@@ -328,10 +474,16 @@ export async function notifyAdminReport(args: {
 }) {
   const adminId = (await ensureAdminUser()).id;
   const what = args.targetType === "comment" ? "댓글" : "글";
-  const body = `새 ${what} 신고가 접수되었습니다.`;
-  const url = "/admin/reports";
-  await createNotification(adminId, body, url);
-  await sendToUser(adminId, { title: "새 신고", body, url });
+  await notifyGrouped(adminId, {
+    key: "report",
+    actorId: crypto.randomUUID(), // 신고자는 알리지 않음 — 건수만
+    url: "/admin/reports",
+    pushTitle: "새 신고",
+    body: (g) =>
+      g.count > 1
+        ? `새 신고 ${g.count}건이 접수되었습니다.`
+        : `새 ${what} 신고가 접수되었습니다.`,
+  });
 }
 
 // 알림 수신자 id: 회원은 본인, 관리자는 예약 관리자 User. 없으면 null.

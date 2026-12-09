@@ -162,13 +162,19 @@ model Mute {
 }
 
 // 인앱 알림(회원별). 답글 등 이벤트 시 생성, readAt로 읽음 관리.
+// 묶기(lib/notifications notifyGrouped): 읽지 않은 같은 종류·대상(groupKey)의 알림은 한 행으로 합친다.
+// 읽지 않은 묶음은 (userId, groupKey)당 하나 — 부분 유일 인덱스 "Notification_open_group_key"(마이그레이션 SQL에만 있음,
+// Prisma 스키마로 표현 불가. 새 마이그레이션을 만들 때 이 인덱스를 지우는 줄이 생기면 빼야 한다).
 model Notification {
   id        String    @id @default(uuid())
   userId    String
   body      String
   url       String?
+  groupKey  String? // "comment:<feedId>"·"reply:<commentId>"·"follow" 등. null이면 묶지 않는 알림
+  count     Int       @default(1) // 묶인 사건 수
+  actorIds  String? // 묶인 행위자 id JSON 배열(서로 다른 사람 수 — "외 N명")
   readAt    DateTime?
-  createdAt DateTime  @default(now())
+  createdAt DateTime  @default(now()) // 묶음은 마지막 사건 시각(목록 맨 위로)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])

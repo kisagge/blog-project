@@ -90,6 +90,8 @@ self.addEventListener("push", (event) => {
       icon: "/icons/icon-192.png",
       badge: "/icons/icon-192.png",
       data: { url: data.url || "/" },
+      // 같은 묶음(tag)의 알림은 이전 것을 교체해 쌓이지 않게, 교체돼도 다시 알림(소리·진동)
+      ...(data.tag ? { tag: data.tag, renotify: true } : {}),
     }),
   );
 });
