@@ -1,6 +1,7 @@
 // @vitest-environment node
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -66,6 +67,10 @@ beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "sweep-"));
   await prisma.upload.deleteMany();
   await prisma.auditLog.deleteMany();
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
 });
 
 describe("기존 업로드 정리(1회)", () => {
