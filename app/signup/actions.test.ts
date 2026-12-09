@@ -82,6 +82,15 @@ describe("signup action", () => {
     });
   });
 
+  test("닉네임 중복은 닉네임 칸 오류(aria-invalid·설명 연결) — 폼 전체 오류가 아님", async () => {
+    vt.mockResolvedValue(true);
+    cpu.mockResolvedValue({ ok: false, error: "이미 사용 중인 닉네임입니다." });
+    expect(await signup(undefined, formData(VALID))).toEqual({
+      errors: { nickname: ["이미 사용 중인 닉네임입니다."] },
+      ...KEPT,
+    });
+  });
+
   test("성공 → { done: true }(redirect 없음)", async () => {
     vt.mockResolvedValue(true);
     cpu.mockResolvedValue({ ok: true, value: { needsVerification: false } });

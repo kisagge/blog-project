@@ -175,3 +175,34 @@ describe("ChangePasswordSchema", () => {
     ).toEqual(["현재 비밀번호와 다른 비밀번호를 입력하세요."]);
   });
 });
+
+describe("닉네임 입력 정리(가입·내 정보 공용)", () => {
+  const base = { bio: "", avatarUrl: "" };
+  test("보이지 않는 문자·여러 칸 공백·분해형 한글은 정리된 모양으로", () => {
+    const r = ProfileSchema.safeParse({
+      ...base,
+      nickname: " 김​　 철수‮ ".normalize("NFD"),
+    });
+    expect(r.success && r.data.nickname).toBe("김 철수");
+  });
+
+  test.each(["​ㅤ", "   ", "‍", "﻿⁠"])(
+    "보이는 글자가 없으면 빈 닉네임으로 거부: %j",
+    (nickname) => {
+      const r = ProfileSchema.safeParse({ ...base, nickname });
+      expect(r.success).toBe(false);
+      expect(!r.success && r.error.issues[0].message).toBe(
+        "닉네임을 입력하세요.",
+      );
+    },
+  );
+
+  test("길이는 정리한 뒤 기준(보이지 않는 문자로 20자 제한을 채워 거부되지 않게)", () => {
+    const r = SignupSchema.safeParse({
+      email: "a@x.com",
+      nickname: "가".repeat(20) + "​".repeat(5),
+      password: "Aa1!aaaa",
+    });
+    expect(r.success).toBe(true);
+  });
+});

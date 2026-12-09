@@ -65,6 +65,7 @@ export async function withdrawMember(
       data: {
         email: tombstoneEmail(userId),
         nickname: WITHDRAWN_NICKNAME,
+        nicknameKey: null, // 그 닉네임을 다른 회원이 쓸 수 있게(탈퇴 회원끼리는 같은 표시명)
         bio: null,
         avatarUrl: null,
         passwordHash: "-", // salt:hash 형식이 아니라 어떤 비밀번호로도 로그인 불가

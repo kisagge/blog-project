@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { nicknameKey, normalizeNickname } from "@/lib/nickname";
 import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { UPLOAD_URL_RE } from "@/lib/upload";
 import { COMMENT_MAX_LENGTH } from "@/lib/limits";
@@ -85,11 +86,18 @@ const passwordField = z
   .regex(/[^A-Za-z0-9]/, "특수문자를 1개 이상 포함하세요.");
 
 // 닉네임 규칙: 가입·내 정보 수정 공용.
+// 보이지 않는 문자·여러 칸 공백·분해형 한글을 정리한 모양으로 검사·저장(lib/nickname).
 const nicknameField = z
   .string()
-  .trim()
-  .min(1, "닉네임을 입력하세요.")
-  .max(20, "닉네임은 20자 이하.");
+  .transform(normalizeNickname)
+  .pipe(
+    z
+      .string()
+      .min(1, "닉네임을 입력하세요.")
+      .max(20, "닉네임은 20자 이하.")
+      // 이모지 결합 문자만 남은 경우처럼 보이는 글자가 없으면 빈 닉네임
+      .refine((v) => nicknameKey(v).length > 0, "닉네임을 입력하세요."),
+  );
 
 // 자기소개: 선택, 최대 160자.
 const bioField = z.string().trim().max(160, "자기소개는 160자 이하.");

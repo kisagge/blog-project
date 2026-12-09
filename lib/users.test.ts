@@ -513,3 +513,128 @@ describe("가입 이메일 인증(verify: true)", () => {
     ).toBe("pending");
   });
 });
+
+describe("닉네임 정규화·중복 방지", () => {
+  const prisma = async () => (await import("@/lib/prisma")).prisma;
+  const signup = (email: string, nickname: string) =>
+    m.createPendingUser({ email, nickname, password: "Aa1!aaaa" });
+
+  test("보이지 않는 문자·대소문자·전각·공백만 다른 닉네임은 같은 닉네임으로 거부", async () => {
+    expect(await signup("norm-a@x.com", "Alice Kim")).toMatchObject({
+      ok: true,
+    });
+    for (const v of [
+      "alice kim",
+      "ALICEKIM",
+      "Ａｌｉｃｅ Ｋｉｍ",
+      "Alice​ Kim",
+      "Alice   Kim",
+    ])
+      expect(
+        await signup(`norm-${v.length}-${v.charCodeAt(1)}@x.com`, v),
+      ).toEqual({
+        ok: false,
+        error: m.NICKNAME_TAKEN_MESSAGE,
+      });
+  });
+
+  test("가입 시 정규화된 모양으로 저장하고 비교 키를 함께 저장", async () => {
+    await signup("norm-store@x.com", "  보​이는　　닉  ");
+    const u = await m.findUserByEmail("norm-store@x.com");
+    expect(u).toMatchObject({ nickname: "보이는 닉", nicknameKey: "보이는닉" });
+  });
+
+  test("관리자 닉네임을 흉내 낸 변형도 예약(공백·보이지 않는 문자·분해형 한글)", async () => {
+    for (const v of ["관 리 자", "관리자​", "관리자".normalize("NFD")])
+      expect(await m.isNicknameTaken(v)).toBe(true);
+  });
+
+  test("동시에 같은 닉네임으로 가입해도 하나만 성공(DB 유일 제약)", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 5 }, (_, i) =>
+        signup(`race-${i}@x.com`, `동시닉${i % 2 ? "" : " "}`),
+      ),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(
+      results
+        .filter((r) => !r.ok)
+        .every((r) => !r.ok && r.error === m.NICKNAME_TAKEN_MESSAGE),
+    ).toBe(true);
+  });
+
+  test("프로필 수정도 같은 기준 — 정규화해 저장하고 키 갱신, 동시 충돌은 중복 안내", async () => {
+    const db = await prisma();
+    const a = await db.user.create({
+      data: {
+        email: "prof-a@x.com",
+        nickname: "프로필A",
+        nicknameKey: "프로필a",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const r = await m.updateProfile(a.id, {
+      nickname: " 새​ 이름 ",
+      bio: "",
+      avatarUrl: "",
+    });
+    expect(r.nickname).toBe("새 이름");
+    expect(await db.user.findUnique({ where: { id: a.id } })).toMatchObject({
+      nickname: "새 이름",
+      nicknameKey: "새이름",
+    });
+    const b = await db.user.create({
+      data: {
+        email: "prof-b@x.com",
+        nickname: "프로필B",
+        nicknameKey: "프로필b",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    // 검사를 통과한 뒤 다른 회원이 먼저 가져간 경우(경합) — 저장 단계에서 막힘
+    await expect(
+      m.updateProfile(b.id, { nickname: "새이름", bio: "", avatarUrl: "" }),
+    ).rejects.toThrow(m.NicknameTakenError);
+  });
+
+  test("탈퇴하면 비교 키를 비워 그 닉네임을 다른 회원이 쓸 수 있음", async () => {
+    const db = await prisma();
+    await signup("leave@x.com", "떠나는닉");
+    const u = await m.findUserByEmail("leave@x.com");
+    const { withdrawMember } = await import("@/lib/withdrawal");
+    await withdrawMember(u!.id, { deletePosts: false });
+    expect(
+      (await db.user.findUnique({ where: { id: u!.id } }))?.nicknameKey,
+    ).toBeNull();
+    expect(await m.isNicknameTaken("떠나는닉")).toBe(false);
+  });
+});
+
+describe("관리자 닉네임", () => {
+  test("회원이 쓰는 닉네임(변형 포함)으로는 바꿀 수 없고, 바꾸면 정규화해 저장", async () => {
+    await m.createPendingUser({
+      email: "member-nick@x.com",
+      nickname: "운영자",
+      password: "Aa1!aaaa",
+    });
+    const admin = await import("@/lib/admin-user");
+    expect(await admin.setAdminNickname("운 영 자")).toEqual({
+      ok: false,
+      error: m.NICKNAME_TAKEN_MESSAGE,
+    });
+    expect(await admin.setAdminNickname("  블로그​ 주인 ")).toEqual({
+      ok: true,
+      value: "블로그 주인",
+    });
+    expect(await admin.getAdminNickname()).toBe("블로그 주인");
+    // 바뀐 관리자 닉네임은 회원이 가질 수 없음(변형 포함)
+    expect(await m.isNicknameTaken("블로그주인")).toBe(true);
+    // 빈 값은 기본값
+    expect(await admin.setAdminNickname(" ​ ")).toEqual({
+      ok: true,
+      value: "관리자",
+    });
+  });
+});

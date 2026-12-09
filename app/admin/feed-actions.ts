@@ -15,6 +15,7 @@ import { decideRelease, decideSchedule } from "@/lib/scheduled";
 import { assignFeedSeries } from "@/lib/series";
 import { logAudit } from "@/lib/audit";
 import { swallow } from "@/lib/log";
+import { isUniqueViolation } from "@/lib/prisma-errors";
 import { bodyChanged } from "@/lib/feed-dates";
 import { restoreRevision, snapshotRevision } from "@/lib/revisions";
 import { isVisibility, type Visibility } from "@/lib/visibility";
@@ -35,20 +36,7 @@ export type FeedFormState = FormState;
 const SAVE_FAILED = "저장 중 문제가 발생했어요. 잠시 후 다시 시도해 주세요.";
 
 // slug 유일 제약 위반(P2002)만 "slug 중복"으로 안내 — 그 밖의 실패를 slug 탓으로 돌리면 재시도해도 원인을 알 수 없다.
-function isSlugTaken(e: unknown): boolean {
-  const err = e as {
-    code?: string;
-    meta?: {
-      target?: unknown; // 기본 엔진
-      driverAdapterError?: { cause?: { constraint?: { fields?: string[] } } }; // 드라이버 어댑터(better-sqlite3)
-    };
-  };
-  if (err.code !== "P2002") return false;
-  const fields = err.meta?.driverAdapterError?.cause?.constraint?.fields ?? [
-    String(err.meta?.target ?? ""),
-  ];
-  return fields.some((f) => f.includes("slug"));
-}
+const isSlugTaken = (e: unknown) => isUniqueViolation(e, "slug");
 
 // 저장 실패 응답: slug 충돌은 칸 오류, 나머지는 원인을 로그에 남기고 일반 안내(입력 유지).
 function saveFailed(e: unknown, values: Record<string, string>): FeedFormState {

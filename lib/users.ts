@@ -9,29 +9,43 @@ import type { ValueResult } from "@/lib/result";
 import { normalizeEmail } from "@/lib/email";
 import { isEmailBlocked } from "@/lib/blocked-email";
 import { WITHDRAWN_NICKNAME } from "@/lib/withdrawal";
+import {
+  NICKNAME_TAKEN_MESSAGE,
+  NicknameTakenError,
+  nicknameKey,
+  normalizeNickname,
+} from "@/lib/nickname";
+import { isUniqueViolation } from "@/lib/prisma-errors";
 
 export type UserStatus = "pending" | "approved" | "rejected" | "blocked";
 
-export const NICKNAME_TAKEN_MESSAGE = "이미 사용 중인 닉네임입니다.";
+export { NICKNAME_TAKEN_MESSAGE, NicknameTakenError };
 
 // 닉네임 중복(다른 회원 + 예약 관리자 닉네임, 행 미존재 시 기본값 포함). exceptUserId는 본인 제외.
+// 비교는 정규화 키(lib/nickname)로 — 대소문자·전각·공백·보이지 않는 문자만 다른 닉네임도 같은 것으로 본다.
 export async function isNicknameTaken(
   nickname: string,
   exceptUserId?: string,
 ): Promise<boolean> {
-  const trimmed = nickname.trim();
+  const key = nicknameKey(nickname);
   // 관리자 닉네임·"탈퇴한 회원" 선점 방지(사칭). 관리자 행이 없을 때의 기본 닉네임까지 차단.
-  if (trimmed === WITHDRAWN_NICKNAME) return true;
-  if (trimmed === (await getAdminNickname()).trim()) return true;
+  if (key === nicknameKey(WITHDRAWN_NICKNAME)) return true;
+  if (key === nicknameKey(await getAdminNickname())) return true;
   const found = await prisma.user.findFirst({
     where: {
-      nickname: trimmed,
+      nicknameKey: key,
       ...(exceptUserId ? { id: { not: exceptUserId } } : {}),
     },
     select: { id: true },
   });
   return found !== null;
 }
+
+// 저장할 닉네임 필드(표시용 정규화 + 비교 키).
+const nicknameData = (input: string) => ({
+  nickname: normalizeNickname(input),
+  nicknameKey: nicknameKey(input),
+});
 
 export const RESERVED_EMAIL_MESSAGE = "사용할 수 없는 이메일입니다.";
 
@@ -81,27 +95,40 @@ export async function createPendingUser(
     // rejected → 재신청(또는 미인증 신청 덮어쓰기): 같은 행을 pending으로 되돌리고 새 입력값으로 갱신,
     // 인증은 다시(이메일만 아는 제3자가 비밀번호를 덮어써도 인증할 수 없다).
     // 이전 rejectionReason/rejectedAt는 보존(관리자가 과거 거절 사유 참고).
-    await prisma.user.update({
-      where: { id: existing.id },
-      data: {
-        nickname: input.nickname.trim(),
-        passwordHash: await hashPassword(input.password),
-        status: "pending",
-        emailVerifiedAt,
-      },
-    });
+    try {
+      await prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          ...nicknameData(input.nickname),
+          passwordHash: await hashPassword(input.password),
+          status: "pending",
+          emailVerifiedAt,
+        },
+      });
+    } catch (e) {
+      if (isUniqueViolation(e, "nicknameKey"))
+        return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
+      throw e;
+    }
     return { ok: true, value: { needsVerification: verify } };
   }
   if (await isNicknameTaken(input.nickname))
     return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
-  await prisma.user.create({
-    data: {
-      email,
-      nickname: input.nickname.trim(),
-      passwordHash: await hashPassword(input.password),
-      emailVerifiedAt,
-    },
-  });
+  try {
+    await prisma.user.create({
+      data: {
+        email,
+        ...nicknameData(input.nickname),
+        passwordHash: await hashPassword(input.password),
+        emailVerifiedAt,
+      },
+    });
+  } catch (e) {
+    // 검사와 저장 사이에 같은 닉네임으로 먼저 가입(동시 신청) — DB 유일 제약이 막는다.
+    if (isUniqueViolation(e, "nicknameKey"))
+      return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
+    throw e;
+  }
   return { ok: true, value: { needsVerification: verify } };
 }
 
@@ -182,24 +209,30 @@ export async function updateProfile(
   id: string,
   input: { nickname: string; bio: string; avatarUrl: string },
 ): Promise<{ nickname: string; replacedAvatarUrl: string | null }> {
-  const nickname = input.nickname.trim();
+  const nick = nicknameData(input.nickname);
   const bio = input.bio.trim();
   const avatarUrl = input.avatarUrl.trim() || null;
   const before = await prisma.user.findUnique({
     where: { id },
     select: { avatarUrl: true },
   });
-  await prisma.user.update({
-    where: { id },
-    data: { nickname, bio: bio || null, avatarUrl },
-  });
+  try {
+    await prisma.user.update({
+      where: { id },
+      data: { ...nick, bio: bio || null, avatarUrl },
+    });
+  } catch (e) {
+    // 검사 뒤 다른 회원이 먼저 가져감(경합) — 호출부가 닉네임 칸 오류로 안내.
+    if (isUniqueViolation(e, "nicknameKey")) throw new NicknameTakenError();
+    throw e;
+  }
   const old = before?.avatarUrl ?? null;
   // 같은 파일을 쿼리(?w=&h=)만 달리해 다시 저장한 경우는 교체가 아님 — 쓰는 중인 파일을 지우지 않게 파일명으로 비교.
   const replacedAvatarUrl =
     old && uploadNameFromUrl(old) !== uploadNameFromUrl(avatarUrl ?? "")
       ? old
       : null;
-  return { nickname, replacedAvatarUrl };
+  return { nickname: nick.nickname, replacedAvatarUrl };
 }
 
 // 승인: 이메일 인증을 마친 대기 신청만. 승인했으면 true(아니면 아무것도 바꾸지 않음).

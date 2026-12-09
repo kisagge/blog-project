@@ -11,6 +11,20 @@ export async function register() {
     if (problems.length > 0)
       throw new Error(`[env-check] ${problems.join(" / ")}`);
   }
+  // 기존 회원 닉네임 비교 키 채우기(키 없는 행만 — 채운 뒤엔 조회 한 번). 실패해도 기동은 계속.
+  try {
+    const { backfillNicknameKeys } = await import("@/lib/nickname-backfill");
+    const r = await backfillNicknameKeys();
+    if (r.filled || r.collisions)
+      console.log(
+        `[nickname-backfill] filled=${r.filled} collisions=${r.collisions}`,
+      );
+  } catch (e) {
+    console.error(
+      "[nickname-backfill]",
+      e instanceof Error ? e.message : String(e),
+    );
+  }
   const { startPublishScheduler } = await import("@/lib/scheduled");
   startPublishScheduler();
   const { startRetentionScheduler } = await import("@/lib/retention");

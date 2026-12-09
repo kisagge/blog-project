@@ -6,6 +6,7 @@ import {
   updateProfile,
   isNicknameTaken,
   NICKNAME_TAKEN_MESSAGE,
+  NicknameTakenError,
 } from "@/lib/users";
 import { createMemberSession } from "@/lib/session";
 import { canUseAsAvatar, deleteOwnedUpload } from "@/lib/uploads";
@@ -40,14 +41,20 @@ export async function updateProfileAction(
       },
     };
 
-  const { nickname, replacedAvatarUrl } = await updateProfile(
-    session.userId,
-    parsed.data,
-  );
+  let saved: Awaited<ReturnType<typeof updateProfile>>;
+  try {
+    saved = await updateProfile(session.userId, parsed.data);
+  } catch (e) {
+    // 검사 뒤 다른 회원이 먼저 같은 닉네임을 가져감(경합)
+    if (e instanceof NicknameTakenError)
+      return { errors: { nickname: [NICKNAME_TAKEN_MESSAGE] } };
+    throw e;
+  }
+  const { nickname, replacedAvatarUrl } = saved;
   await createMemberSession(session.userId, nickname, session.sv ?? 0); // 세션 닉네임 갱신(버전 유지)
   // 이전 아바타 파일 정리 — 본인 아바타 업로드 기록과 일치할 때만 삭제.
   if (replacedAvatarUrl)
     await deleteOwnedUpload(replacedAvatarUrl, session.userId, "avatar");
   revalidatePath("/", "layout"); // 헤더/드로어 닉네임 반영
-  return { done: true };
+  return { done: true, values: { nickname } }; // 정리해 저장한 닉네임으로 칸을 바꾸도록
 }

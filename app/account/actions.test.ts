@@ -81,11 +81,11 @@ describe("아바타 지정·교체 (업로드 소유)", () => {
     const first = await upload();
     expect(
       await A.updateProfileAction(undefined, profileForm(victim, first)),
-    ).toEqual({ done: true });
+    ).toMatchObject({ done: true });
     const second = await upload();
     expect(
       await A.updateProfileAction(undefined, profileForm(victim, second)),
-    ).toEqual({ done: true });
+    ).toMatchObject({ done: true });
     expect(existsSync(fileOf(first))).toBe(false);
     expect(existsSync(fileOf(second))).toBe(true);
   });
@@ -142,7 +142,7 @@ describe("아바타 지정·교체 (업로드 소유)", () => {
         undefined,
         profileForm(victim, `${bare}?x=1`),
       ),
-    ).toEqual({ done: true });
+    ).toMatchObject({ done: true });
     expect(existsSync(fileOf(url))).toBe(true);
   });
 });
