@@ -184,6 +184,7 @@ curl -sI --http2 https://your-domain.com -o /dev/null -w '%{http_version}\n'   #
 - **마이그레이션 작성 원칙**: 롤백은 "DB를 배포 전으로 되돌리거나, 마이그레이션이 없었으면 그대로"라서, 새 마이그레이션은 **추가 위주**(열·테이블 추가)로 쓰고 열 삭제·이름 변경은 코드가 더 이상 쓰지 않게 된 다음 배포로 미룬다(옛 코드가 새 스키마에서도 돌게).
 - **DB 백업**: 매일 04:00 KST `DB Backup` 워크플로가 서버 로컬 백업(`/srv/byjang/data/backups`, 14일 회전)을 만들고, **암호화한 사본을 GitHub 아티팩트로 90일 보관**(오프사이트 — 아래 7-1). 업로드 이미지(`data/uploads`)도 같은 공개키로 암호화한 묶음을 별도 아티팩트(`uploads-backup-…`)로 함께 보관. 즉석 수동 백업: `cp /srv/byjang/data/prod.db /srv/byjang/data/prod.db.$(date +%F)`.
 - **보존 정리**: 앱이 하루 1회(배포 후 10분 뒤 첫 실행) 오래된 조회 기록(180일)·알림(읽음 90일·안 읽음 1년)·감사 로그(1년)·재설정 코드(1일)를 지운다. 확인: `docker compose logs web | grep retention` → `[retention] views=… notifications=… auditLogs=… resetCodes=… orphanUploads=…`. 기간은 `lib/retention.ts`의 `RETENTION_DAYS`. 같은 실행에서 **어디에서도 참조하지 않고 30일 지난 업로드 파일**(작성 취소·본문에서 뺀 이미지)도 지운다(`lib/upload-cleanup.ts`).
+- **기존 업로드 1회 정리**: 보존 정리가 처음 돌 때(배포 10분 뒤) 이미 올라간 사진의 위치·기기 정보를 지우고 업로드 크기 기록을 채운다. 결과는 관리자 **감사 로그**에 "기존 업로드 정리: …"로 남고, 끝나면 `data/uploads/.metadata-sweep-done`이 생겨 다시 돌지 않는다. 다시 돌리려면 이 파일을 지우면 된다. 해석하지 못한 파일은 손대지 않고 이름을 감사 로그에 남긴다.
 
 ### 7-1. 오프사이트 백업 (암호화 아티팩트)
 
