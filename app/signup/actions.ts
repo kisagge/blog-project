@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { ResetCodeSchema, SignupSchema, fieldErrors } from "@/lib/validation";
 import { createPendingUser } from "@/lib/users";
+import { NICKNAME_TAKEN_MESSAGE } from "@/lib/nickname";
 import { clientIpKey, guardPublicForm } from "@/lib/form-guard";
 import { notifyAdminSignup } from "@/lib/notifications";
 import { swallow } from "@/lib/log";
@@ -49,7 +50,11 @@ export async function signup(
   const res = await createPendingUser(parsed.data, {
     verify: emailVerificationEnabled(),
   });
-  if (!res.ok) return { error: res.error, values };
+  if (!res.ok)
+    // 닉네임 중복은 그 칸의 오류로(aria-invalid·설명 연결) — 내 정보 수정과 같은 방식.
+    return res.error === NICKNAME_TAKEN_MESSAGE
+      ? { errors: { nickname: [res.error] }, values }
+      : { error: res.error, values };
 
   // 이메일 인증이 필요하면 코드를 보내고 인증 화면으로 — 관리자 알림은 인증을 마친 뒤.
   if (res.value.needsVerification) {

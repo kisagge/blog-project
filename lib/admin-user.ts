@@ -1,5 +1,12 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import {
+  NICKNAME_TAKEN_MESSAGE,
+  nicknameKey,
+  normalizeNickname,
+} from "@/lib/nickname";
+import { isUniqueViolation } from "@/lib/prisma-errors";
+import type { ValueResult } from "@/lib/result";
 
 // 관리자 작성·알림용 예약 User(싱글톤). 관리자는 env 비밀번호로 로그인하고 DB 행이 따로 없으므로,
 // 관리자가 쓴 댓글·받는 알림이 가리킬 User 행을 이메일 고정으로 하나 둔다. 로그인 불가 해시("-").
@@ -18,6 +25,7 @@ const SYSTEM_ACCOUNT = {
 const adminCreate = (nickname = ADMIN_DEFAULT_NICKNAME) => ({
   email: ADMIN_EMAIL,
   nickname,
+  nicknameKey: nicknameKey(nickname), // 회원이 같은(변형) 닉네임을 갖지 못하게 — 유일 인덱스
   ...SYSTEM_ACCOUNT,
 });
 
@@ -78,11 +86,28 @@ export async function getAdminNickname() {
   return u?.nickname ?? ADMIN_DEFAULT_NICKNAME;
 }
 
-export async function setAdminNickname(nickname: string) {
-  const name = nickname.trim() || ADMIN_DEFAULT_NICKNAME;
-  await prisma.user.upsert({
-    where: { email: ADMIN_EMAIL },
-    update: { nickname: name },
-    create: adminCreate(name),
+// 관리자 닉네임 변경. 회원과 같은 기준(lib/nickname)으로 정규화하고, 회원이 이미 쓰는 닉네임(변형 포함)이면 거부 —
+// 관리자 댓글이 그 회원 이름으로 보이거나, 저장이 유일 인덱스에 걸려 실패하지 않게. 빈 값은 기본값.
+export async function setAdminNickname(
+  nickname: string,
+): Promise<ValueResult<string>> {
+  const name = normalizeNickname(nickname) || ADMIN_DEFAULT_NICKNAME;
+  const key = nicknameKey(name);
+  const taken = await prisma.user.findFirst({
+    where: { nicknameKey: key, email: { not: ADMIN_EMAIL } },
+    select: { id: true },
   });
+  if (taken) return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
+  try {
+    await prisma.user.upsert({
+      where: { email: ADMIN_EMAIL },
+      update: { nickname: name, nicknameKey: key },
+      create: adminCreate(name),
+    });
+  } catch (e) {
+    if (isUniqueViolation(e, "nicknameKey"))
+      return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
+    throw e;
+  }
+  return { ok: true, value: name };
 }

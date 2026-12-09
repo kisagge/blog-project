@@ -29,6 +29,12 @@ export default function AccountForm({
     undefined,
   );
   const [nick, setNick] = useState(nickname);
+  // 저장되면 서버가 정리해 저장한 닉네임(보이지 않는 문자·여러 칸 공백 제거)으로 칸을 맞춘다 — 렌더 중 이전 상태와 비교.
+  const [seen, setSeen] = useState(state);
+  if (state !== seen) {
+    setSeen(state);
+    if (state?.done && state.values?.nickname) setNick(state.values.nickname);
+  }
   const [bioValue, setBioValue] = useState(bio);
   const [avatar, setAvatar] = useState(avatarUrl);
   const { uploading, uploadFile } = useImageUpload(uploadAvatar, {

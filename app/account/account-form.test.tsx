@@ -79,3 +79,28 @@ describe("AccountForm 아바타 업로드 실패 복구", () => {
     expect(uploadAvatar).not.toHaveBeenCalled();
   });
 });
+
+describe("AccountForm 저장 후 닉네임", () => {
+  test("서버가 정리해 저장한 닉네임(보이지 않는 문자·여러 칸 공백 제거)으로 칸을 바꾸고 저장 버튼은 다시 비활성", async () => {
+    vi.mocked(updateProfileAction).mockResolvedValueOnce({
+      done: true,
+      values: { nickname: "새 회원" },
+    });
+    const { rerender } = render(
+      <AccountForm email="a@x.com" nickname="닉" bio="" avatarUrl="" />,
+    );
+    fireEvent.change(screen.getByLabelText("닉네임"), {
+      target: { value: "  새​   회원 " },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "저장" }));
+    });
+    await screen.findByRole("status");
+    expect(screen.getByLabelText("닉네임")).toHaveValue("새 회원");
+    // 저장 후 페이지가 새 닉네임으로 다시 그려짐(revalidatePath)
+    rerender(
+      <AccountForm email="a@x.com" nickname="새 회원" bio="" avatarUrl="" />,
+    );
+    expect(screen.getByRole("button", { name: "저장" })).toBeDisabled();
+  });
+});

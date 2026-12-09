@@ -1,6 +1,7 @@
 // 테스트용 엔티티 팩토리. 반복되는 User/Feed/Comment 생성 보일러플레이트를 줄인다.
 // 필수 필드는 기본값으로 채우고, overrides로 필요한 값만 덮어쓴다.
 import type { Prisma } from "@/app/generated/prisma/client";
+import { nicknameKey } from "@/lib/nickname";
 
 type Db = (typeof import("@/lib/prisma"))["prisma"];
 
@@ -12,10 +13,12 @@ export async function makeUser(
   overrides: Partial<Prisma.UserUncheckedCreateInput> = {},
 ) {
   const n = next();
+  const nickname = overrides.nickname ?? `유저${n}`;
   return prisma.user.create({
     data: {
       email: `user${n}@test.local`,
-      nickname: `유저${n}`,
+      nickname,
+      nicknameKey: nicknameKey(nickname), // 실제 가입과 같은 상태(유일 비교 키)
       passwordHash: "-",
       status: "approved",
       emailVerifiedAt: new Date(), // 가입 이메일 인증을 마친 회원(기본)

@@ -26,16 +26,23 @@ export async function setSitePublic(formData: FormData) {
   revalidatePath("/admin");
 }
 
-export async function setAdminNicknameAction(formData: FormData) {
+// 관리자 닉네임 변경. 회원이 쓰는 닉네임(변형 포함)이면 칸 오류로 돌려준다(입력 유지).
+export async function setAdminNicknameAction(
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
   await verifySession();
   const nickname = String(formData.get("nickname") ?? "");
-  await setAdminNickname(nickname);
+  const res = await setAdminNickname(nickname);
+  if (!res.ok)
+    return { errors: { nickname: [res.error] }, values: { nickname } };
   await logAudit({
     action: "admin.nickname",
     targetType: "admin",
-    summary: `관리자 닉네임 변경: ${nickname.trim() || "(기본값)"}`,
+    summary: `관리자 닉네임 변경: ${res.value}`,
   });
   revalidatePath("/admin/settings");
+  return { done: true, values: { nickname: res.value } };
 }
 
 // 관리자 "다른 모든 기기에서 로그아웃": 세션 버전 +1로 기존 관리자 토큰을 모두 무효화하고,

@@ -1,10 +1,8 @@
 import { verifySession } from "@/lib/dal";
 import { getPublicEnabled } from "@/lib/site-config";
 import { getAdminNickname } from "@/lib/admin-user";
-import {
-  setSitePublic,
-  setAdminNicknameAction,
-} from "@/app/admin/site-actions";
+import { setSitePublic } from "@/app/admin/site-actions";
+import AdminNicknameForm from "./admin-nickname-form";
 import AdminSessionsForm from "./admin-sessions-form";
 import SmtpTestForm from "./smtp-test-form";
 import { smtpStatus } from "@/lib/mailer";
@@ -49,30 +47,7 @@ export default async function AdminSettingsPage() {
           </button>
         </form>
       </div>
-      <div className="mt-6 rounded-lg border border-black/[.08] p-4 dark:border-white/[.145]">
-        <label htmlFor="admin-nickname" className="font-medium">
-          관리자 닉네임
-        </label>
-        <p id="admin-nickname-hint" className="mt-0.5 text-sm text-zinc-500">
-          댓글 작성 시 표시되는 이름입니다.
-        </p>
-        <form action={setAdminNicknameAction} className="mt-3 flex gap-2">
-          <input
-            id="admin-nickname"
-            aria-describedby="admin-nickname-hint"
-            name="nickname"
-            defaultValue={adminNickname}
-            maxLength={20}
-            className="rounded border border-black/15 bg-transparent px-3 py-1.5 text-sm dark:border-white/20"
-          />
-          <button
-            type="submit"
-            className="bg-foreground text-background rounded px-3 py-1.5 text-sm font-medium"
-          >
-            저장
-          </button>
-        </form>
-      </div>
+      <AdminNicknameForm initial={adminNickname} />
       <section
         aria-labelledby="smtp-heading"
         className="mt-6 rounded-lg border border-black/[.08] p-4 dark:border-white/[.145]"
