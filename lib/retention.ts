@@ -20,6 +20,7 @@ export const RETENTION_DAYS = {
   resetCodes: 1,
   unverifiedSignups: 1,
   signupCodes: 1,
+  publishQuotas: 2, // 하루 게시 횟수 — 오늘 것만 쓰므로 하루 지난 날짜는 불필요(KST 경계 여유 1일)
 } as const;
 
 export type PruneResult = {
@@ -29,6 +30,7 @@ export type PruneResult = {
   resetCodes: number;
   unverifiedSignups: number;
   signupCodes: number;
+  publishQuotas: number;
 };
 
 export async function pruneOldRecords(
@@ -70,6 +72,9 @@ export async function pruneOldRecords(
   const signupCodes = await prisma.emailVerificationCode.deleteMany({
     where: { createdAt: { lt: before(RETENTION_DAYS.signupCodes) } },
   });
+  const publishQuotas = await prisma.publishQuota.deleteMany({
+    where: { day: { lt: kstDayOf(before(RETENTION_DAYS.publishQuotas)) } },
+  });
   // 대량 삭제 뒤 쿼리 플래너 통계 갱신(SQLite 권장 — 바뀐 게 없으면 거의 비용 없음).
   await prisma.$executeRawUnsafe("PRAGMA optimize");
   return {
@@ -79,6 +84,7 @@ export async function pruneOldRecords(
     resetCodes: resetCodes.count,
     unverifiedSignups: unverifiedSignups.count,
     signupCodes: signupCodes.count,
+    publishQuotas: publishQuotas.count,
   };
 }
 
@@ -103,7 +109,7 @@ export async function runRetention(): Promise<void> {
   const u = await pruneOrphanUploads();
   const sweep = await sweepSummary();
   console.log(
-    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} orphanUploads=${u.deleted} uploadSweep=${sweep}`,
+    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} publishQuotas=${r.publishQuotas} orphanUploads=${u.deleted} uploadSweep=${sweep}`,
   );
 }
 

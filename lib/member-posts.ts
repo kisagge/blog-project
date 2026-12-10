@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { kstStartOfTodayUtc } from "@/lib/kst";
+import { kstDayOf } from "@/lib/kst";
 import { parseTags, setFeedTags } from "@/lib/tags";
 import { bodyChanged } from "@/lib/feed-dates";
 import { FEED_LATEST_ORDER } from "@/lib/feeds";
@@ -27,14 +27,40 @@ export async function countMyDrafts(userId: string): Promise<number> {
   return prisma.feed.count({ where: { authorId: userId, status: "draft" } });
 }
 
-async function countPublishedToday(userId: string): Promise<number> {
-  return prisma.feed.count({
-    where: {
-      authorId: userId,
-      status: "published",
-      publishedAt: { gte: kstStartOfTodayUtc() },
-    },
+// 하루 게시 자리 확보: 오늘(KST) 게시 횟수를 한도 안에서만 1 올린다 — 조건부 증가 한 문장이라 동시 요청에도
+// 한도를 넘지 않고, 사건 기록이라 글을 지워도 줄지 않는다(지우고 다시 올리기로 우회 불가). 확보했으면 그 날짜, 아니면 null.
+async function claimPublishSlot(userId: string): Promise<string | null> {
+  const day = kstDayOf(new Date());
+  const claimed = await prisma.$executeRaw`
+    INSERT INTO "PublishQuota" ("userId", "day", "count") VALUES (${userId}, ${day}, 1)
+    ON CONFLICT ("userId", "day") DO UPDATE SET "count" = "count" + 1
+    WHERE "count" < ${DAILY_PUBLISH_LIMIT}`;
+  return claimed === 1 ? day : null;
+}
+
+// 게시 저장이 실패하면 확보한 자리를 돌려준다(실패한 시도가 한도를 깎지 않게).
+async function releasePublishSlot(userId: string, day: string) {
+  await prisma.publishQuota.updateMany({
+    where: { userId, day, count: { gt: 0 } },
+    data: { count: { decrement: 1 } },
   });
+}
+
+const DAILY_LIMIT_MESSAGE = `하루에 ${DAILY_PUBLISH_LIMIT}개까지만 게시할 수 있습니다. 내일 다시 시도해 주세요.`;
+
+// 자리를 확보한 뒤 게시 저장. 저장이 실패하면 자리를 돌려주고 오류를 그대로 던진다.
+async function withPublishSlot<T>(
+  userId: string,
+  save: () => Promise<T>,
+): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+  const day = await claimPublishSlot(userId);
+  if (!day) return { ok: false, error: DAILY_LIMIT_MESSAGE };
+  try {
+    return { ok: true, value: await save() };
+  } catch (e) {
+    await releasePublishSlot(userId, day);
+    throw e;
+  }
 }
 
 export async function listMyDrafts(userId: string) {
@@ -106,25 +132,21 @@ function findOwnPost(userId: string, id: string) {
   });
 }
 
-// 태그 입력(콤마 구분 원본)으로 글의 태그를 통째로 교체.
-function replaceTags(feedId: string, raw?: string) {
-  return setFeedTags(feedId, parseTags(raw ?? ""));
+type Db = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+
+// 태그 입력(콤마 구분 원본)으로 글의 태그를 통째로 교체. db를 넘기면 그 트랜잭션 안에서.
+function replaceTags(feedId: string, raw?: string, db?: Db) {
+  return setFeedTags(feedId, parseTags(raw ?? ""), db);
 }
 
-// 새로 게시(임시저장 → 게시 포함)할 때만 적용하는 하루 게시 제한. 초과면 안내 문구, 아니면 null.
-async function dailyQuotaError(userId: string): Promise<string | null> {
-  return (await countPublishedToday(userId)) >= DAILY_PUBLISH_LIMIT
-    ? `하루에 ${DAILY_PUBLISH_LIMIT}개까지만 게시할 수 있습니다. 내일 다시 시도해 주세요.`
-    : null;
-}
-
-// 회원 글 신규 생성(회원공개 고정, slug 자동). 게시면 publishedAt 기록.
+// 회원 글 신규 생성(회원공개 고정, slug 자동). 게시면 publishedAt 기록. 글·태그를 함께(트랜잭션 안에서 호출).
 async function createMemberFeed(
+  tx: Db,
   userId: string,
   input: Input,
   status: "draft" | "published",
 ) {
-  const feed = await prisma.feed.create({
+  const feed = await tx.feed.create({
     data: {
       slug: genSlug(input.title),
       title: input.title,
@@ -135,7 +157,7 @@ async function createMemberFeed(
       ...(status === "published" && { publishedAt: new Date() }),
     },
   });
-  await replaceTags(feed.id, input.tags);
+  await replaceTags(feed.id, input.tags, tx);
   return feed;
 }
 
@@ -154,30 +176,41 @@ export async function saveDraft(
     await replaceTags(row.id, input.tags);
     return { ok: true, value: { id: row.id } };
   }
-  if ((await countMyDrafts(userId)) >= DRAFT_LIMIT) {
+  // 개수 확인과 생성을 한 트랜잭션으로 — 이 DB에선 트랜잭션이 하나씩 실행돼 동시 요청도 한도를 넘지 못한다
+  // (예전엔 확인 후 생성이라 동시에 보내면 모두 통과).
+  const feed = await prisma.$transaction(async (tx) => {
+    const drafts = await tx.feed.count({
+      where: { authorId: userId, status: "draft" },
+    });
+    if (drafts >= DRAFT_LIMIT) return null;
+    return createMemberFeed(tx, userId, input, "draft");
+  });
+  if (!feed)
     return {
       ok: false,
       error: `임시저장은 최대 ${DRAFT_LIMIT}개까지 가능합니다. 기존 임시저장을 게시하거나 삭제해 주세요.`,
     };
-  }
-  const feed = await createMemberFeed(userId, input, "draft");
   return { ok: true, value: { id: feed.id } };
 }
 
 // 게시(회원공개). 세 갈래:
 // - 이미 게시된 글 수정: 하루 제한 미적용, 제목·본문이 실제로 바뀐 경우에만 수정 시각 기록(태그만 변경은 제외)
-// - 임시저장 → 게시: 하루 제한 검사 + publishedAt 기록
-// - 신규 바로 게시: 하루 제한 검사 + publishedAt 기록
+// - 임시저장 → 게시: 하루 게시 자리 확보(PublishQuota) + publishedAt 기록
+// - 신규 바로 게시: 하루 게시 자리 확보 + publishedAt 기록
+// 저장이 실패하면 확보한 자리를 돌려준다. 이미 게시된 글을 지워도 자리는 돌아오지 않는다.
 export async function publishPost(
   userId: string,
   input: Input & { id?: string },
 ): Promise<ValueResult<{ slug: string }>> {
   if (!input.id) {
-    const quota = await dailyQuotaError(userId);
-    if (quota) return { ok: false, error: quota };
-    const feed = await createMemberFeed(userId, input, "published");
-    notifyNewPost(feed.id);
-    return { ok: true, value: { slug: feed.slug } };
+    const res = await withPublishSlot(userId, () =>
+      prisma.$transaction((tx) =>
+        createMemberFeed(tx, userId, input, "published"),
+      ),
+    );
+    if (!res.ok) return res;
+    notifyNewPost(res.value.id);
+    return { ok: true, value: { slug: res.value.slug } };
   }
   const row = await findOwnPost(userId, input.id);
   if (!row) return { ok: false, error: NOT_FOUND };
@@ -188,12 +221,13 @@ export async function publishPost(
       data: bodyChanged(row, next) ? { ...next, editedAt: new Date() } : next,
     });
   } else {
-    const quota = await dailyQuotaError(userId);
-    if (quota) return { ok: false, error: quota };
-    await prisma.feed.update({
-      where: { id: row.id },
-      data: { ...next, status: "published", publishedAt: new Date() },
-    });
+    const res = await withPublishSlot(userId, () =>
+      prisma.feed.update({
+        where: { id: row.id },
+        data: { ...next, status: "published", publishedAt: new Date() },
+      }),
+    );
+    if (!res.ok) return res;
     notifyNewPost(row.id);
   }
   await replaceTags(row.id, input.tags);

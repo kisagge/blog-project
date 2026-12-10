@@ -208,6 +208,17 @@ model DfCharacter {
   @@unique([serverId, characterId])
 }
 
+// 회원 하루 게시 수(KST 날짜별 사건 기록). 지금 게시된 글 수가 아니라 "오늘 게시한 횟수" — 글을 지워도 줄지 않아
+// 지우고 다시 올리기로 한도·팔로워 알림을 우회하지 못한다. 자리 확보는 조건부 증가 한 문장(동시 요청에도 한도 초과 없음).
+// 오래된 날짜는 보존 정리(lib/retention)가 지운다.
+model PublishQuota {
+  userId String
+  day    String // KST "YYYY-MM-DD"
+  count  Int    @default(0)
+
+  @@id([userId, day])
+}
+
 // 조회 기록(중복 제거용). 같은 방문자·대상·날짜(KST)는 1건만 → viewCount 1 증가.
 model View {
   id         String   @id @default(uuid())

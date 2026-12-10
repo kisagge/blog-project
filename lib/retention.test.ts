@@ -110,6 +110,13 @@ beforeAll(async () => {
         expiresAt: new Date(NOW.getTime() - ms + 600_000),
       },
     });
+  // 하루 게시 횟수: NOW(KST 11-20) 기준 5일 전(삭제) / 오늘(유지)
+  await prisma.publishQuota.createMany({
+    data: [
+      { userId: "q", day: kstDayOf(daysAgo(5)), count: 5 },
+      { userId: "q", day: kstDayOf(NOW), count: 2 },
+    ],
+  });
   m = await import("@/lib/retention");
 });
 afterAll(async () => {
@@ -133,7 +140,11 @@ describe("pruneOldRecords", () => {
       resetCodes: 1,
       unverifiedSignups: 1,
       signupCodes: 1,
+      publishQuotas: 1,
     });
+    expect((await prisma.publishQuota.findMany()).map((q) => q.day)).toEqual([
+      kstDayOf(NOW),
+    ]);
     expect(
       (await prisma.user.findMany({ where: { id: { startsWith: "s-" } } }))
         .map((u) => u.id)
@@ -158,6 +169,7 @@ describe("pruneOldRecords", () => {
       resetCodes: 0,
       unverifiedSignups: 0,
       signupCodes: 0,
+      publishQuotas: 0,
     });
   });
 });

@@ -258,3 +258,71 @@ describe("팔로워 새 글 알림 시점", () => {
     err.mockRestore();
   });
 });
+
+describe("게시·임시저장 한도 우회 방지", () => {
+  const post = (uid: string, i: number) =>
+    m.publishPost(uid, { title: `동시${i}`, content: "본문" });
+
+  test("동시에 여러 번 게시해도 하루 한도까지만(팔로워 알림도 한도만큼)", async () => {
+    const u = (await makeUser(prisma)).id;
+    notifyFollowersNewPost.mockClear();
+    const results = await Promise.all(
+      Array.from({ length: 12 }, (_, i) => post(u, i)),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(m.DAILY_PUBLISH_LIMIT);
+    expect(
+      await prisma.feed.count({ where: { authorId: u, status: "published" } }),
+    ).toBe(m.DAILY_PUBLISH_LIMIT);
+    expect(notifyFollowersNewPost).toHaveBeenCalledTimes(m.DAILY_PUBLISH_LIMIT);
+  });
+
+  test("게시한 글을 지워도 오늘 한도는 돌아오지 않음(지우고 다시 올리기로 무한 게시·알림 방지)", async () => {
+    const u = (await makeUser(prisma)).id;
+    for (let i = 0; i < m.DAILY_PUBLISH_LIMIT; i++) {
+      const r = await post(u, i);
+      if (!r.ok) throw new Error(r.error);
+      const f = await prisma.feed.findUniqueOrThrow({
+        where: { slug: r.value.slug },
+      });
+      expect((await m.deleteMyPost(u, f.id)).ok).toBe(true);
+    }
+    expect(await post(u, 99)).toMatchObject({ ok: false });
+  });
+
+  test("임시저장 → 게시도 같은 한도를 씀, 게시에 실패하면(저장 오류) 한도를 돌려줌", async () => {
+    const u = (await makeUser(prisma)).id;
+    for (let i = 0; i < m.DAILY_PUBLISH_LIMIT - 1; i++)
+      expect((await post(u, i)).ok).toBe(true);
+    const d = await m.saveDraft(u, { title: "초안", content: "본문" });
+    if (!d.ok) throw new Error(d.error);
+    // 게시 저장 단계가 실패 → 쓴 한도를 돌려받아 다시 시도할 수 있어야
+    const spy = vi
+      .spyOn(prisma.feed, "update")
+      .mockRejectedValueOnce(new Error("disk I/O"));
+    await expect(
+      m.publishPost(u, { id: d.value.id, title: "초안", content: "본문" }),
+    ).rejects.toThrow("disk I/O");
+    spy.mockRestore();
+    expect(
+      (
+        await m.publishPost(u, {
+          id: d.value.id,
+          title: "초안",
+          content: "본문",
+        })
+      ).ok,
+    ).toBe(true);
+    expect(await post(u, 100)).toMatchObject({ ok: false }); // 이제 한도 소진
+  });
+
+  test("동시에 여러 번 임시저장해도 최대 개수까지만", async () => {
+    const u = (await makeUser(prisma)).id;
+    const results = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        m.saveDraft(u, { title: `초안${i}`, content: "본문" }),
+      ),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(m.DRAFT_LIMIT);
+    expect(await m.countMyDrafts(u)).toBe(m.DRAFT_LIMIT);
+  });
+});
