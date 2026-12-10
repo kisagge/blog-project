@@ -394,6 +394,20 @@ describe("자동 복구(autoheal) 설치·배포 잠금", () => {
     );
   });
 
+  test("DEPLOY_DOWNPAGE_B64를 받으면 nginx 안내 페이지를 앱 디렉터리에 둠(없으면 그대로)", () => {
+    const page = "<!doctype html><title>점검</title>";
+    expect(
+      deploy({
+        DEPLOY_SHA: SHA,
+        FAKE_RUNNING: "1",
+        DEPLOY_DOWNPAGE_B64: b64(page),
+      }).status,
+    ).toBe(0);
+    expect(readFileSync(join(dir, "nginx-down.html"), "utf8")).toBe(page);
+    deploy({ DEPLOY_SHA: SHA, FAKE_RUNNING: "1" }); // 값이 없으면(수동 실행) 기존 파일 유지
+    expect(readFileSync(join(dir, "nginx-down.html"), "utf8")).toBe(page);
+  });
+
   test("배포 중엔 잠금 파일(.deploying) — 성공·실패 모두 끝나면 지움", () => {
     // 배포 도중 잠금이 있는지: 가짜 docker가 'compose up -d' 때 잠금 존재 여부를 기록
     writeFileSync(

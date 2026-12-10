@@ -25,6 +25,9 @@ export async function register() {
       e instanceof Error ? e.message : String(e),
     );
   }
+  // 종료 신호에 열린 SSE 스트림을 닫아 next start의 정상 종료가 막히지 않게(배포·자동 재시작 때 502 시간 단축).
+  const { installSseShutdown } = await import("@/lib/sse");
+  installSseShutdown();
   const { startPublishScheduler } = await import("@/lib/scheduled");
   startPublishScheduler();
   const { startRetentionScheduler } = await import("@/lib/retention");

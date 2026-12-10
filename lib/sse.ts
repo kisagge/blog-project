@@ -13,6 +13,35 @@ const g = globalThis as unknown as {
 };
 const conns = (g.__sseConns ??= { byKey: new Map(), total: 0 });
 
+// 열린 스트림의 닫기 함수들(프로세스 전역). 종료 신호 때 한꺼번에 닫는다 — closeAllSseStreams.
+const open = ((
+  globalThis as unknown as { __sseOpen?: Set<() => void> }
+).__sseOpen ??= new Set());
+
+// 열린 SSE 스트림을 모두 끝낸다(구독 해제·핑 정지·연결 자리 반납). 닫은 개수.
+// next start는 SIGTERM에 server.close()로 열린 연결이 끝나기를 기다리는데, SSE는 스스로 끝나지 않아
+// 배포·자동 재시작 때 종료가 막혔다(docker가 10초 뒤 강제 종료 — 그동안 새 요청은 거부돼 nginx 502,
+// 진행 중이던 예약 발행·보존 정리도 중간에 끊김). 브라우저는 정상 종료된 스트림에 스스로 다시 연결한다.
+export function closeAllSseStreams(): number {
+  const closers = [...open];
+  closers.forEach((c) => c());
+  return closers.length;
+}
+
+// 종료 신호(SIGTERM·SIGINT)에 열린 스트림을 닫도록 한 번만 등록(instrumentation에서 호출).
+// 프로세스 종료 자체는 next start의 처리에 맡긴다.
+export function installSseShutdown(): void {
+  const flag = globalThis as unknown as { __sseShutdown?: boolean };
+  if (flag.__sseShutdown) return;
+  flag.__sseShutdown = true;
+  const onSignal = () => {
+    const n = closeAllSseStreams();
+    if (n) console.log(`[sse] 종료 신호 — 열린 스트림 ${n}개 닫음`);
+  };
+  process.once("SIGTERM", onSignal);
+  process.once("SIGINT", onSignal);
+}
+
 // 자리 확보(없으면 null). 반환한 release는 여러 번 불러도 한 번만 반납.
 function acquire(key: string, perKey: number): (() => void) | null {
   const n = conns.byKey.get(key) ?? 0;
@@ -60,8 +89,10 @@ export function sseResponse(
   const encoder = new TextEncoder();
   let unsubs: Array<() => void> = [];
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let closer: (() => void) | undefined;
 
   function cleanup() {
+    if (closer) open.delete(closer);
     unsubs.forEach((u) => u());
     unsubs = [];
     if (heartbeat) clearInterval(heartbeat);
@@ -96,6 +127,11 @@ export function sseResponse(
       send(": connected\n\n");
       unsubs = setup(send);
       heartbeat = setInterval(() => send(": ping\n\n"), heartbeatMs);
+      closer = () => {
+        cleanup();
+        close();
+      };
+      open.add(closer);
     },
     cancel() {
       cleanup();
@@ -106,7 +142,10 @@ export function sseResponse(
     headers: {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
+      // 스트림이 끝나면 연결도 닫는다. keep-alive면 종료 신호로 스트림을 닫아도 브라우저가 연결을 재사용하려고
+      // 붙잡아 두고, 이미 server.close()를 시작한 서버는 그 연결이 끝나기를 계속 기다렸다(실브라우저에서 확인).
+      // 장시간 스트림이라 연결 재사용 이득은 없다 — 다시 연결할 땐 새 연결로.
+      Connection: "close",
       "X-Accel-Buffering": "no", // nginx 응답 버퍼링 비활성(SSE 즉시 전달)
     },
   });

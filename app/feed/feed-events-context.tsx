@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { FeedEvent } from "@/lib/comments";
+import { resilientEventSource } from "@/app/ui/resilient-event-source";
 
 // 한 글 상세 페이지의 피드 SSE 이벤트(`/api/feed-events`)를 단일 EventSource로 받아
 // 등록된 리스너에 팬아웃. 댓글 섹션과 좋아요 버튼이 형제라도 연결 1개를 공유한다
@@ -38,15 +39,15 @@ export function FeedEventsProvider({
   }));
 
   useEffect(() => {
-    const es = new EventSource(`/api/feed-events?feed=${feedId}`);
-    // 첫 연결은 SSR 데이터가 신선 → 리페치 불필요. 재접속(onopen 재발생) 시에만
+    // 끊겨도 다시 연결(배포 중 502·탭 숨김 포함 — resilient-event-source).
+    const stream = resilientEventSource(`/api/feed-events?feed=${feedId}`);
+    // 첫 연결은 SSR 데이터가 신선 → 리페치 불필요. 다시 연결됐을 때만
     // 끊긴 동안의 유실을 메우도록 소비자에 resync 신호를 보낸다.
-    let opened = false;
-    es.onopen = () => {
-      if (opened) listeners.current.forEach((cb) => cb({ kind: "resync" }));
-      opened = true;
-    };
-    es.onmessage = (e) => {
+    stream.onOpen((reconnected) => {
+      if (reconnected)
+        listeners.current.forEach((cb) => cb({ kind: "resync" }));
+    });
+    stream.on("message", (e) => {
       let ev: FeedEvent;
       try {
         ev = JSON.parse(e.data) as FeedEvent;
@@ -54,8 +55,8 @@ export function FeedEventsProvider({
         return;
       }
       listeners.current.forEach((cb) => cb(ev));
-    };
-    return () => es.close();
+    });
+    return () => stream.close();
   }, [feedId]);
 
   return (

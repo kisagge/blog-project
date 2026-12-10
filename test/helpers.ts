@@ -22,9 +22,14 @@ export function pngFile(name = "a.png"): File {
 // onopen/onmessage를 직접 호출해 이벤트를 흉내 낸다. vi.stubGlobal("EventSource", FakeEventSource)로 사용.
 export class FakeEventSource {
   static instances: FakeEventSource[] = [];
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSED = 2;
   url: string;
   onopen: (() => void) | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
+  onerror: (() => void) | null = null;
+  readyState = 0;
   closed = false;
   constructor(url: string) {
     this.url = url;
@@ -42,7 +47,24 @@ export class FakeEventSource {
   emit(name: string, data: string) {
     this.listeners.get(name)?.forEach((cb) => cb({ data }));
   }
+  // 이름 없는 메시지 — 브라우저처럼 onmessage와 "message" 리스너 모두에 전달.
+  message(data: string) {
+    this.onmessage?.({ data });
+    this.emit("message", data);
+  }
   close() {
     this.closed = true;
+    this.readyState = 2;
+  }
+  // 연결 성공 흉내.
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  // 오류 흉내. fatal이면 브라우저가 재연결을 포기한 상태(배포 중 502·연결 상한 429 등 HTTP 오류),
+  // 아니면 네트워크 끊김이라 브라우저가 스스로 다시 연결하는 중(CONNECTING).
+  fail(fatal = true) {
+    this.readyState = fatal ? 2 : 0;
+    this.onerror?.();
   }
 }
