@@ -111,8 +111,20 @@ server {
     proxy_set_header Upgrade $http_upgrade;
     proxy_set_header Connection "upgrade";
   }
+  # 앱이 응답하지 않을 때(배포·자동 재시작의 마이그레이션·기동 몇 초) 맨 502 대신 정적 안내 페이지를
+  # 503 + Retry-After로(검색엔진도 일시 장애로 본다). 페이지는 배포가 /srv/byjang/nginx-down.html에 둔다.
+  error_page 502 504 =503 /__byjang_down.html;
+  location = /__byjang_down.html {
+    internal;
+    alias /srv/byjang/nginx-down.html;
+    default_type text/html;
+    add_header Retry-After 10 always;
+    add_header Cache-Control "no-store" always;
+  }
 }
 ```
+
+> **배포 중 안내 페이지(1회 설정)**: 위 `error_page`·`location = /__byjang_down.html` 블록을 기존 설정의 `server` 안에 추가하고 `sudo nginx -t && sudo systemctl reload nginx`. 안내 페이지(`deploy/nginx-down.html`, 외부 자원 없는 정적 HTML·10초 뒤 자동 재시도)는 배포가 매번 앱 디렉터리에 둔다. 앱은 종료 신호에 열린 실시간 연결(SSE)을 닫아 바로 내려가고(예전엔 연결이 끝나지 않아 docker가 10초 뒤 강제 종료), 브라우저는 다시 뜬 앱에 스스로 다시 연결한다.
 
 > **클라이언트 IP 판별 전제**: 앱은 `X-Forwarded-For`의 **마지막 항목**(nginx `$proxy_add_x_forwarded_for`가 덧붙인 실제 원격 주소)을 IP로 쓴다(`lib/forwarded-ip.ts`). 첫 항목은 클라이언트가 위조할 수 있기 때문. 이 전제는 **nginx 1홉 + 앱 포트 loopback 바인딩**(`127.0.0.1:3010`)에서만 성립하므로, 앞단에 Cloudflare 프록시·CDN·로드밸런서를 추가하면 모든 사용자가 그 프록시 IP 하나로 묶인다 — 그때는 nginx `real_ip`(set_real_ip_from)로 실제 IP를 복원하거나 판별 로직을 함께 바꿀 것.
 

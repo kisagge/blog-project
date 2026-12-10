@@ -129,6 +129,7 @@ lib/          도메인 로직 (feeds, df-characters, users, member-posts, comme
               visibility, turnstile, rate-limit, dal, session …)
 prisma/       schema.prisma + migrations
 public/       manifest·service worker·아이콘
+deploy/       nginx 배포 중 안내 페이지(배포가 서버에 배치)
 docs/deploy/  배포 런북   ·   docs/plans/  구현 계획(완료분은 archive/)
 ```
 

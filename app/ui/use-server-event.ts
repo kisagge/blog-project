@@ -1,22 +1,27 @@
 import { useEffect, useRef } from "react";
+import {
+  resilientEventSource,
+  type ResilientStream,
+} from "@/app/ui/resilient-event-source";
 
 // 사이트 공통 SSE(/api/events: 알림 미읽음·관리자 신고 수)를 탭당 연결 1개로 공유.
 // 헤더 벨과 관리자 내비가 각자 연결을 열면 HTTP/1.1 동시 연결 한도(출처당 6)를 빨리 소모하므로,
-// 첫 구독 때 열고 마지막 구독 해제 때 닫는다. EventSource는 쿠키를 자동 전송하고 끊기면 재연결한다.
+// 첫 구독 때 열고 마지막 구독 해제 때 닫는다. 끊기면 다시 연결(배포 중 502 포함 — resilient-event-source),
+// 다시 연결되면 서버가 현재 값을 처음부터 보내 준다.
 const URL = "/api/events";
-let shared: { es: EventSource; refs: number } | null = null;
+let shared: { stream: ResilientStream; refs: number } | null = null;
 
-function acquire(): EventSource {
-  if (!shared) shared = { es: new EventSource(URL), refs: 0 };
+function acquire(): ResilientStream {
+  if (!shared) shared = { stream: resilientEventSource(URL), refs: 0 };
   shared.refs++;
-  return shared.es;
+  return shared.stream;
 }
 
 function release() {
   if (!shared) return;
   shared.refs--;
   if (shared.refs === 0) {
-    shared.es.close();
+    shared.stream.close();
     shared = null;
   }
 }
@@ -28,11 +33,9 @@ export function useServerEvent(name: string, cb: (data: string) => void) {
     cbRef.current = cb;
   });
   useEffect(() => {
-    const es = acquire();
-    const listener = (e: Event) => cbRef.current((e as MessageEvent).data);
-    es.addEventListener(name, listener);
+    const off = acquire().on(name, (e) => cbRef.current(e.data));
     return () => {
-      es.removeEventListener(name, listener);
+      off();
       release();
     };
   }, [name]);

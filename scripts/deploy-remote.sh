@@ -68,6 +68,12 @@ if [ -n "${DEPLOY_AUTOHEAL_B64:-}" ]; then
   fi
 fi
 
+# nginx 안내 페이지: 앱이 응답하지 않는 동안(마이그레이션·기동 몇 초) nginx가 503과 함께 보여 줄 정적 페이지.
+# 워크플로가 레포의 deploy/nginx-down.html을 base64로 넘긴다(DEPLOY_DOWNPAGE_B64). nginx 설정은 배포 문서 §6.
+if [ -n "${DEPLOY_DOWNPAGE_B64:-}" ]; then
+  printf '%s' "$DEPLOY_DOWNPAGE_B64" | base64 -d > nginx-down.html.new && mv nginx-down.html.new nginx-down.html
+fi
+
 echo "== disk before =="
 df -h / || true
 # 미사용 이미지 정리(디스크 확보). 실행 중 컨테이너의 이미지는 남는다. 롤백은 레지스트리의 :sha로.

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, render } from "@testing-library/react";
 import {
   FeedEventsProvider,
@@ -48,10 +48,30 @@ describe("FeedEventsProvider 재접속 재동기화", () => {
       </FeedEventsProvider>,
     );
     const es = FakeEventSource.instances[0];
-    act(() =>
-      es.onmessage?.({ data: JSON.stringify({ kind: "feedLike", count: 7 }) }),
-    );
+    act(() => es.message(JSON.stringify({ kind: "feedLike", count: 7 })));
     expect(sink).toContainEqual({ kind: "feedLike", count: 7 });
+  });
+
+  test("배포 중 502처럼 브라우저가 포기한 연결은 잠시 뒤 새로 열고 resync", () => {
+    vi.useFakeTimers();
+    const sink: ProviderEvent[] = [];
+    render(
+      <FeedEventsProvider feedId="f4">
+        <Probe sink={sink} />
+      </FeedEventsProvider>,
+    );
+    const first = FakeEventSource.instances[0];
+    act(() => first.open());
+    act(() => first.fail(true));
+    act(() => vi.advanceTimersByTime(30_000));
+    const second = FakeEventSource.instances.at(-1)!;
+    expect(second).not.toBe(first);
+    expect(second.url).toContain("feed=f4");
+    act(() => second.open());
+    expect(sink.filter((e) => e.kind === "resync")).toHaveLength(1);
+    act(() => second.message(JSON.stringify({ kind: "feedLike", count: 9 })));
+    expect(sink).toContainEqual({ kind: "feedLike", count: 9 });
+    vi.useRealTimers();
   });
 
   test("언마운트 시 EventSource close", () => {

@@ -42,3 +42,22 @@ describe("useServerEvent", () => {
     expect(es.closed).toBe(true);
   });
 });
+
+describe("useServerEvent 재연결", () => {
+  test("배포 중 502로 끊겨도 잠시 뒤 다시 연결해 값을 계속 받음(연결은 여전히 하나)", () => {
+    vi.useFakeTimers();
+    const { container, unmount } = render(<Counter name="unread" label="벨" />);
+    const first = FakeEventSource.instances[0];
+    act(() => first.open());
+    act(() => first.emit("unread", "1"));
+    act(() => first.fail(true));
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(FakeEventSource.instances).toHaveLength(2);
+    const second = FakeEventSource.instances[1];
+    act(() => second.emit("unread", "4"));
+    expect(container.textContent).toBe("벨:4");
+    unmount();
+    expect(second.closed).toBe(true);
+    vi.useRealTimers();
+  });
+});

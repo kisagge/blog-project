@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { sseEvent, sseResponse } from "@/lib/sse";
+import {
+  closeAllSseStreams,
+  installSseShutdown,
+  sseEvent,
+  sseResponse,
+} from "@/lib/sse";
 
 const decoder = new TextDecoder();
 
@@ -35,6 +40,8 @@ describe("sseResponse", () => {
       return [];
     });
     expect(res.headers.get("Content-Type")).toBe("text/event-stream");
+    // 스트림이 끝나면 연결도 닫음 — keep-alive면 종료 신호로 스트림을 닫아도 브라우저가 연결을 붙잡아 종료가 막힘
+    expect(res.headers.get("Connection")).toBe("close");
     expect(res.headers.get("Cache-Control")).toBe("no-cache, no-transform");
     expect(res.headers.get("X-Accel-Buffering")).toBe("no");
     expect(await readChunks(res, 2)).toEqual([
@@ -108,5 +115,47 @@ describe("sseResponse 동시 연결 상한", () => {
       }).status,
     ).toBe(429);
     for (const ac of [acs[1], other, again]) ac.abort();
+  });
+});
+
+describe("종료 시 열린 스트림 닫기", () => {
+  // next start는 SIGTERM에 server.close()로 열린 연결이 끝나기를 기다리는데, SSE는 스스로 끝나지 않아
+  // 종료가 막혔다(docker가 10초 뒤 강제 종료 — 그동안 새 요청은 거부돼 nginx 502).
+  test("closeAllSseStreams: 열린 스트림을 모두 끝내고 구독·핑·연결 자리를 정리", async () => {
+    vi.useFakeTimers();
+    const unsub = vi.fn();
+    const acs = [new AbortController(), new AbortController()];
+    const res = acs.map((ac) =>
+      sseResponse(ac.signal, () => [unsub], { key: "9.9.9.9", perKey: 2 }),
+    );
+    expect(closeAllSseStreams()).toBe(2);
+    expect(unsub).toHaveBeenCalledTimes(2);
+    for (const r of res) {
+      const reader = r.body!.getReader();
+      let done = false;
+      while (!done) done = (await reader.read()).done;
+      expect(done).toBe(true);
+    }
+    // 자리 반납 — 같은 키로 다시 2개 열 수 있음
+    const again = [new AbortController(), new AbortController()].map((ac) =>
+      sseResponse(ac.signal, () => [], { key: "9.9.9.9", perKey: 2 }),
+    );
+    expect(again.map((r) => r.status)).toEqual([200, 200]);
+    expect(closeAllSseStreams()).toBe(2);
+    expect(closeAllSseStreams()).toBe(0); // 이미 닫힌 스트림은 다시 세지 않음
+  });
+
+  test("installSseShutdown: SIGTERM·SIGINT에 한 번만 등록, 신호가 오면 열린 스트림을 닫음", () => {
+    const before = process.listeners("SIGTERM").length;
+    installSseShutdown();
+    installSseShutdown(); // 중복 호출(모듈 재평가)에도 한 번
+    const added = process.listeners("SIGTERM").slice(before);
+    expect(added).toHaveLength(1);
+    expect(process.listeners("SIGINT")).toContain(added[0]);
+    const ac = new AbortController();
+    const unsub = vi.fn();
+    sseResponse(ac.signal, () => [unsub]);
+    (added[0] as () => void)();
+    expect(unsub).toHaveBeenCalledOnce();
   });
 });
