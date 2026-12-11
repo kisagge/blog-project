@@ -270,14 +270,22 @@ export async function deleteComment(
   if (!c) return { ok: false, error: "댓글을 찾을 수 없습니다." };
   if (!isAdmin && c.userId !== actorUserId)
     return { ok: false, error: "삭제 권한이 없습니다." };
-  if (c._count.replies > 0) {
+  // 답글이 없을 때만 완전 삭제 — "답글 없음"을 확인한 뒤 지우기 전에 다른 회원이 답글을 달면, 예전엔
+  // 부모 삭제가 그 답글까지 함께 지웠다(Cascade). 확인과 삭제를 조건부 한 문장으로 하고, 그사이 답글이
+  // 생겼으면(지운 행 0) 답글이 있는 경우처럼 삭제 표시로.
+  const removed =
+    c._count.replies === 0
+      ? (
+          await prisma.comment.deleteMany({
+            where: { id, replies: { none: {} } },
+          })
+        ).count
+      : 0;
+  if (removed === 0)
     await prisma.comment.update({
       where: { id },
       data: { deletedAt: new Date() },
     });
-  } else {
-    await prisma.comment.delete({ where: { id } });
-  }
   // 지워진(또는 삭제 표시된) 댓글의 대기 신고는 처리할 수 없으니 닫는다 — 관리자 배지가 틀리지 않게.
   await closeReportsFor("comment", [id]);
   return { ok: true };

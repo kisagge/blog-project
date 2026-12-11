@@ -2,6 +2,7 @@ import { z } from "zod";
 import { trackDfView, trackFeedView, trackSiteVisit } from "@/lib/views";
 import { getViewerRole } from "@/lib/dal";
 import { getReadableFeed } from "@/lib/feed-access";
+import { getReadableDfCharacter } from "@/lib/df-characters";
 import { clientIpKey } from "@/lib/form-guard";
 import { allowAction } from "@/lib/rate-limit";
 
@@ -28,8 +29,11 @@ export async function POST(req: Request) {
 
   const v = parsed.data;
   if (v.type === "site") await trackSiteVisit();
-  else if (v.type === "df") await trackDfView(v.id);
-  else {
+  else if (v.type === "df") {
+    // 던파 캐릭터도 상세와 같은 접근 게이트(비공개·회원공개 캐릭터 조회수 조작 방지).
+    const df = await getReadableDfCharacter(v.id, await getViewerRole());
+    if (df) await trackDfView(df.id);
+  } else {
     // 글은 상세와 같은 접근 게이트를 통과한 경우만(비공개·숨김 글 조회수 조작 방지).
     const feed = await getReadableFeed(v.id, await getViewerRole());
     if (feed) await trackFeedView(feed.id);

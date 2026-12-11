@@ -193,6 +193,7 @@ export async function deleteCommentAction(
 ) {
   const actor = await getCommentActor();
   if (!actor) return;
+  if (!allowAction("commentEdit", actor.userId)) return;
   const feed = await findCommentFeed(commentId);
   if (!feed) return;
   const session = await getSession();
@@ -216,6 +217,8 @@ export async function editCommentAction(
 ): Promise<EditCommentResult> {
   const actor = await getCommentActor();
   if (!actor) return { error: LOGIN_REQUIRED };
+  if (!allowAction("commentEdit", actor.userId))
+    return { error: TOO_MANY_REQUESTS };
   const feed = await getReadableCommentFeed(commentId, actor.role);
   if (!feed) return { error: NOT_FOUND };
   const res = await editComment(commentId, actor.userId, content);
@@ -231,7 +234,7 @@ export async function editCommentAction(
 
 export async function toggleLikeAction(feedId: string, _slug: string) {
   const actor = await getCommentActor();
-  if (!actor) return;
+  if (!actor || !allowAction("react", actor.userId)) return;
   const feed = await getReadableFeed(feedId, actor.role);
   if (!feed) return;
   const { count } = await toggleLike(feed.id, actor.userId);
@@ -246,7 +249,7 @@ export async function toggleFeedReactionAction(
   emoji: string,
 ) {
   const actor = await getCommentActor();
-  if (!actor) return;
+  if (!actor || !allowAction("react", actor.userId)) return;
   if (!isReactionEmoji(emoji)) return;
   const feed = await getReadableFeed(feedId, actor.role);
   if (!feed) return;
@@ -271,7 +274,7 @@ export async function toggleCommentLikeAction(
   _slug: string,
 ) {
   const actor = await getCommentActor();
-  if (!actor) return;
+  if (!actor || !allowAction("react", actor.userId)) return;
   const feed = await getReadableCommentFeed(commentId, actor.role);
   if (!feed) return;
   const { count } = await toggleCommentLike(commentId, actor.userId);
@@ -287,7 +290,7 @@ export async function toggleCommentReactionAction(
   emoji: string,
 ) {
   const actor = await getCommentActor();
-  if (!actor) return;
+  if (!actor || !allowAction("react", actor.userId)) return;
   if (!isReactionEmoji(emoji)) return;
   const feed = await getReadableCommentFeed(commentId, actor.role);
   if (!feed) return;

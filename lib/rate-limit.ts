@@ -70,6 +70,10 @@ export const ACTION_LIMITS = {
   follow: { limit: 60, windowMs: 10 * 60_000 }, // 팔로우/언팔로우 토글 남용 방지
   mute: { limit: 60, windowMs: 10 * 60_000 }, // 숨기기/해제 토글 남용 방지
   comment: { limit: 30, windowMs: 10 * 60_000 }, // 회원 댓글 작성(도배·멘션 알림 남발 방지)
+  // 좋아요·반응·북마크 토글(합산, 회원당) — 토글마다 쓰기·캐시 무효화·그 글을 보는 모든 뷰어에게 실시간 이벤트.
+  react: { limit: 120, windowMs: 10 * 60_000 },
+  commentEdit: { limit: 30, windowMs: 10 * 60_000 }, // 댓글 수정·삭제(회원당) — 같은 이유
+
   view: { limit: 60, windowMs: 10 * 60_000 }, // IP당 조회 기록(쿠키 없이 반복 호출로 조회수 부풀리기 방지)
   pushSubscribe: { limit: 20, windowMs: 10 * 60_000 }, // 회원 푸시 구독 등록(구독 교체 난타 방지)
 } as const;
