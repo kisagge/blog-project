@@ -199,6 +199,7 @@ describe("notification prefs", () => {
       onMention: true,
       onFollow: true,
       onFollowedPost: true,
+      onSitePost: true,
     });
     await m.setNotificationPrefs(u.id, {
       onReply: false,
@@ -206,6 +207,7 @@ describe("notification prefs", () => {
       onMention: false,
       onFollow: false,
       onFollowedPost: false,
+      onSitePost: false,
     });
     expect(await m.getNotificationPrefs(u.id)).toEqual({
       onReply: false,
@@ -213,6 +215,7 @@ describe("notification prefs", () => {
       onMention: false,
       onFollow: false,
       onFollowedPost: false,
+      onSitePost: false,
     });
   });
 
@@ -402,6 +405,7 @@ describe("notification prefs", () => {
       onMention: true,
       onFollow: true,
       onFollowedPost: true,
+      onSitePost: true,
     });
     await m.notifyCommentReply({
       parentId: parent.id,

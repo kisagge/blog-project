@@ -311,3 +311,61 @@ describe("글 저장은 한 번에(태그·시리즈 포함), 오류는 원인�
     err.mockRestore();
   });
 });
+
+describe("관리자 게시 → 블로그 새 글 알림(한 번)", () => {
+  // 알림은 게시를 막지 않게 뒤에서 보내므로 잠시 기다린다.
+  const settle = () => new Promise((r) => setTimeout(r, 100));
+  const bodies = async (userId: string) =>
+    (await prisma.notification.findMany({ where: { userId } })).map(
+      (n) => n.body,
+    );
+
+  test("바로 게시·지금 게시는 알림, 수정해도 다시 안 감, 임시저장은 안 감", async () => {
+    const { makeUser } = await import("@/lib/test-factories");
+    const reader = (await makeUser(prisma, { nickname: "독자" })).id;
+    await createFeed(
+      {},
+      formData({
+        ...base,
+        slug: "announce-now",
+        title: "바로 올린 글",
+        status: "published",
+      }),
+    ).catch(() => {}); // redirect
+    await settle();
+    expect(await bodies(reader)).toContain("새 글: '바로 올린 글'");
+
+    const draft = await prisma.feed.create({
+      data: {
+        slug: "announce-later",
+        title: "나중 글",
+        content: "c",
+        status: "draft",
+        visibility: "public",
+      },
+    });
+    await settle();
+    expect(await bodies(reader)).not.toContain("새 글: '나중 글'");
+    await publishNowAction(formData({ id: draft.id }));
+    await settle();
+    expect(await bodies(reader)).toContain("새 글: '나중 글'");
+
+    const posted = await prisma.feed.findUniqueOrThrow({
+      where: { slug: "announce-now" },
+    });
+    await updateFeed(
+      posted.id,
+      {},
+      formData({
+        ...base,
+        slug: "announce-now",
+        title: "바로 올린 글(수정)",
+        status: "published",
+      }),
+    ).catch(() => {});
+    await settle();
+    expect(
+      (await bodies(reader)).filter((b) => b.startsWith("새 글: '바로 올린")),
+    ).toHaveLength(1);
+  });
+});

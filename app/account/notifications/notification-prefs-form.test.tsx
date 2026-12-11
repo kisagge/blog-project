@@ -18,6 +18,7 @@ describe("NotificationPrefsForm 저장 버튼 dirty 비활성화", () => {
           onMention: true,
           onFollow: true,
           onFollowedPost: true,
+          onSitePost: true,
         }}
       />,
     );
@@ -43,6 +44,7 @@ describe("팔로우한 회원의 새 글 알림 설정", () => {
           onMention: true,
           onFollow: true,
           onFollowedPost: false,
+          onSitePost: true,
         }}
       />,
     );

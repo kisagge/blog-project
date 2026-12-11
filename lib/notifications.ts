@@ -8,6 +8,7 @@ import { commentPermalink } from "@/lib/share";
 import { pageWindow } from "@/lib/pagination";
 import { isMuted, mutedAmong } from "@/lib/mutes";
 import { isUniqueViolation } from "@/lib/prisma-errors";
+import { swallow } from "@/lib/log";
 
 // 회원 알림 환경설정(종류별 on/off). off면 해당 이벤트는 인앱·푸시 모두 미생성.
 export type NotificationPrefs = {
@@ -16,6 +17,7 @@ export type NotificationPrefs = {
   onMention: boolean;
   onFollow: boolean;
   onFollowedPost: boolean;
+  onSitePost: boolean;
 };
 
 export async function getNotificationPrefs(
@@ -29,6 +31,7 @@ export async function getNotificationPrefs(
       notifyOnMention: true,
       notifyOnFollow: true,
       notifyOnFollowedPost: true,
+      notifyOnSitePost: true,
     },
   });
   return {
@@ -37,6 +40,7 @@ export async function getNotificationPrefs(
     onMention: u?.notifyOnMention ?? true,
     onFollow: u?.notifyOnFollow ?? true,
     onFollowedPost: u?.notifyOnFollowedPost ?? true,
+    onSitePost: u?.notifyOnSitePost ?? true,
   };
 }
 
@@ -52,6 +56,7 @@ export async function setNotificationPrefs(
       notifyOnMention: prefs.onMention,
       notifyOnFollow: prefs.onFollow,
       notifyOnFollowedPost: prefs.onFollowedPost,
+      notifyOnSitePost: prefs.onSitePost,
     },
   });
 }
@@ -320,6 +325,56 @@ export async function notifyFollowersNewPost(feedId: string) {
   const url = `/feed/${feed.slug}`;
   await createNotifications(targets, body, url);
   await sendToUsers(targets, { title: "팔로우한 회원의 새 글", body, url });
+}
+
+// 블로그 새 글(관리자 글) → 설정을 켠 승인 회원에게 인앱 + 푸시. 회원은 관리자를 팔로우할 수 없고 팔로우 알림은
+// 회원 글만이라, 블로그 주인이 새 글을 올려도 회원에게 알릴 방법이 없었다.
+// 바로 게시·예약 발행·초안에서 게시·지금 게시 등 어느 경로든, 게시돼 회원이 볼 수 있게 된(게시·미숨김·공개/회원공개)
+// 관리자 글 중 아직 알리지 않은 것(announcedAt null)을 찾아 글마다 정확히 한 번 알린다 — 알림 시각을 조건부로
+// 먼저 기록해(동시 호출 중 하나만 성공) 경로가 겹쳐도 두 번 가지 않고, 이미 알린 글은 수정·재게시해도 다시 가지 않는다.
+// 받는 사람 수와 무관한 상수 쿼리(일괄 생성·일괄 푸시). 알린 글 수.
+export async function announceSitePosts(): Promise<number> {
+  const due = await prisma.feed.findMany({
+    where: {
+      authorId: null,
+      status: "published",
+      hiddenAt: null,
+      visibility: { in: ["public", "members"] },
+      announcedAt: null,
+    },
+    select: { id: true, slug: true, title: true },
+    orderBy: { publishedAt: "asc" },
+  });
+  let announced = 0;
+  for (const feed of due) {
+    const { count } = await prisma.feed.updateMany({
+      where: { id: feed.id, announcedAt: null },
+      data: { announcedAt: new Date() },
+    });
+    if (count !== 1) continue; // 다른 호출이 먼저 알림
+    announced++;
+    const targets = (
+      await prisma.user.findMany({
+        where: { role: "member", status: "approved", notifyOnSitePost: true },
+        select: { id: true },
+      })
+    ).map((u) => u.id);
+    if (targets.length === 0) continue;
+    const title =
+      feed.title.length > POST_TITLE_MAX
+        ? `${feed.title.slice(0, POST_TITLE_MAX)}…`
+        : feed.title;
+    const body = `새 글: '${title}'`;
+    const url = `/feed/${feed.slug}`;
+    await createNotifications(targets, body, url);
+    await sendToUsers(targets, { title: "블로그 새 글", body, url });
+  }
+  return announced;
+}
+
+// 게시 경로에서 부르는 fire-and-forget(알림 실패가 게시를 막지 않게).
+export function announceSitePostsLater(): void {
+  void announceSitePosts().catch(swallow("notify:site-post"));
 }
 
 // 최상위 댓글 → 글 주인에게 알림. 회원 글이면 작성자(authorId), 관리자 글이면 예약 관리자.

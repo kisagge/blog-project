@@ -12,6 +12,7 @@ export default function NotificationPrefsForm({
     onMention: boolean;
     onFollow: boolean;
     onFollowedPost: boolean;
+    onSitePost: boolean;
   };
 }) {
   const [state, action, pending] = useActionState<NotifPrefsState, FormData>(
@@ -24,17 +25,34 @@ export default function NotificationPrefsForm({
   const [onMention, setOnMention] = useState(prefs.onMention);
   const [onFollow, setOnFollow] = useState(prefs.onFollow);
   const [onFollowedPost, setOnFollowedPost] = useState(prefs.onFollowedPost);
+  const [onSitePost, setOnSitePost] = useState(prefs.onSitePost);
   const dirty =
     onReply !== prefs.onReply ||
     onComment !== prefs.onComment ||
     onMention !== prefs.onMention ||
     onFollow !== prefs.onFollow ||
-    onFollowedPost !== prefs.onFollowedPost;
+    onFollowedPost !== prefs.onFollowedPost ||
+    onSitePost !== prefs.onSitePost;
 
   return (
     <form action={action} className="flex w-full max-w-md flex-col gap-5">
       <fieldset className="flex flex-col gap-3">
         <legend className="sr-only">알림 종류</legend>
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="onSitePost"
+            checked={onSitePost}
+            onChange={(e) => setOnSitePost(e.target.checked)}
+            className="mt-0.5 h-4 w-4"
+          />
+          <span>
+            <span className="font-medium">블로그 새 글</span>
+            <span className="block text-zinc-500">
+              블로그에 새 글이 올라오면 알림을 받습니다.
+            </span>
+          </span>
+        </label>
         <label className="flex items-start gap-2 text-sm">
           <input
             type="checkbox"

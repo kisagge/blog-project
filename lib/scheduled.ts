@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { rssCache } from "@/lib/rss";
 import { kstWallClockToUtc } from "@/lib/kst";
 import { startBackgroundTask, stopBackgroundTask } from "@/lib/background-task";
+import { announceSitePosts } from "@/lib/notifications";
 
 // 예약 발행 도래분 일괄 게시. status="draft" + scheduledAt<=now(=null 제외 → 회원 임시저장 무관)을
 // published로 전환하고 publishedAt 기록·scheduledAt 비움. 발행 건수 반환(DB 오류는 throw — 스케줄러가 swallow로 흡수).
@@ -11,7 +12,10 @@ export async function publishDueFeeds(now: Date = new Date()): Promise<number> {
     where: { status: "draft", scheduledAt: { lte: now } },
     data: { status: "published", publishedAt: now, scheduledAt: null },
   });
-  if (res.count > 0) rssCache.clear(); // 새로 발행된 글을 RSS에 바로 반영
+  if (res.count > 0) {
+    rssCache.clear(); // 새로 발행된 글을 RSS에 바로 반영
+    await announceSitePosts(); // 예약 발행된 글을 회원에게 알림(한 번만)
+  }
   return res.count;
 }
 

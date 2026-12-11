@@ -23,6 +23,7 @@ model Feed {
   authorId  String?              // null=관리자/기존 글, 값=회원 작성자(User.id)
   viewCount Int      @default(0)        // 누적 조회수(방문자·하루 단위 중복 제거 후 집계)
   publishedAt DateTime?          // 게시(공개 전환) 시각 — 하루 게시 제한·표시용
+  announcedAt DateTime? // 블로그 새 글 알림을 보낸 시각(관리자 글, 한 번만 — lib/notifications announceSitePosts)
   scheduledAt DateTime?          // 예약 발행 시각(관리자, 생성 시에만 설정). null=즉시. draft+이값 → cron이 도래 시 published 전환
   hiddenAt  DateTime?            // 신고로 가려진(모더레이션 숨김) 시각. null=정상. 사용자 삭제와 별개·복구 가능
   editedAt  DateTime?            // 게시 후 제목·요약·본문이 실제로 바뀐 마지막 시각(수정일 표시·dateModified). updatedAt은 조회수 증가에도 갱신돼 부적합
@@ -110,6 +111,7 @@ model User {
   notifyOnMention Boolean @default(true)        // 댓글에서 @멘션 알림 수신 여부
   notifyOnFollow  Boolean @default(true)        // 누군가 나를 팔로우하면 알림 수신 여부
   notifyOnFollowedPost Boolean @default(true)   // 내가 팔로우한 회원이 새 글을 게시하면 알림 수신 여부
+  notifyOnSitePost Boolean @default(true)       // 블로그 새 글(관리자 글)이 게시되면 알림 수신 여부
   sessionVersion  Int     @default(0)           // 세션 무효화 버전. JWT의 sv와 다르면 로그인 무효(비번 재설정·차단 시 +1)
   totpLastStep    Int     @default(0)           // 관리자 시스템 계정 전용: 마지막으로 로그인에 쓴 TOTP 스텝(같은·이전 코드 재사용 거부)
   emailVerifiedAt DateTime?                     // 가입 이메일 인증 시각. null=미인증(승인 대기 목록·승인 대상 아님). 도입 전 회원은 가입 시각으로 채움
