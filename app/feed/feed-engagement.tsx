@@ -1,6 +1,10 @@
 import { getSession, getViewerRole } from "@/lib/dal";
 import { getCommentActor } from "@/lib/comment-actor";
-import { getFeedComments, type CommentSort } from "@/lib/comments";
+import {
+  getFeedComments,
+  linkedCommentThread,
+  type CommentSort,
+} from "@/lib/comments";
 import { getLikeSummary } from "@/lib/likes";
 import { getFeedReactionSummary } from "@/lib/feed-reactions";
 import { getBookmarkStatus } from "@/lib/bookmarks";
@@ -38,6 +42,14 @@ export default async function FeedEngagement({
     // 숨기기는 회원 기능 — 회원 뷰어만 숨긴 회원의 댓글을 접는다.
     session?.role === "member" ? getMutedIds(session.userId) : [],
   ]);
+
+  // 댓글 링크(?c=)가 첫 페이지 밖이면 그 스레드를 따로(목록 위 "링크로 연 댓글").
+  const pinned = await linkedCommentThread(
+    feedId,
+    page.items,
+    highlightCommentId,
+    actor?.userId,
+  );
 
   return (
     <section className="mt-10 border-t border-black/[.08] pt-6 dark:border-white/[.145]">
@@ -84,6 +96,7 @@ export default async function FeedEngagement({
             initialItems={page.items}
             initialTotal={page.total}
             initialHighlightId={highlightCommentId}
+            initialPinned={pinned}
             mutedUserIds={mutedUserIds}
           />
         </LoginPromptProvider>

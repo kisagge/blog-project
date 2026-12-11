@@ -172,3 +172,25 @@ export function applyDeleted(
   }
   return { items, total };
 }
+
+// ── 링크로 연 댓글(목록 밖 스레드) ──
+// 목록(items/total)과 별도로 고정한 스레드 하나(pinned). 같은 병합을 양쪽에 적용하되, 새 상위 댓글은
+// 목록에만(고정 영역엔 그 스레드만). 목록에 그 스레드가 들어오면(더보기·재동기화) 고정을 없앤다 — 중복 표시·
+// 같은 요소 id 방지.
+export type PinnedTree = Tree & { pinned: CommentNode[] };
+
+export function unpinIfLoaded(t: PinnedTree): PinnedTree {
+  const root = t.pinned[0];
+  return root && exists(t.items, root.id) ? { ...t, pinned: [] } : t;
+}
+
+export function applyBoth(
+  t: PinnedTree,
+  fn: (items: CommentNode[], total: number) => Tree,
+  { pinned = true } = {},
+): PinnedTree {
+  const main = fn(t.items, t.total);
+  const nextPinned =
+    pinned && t.pinned.length ? fn(t.pinned, 0).items : t.pinned;
+  return unpinIfLoaded({ ...main, pinned: nextPinned });
+}

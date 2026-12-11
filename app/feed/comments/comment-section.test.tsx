@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { renderFeed } from "@/test/render-feed";
 import { act } from "react";
 import type { CommentNode } from "@/lib/comments";
@@ -132,5 +132,66 @@ describe("CommentSection 삭제 확인 대화상자", () => {
       dialog.getAttribute("aria-labelledby") ?? "",
     );
     expect(title).toHaveTextContent("댓글을 삭제할까요?");
+  });
+});
+
+describe("CommentSection 링크로 연 댓글(첫 페이지 밖)", () => {
+  // 댓글이 많은 글에서 알림·프로필의 댓글 링크(?c=)가 첫 페이지 밖이면 "찾을 수 없는 댓글"이 떴다.
+  // 서버가 그 댓글의 스레드를 따로 넘겨 주면 목록 위에 보여 준다.
+  function renderPinned(items: CommentNode[], pinned: CommentNode, total = 40) {
+    return renderFeed(
+      <CommentSection
+        feedId="f1"
+        slug="hello"
+        sort="popular"
+        canParticipate
+        isAdmin={false}
+        linkAuthors
+        initialItems={items}
+        initialTotal={total}
+        initialPinned={pinned}
+        initialHighlightId={pinned.replies[0]?.id ?? pinned.id}
+      />,
+    );
+  }
+
+  test("목록 위 '링크로 연 댓글' 영역에 스레드(상위+답글)를 보여 줌", () => {
+    renderPinned([node("a")], node("old", { replies: [node("r1")] }));
+    const region = screen.getByRole("region", { name: "링크로 연 댓글" });
+    expect(region).toHaveTextContent("내용 old");
+    expect(region).toHaveTextContent("내용 r1");
+    expect(document.getElementById("comment-r1")).not.toBeNull();
+    expect(
+      screen.queryByText("삭제되었거나 찾을 수 없는 댓글입니다."),
+    ).toBeNull();
+  });
+
+  test("더보기로 같은 스레드가 목록에 들어오면 위 영역을 없애 중복 표시하지 않음", async () => {
+    const { loadMoreCommentsAction } = await import("./comment-actions");
+    vi.mocked(loadMoreCommentsAction).mockResolvedValueOnce({
+      items: [node("old", { replies: [node("r1")] })],
+      total: 40,
+    });
+    renderPinned([node("a")], node("old", { replies: [node("r1")] }));
+    await act(async () => {
+      screen.getByRole("button", { name: "댓글 더보기" }).click();
+    });
+    expect(screen.queryByRole("region", { name: "링크로 연 댓글" })).toBeNull();
+    expect(document.querySelectorAll("#comment-old")).toHaveLength(1);
+  });
+
+  test("실시간: 고정된 스레드의 새 답글·수정은 반영, 새 상위 댓글은 목록에만", () => {
+    renderPinned([node("a")], node("old"));
+    emit({ kind: "created", parentId: "old", node: node("r9") });
+    emit({ kind: "edited", id: "old", content: "고친 내용" });
+    emit({ kind: "created", parentId: null, node: node("top") });
+    const region = screen.getByRole("region", { name: "링크로 연 댓글" });
+    // 답글은 기본으로 접혀 있다 — 고정 스레드에 붙었는지는 답글 수 버튼으로
+    expect(
+      within(region).getByRole("button", { name: "답글 1개 보기" }),
+    ).toBeInTheDocument();
+    expect(region).toHaveTextContent("고친 내용");
+    expect(region).not.toHaveTextContent("내용 top");
+    expect(document.querySelectorAll("#comment-top")).toHaveLength(1);
   });
 });
