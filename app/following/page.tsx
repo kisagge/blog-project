@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { getMemberSession } from "@/lib/dal";
-import { getFollowingFeed } from "@/lib/follows";
-import FeedCardList from "@/app/feed/(list)/feed-card-list";
+import { FOLLOWING_PAGE_SIZE, getFollowingFeed } from "@/lib/follows";
+import LoadMoreFeedList from "@/app/feed/(list)/load-more-feed-list";
+import { toFeedCard } from "@/app/feed/(list)/feed-card";
+import { loadFollowingFeeds } from "./actions";
 import MemberGate from "@/app/member-gate";
 import { guardPublicAccess } from "@/lib/site-config";
 
@@ -23,22 +25,31 @@ export default async function FollowingPage() {
     );
   }
 
-  const { items } = await getFollowingFeed(session.userId, "member", 0, 20);
+  // 예전엔 20개에서 끝(더 볼 방법 없음) → 더보기로 이어서.
+  const { items, hasMore } = await getFollowingFeed(
+    session.userId,
+    "member",
+    0,
+    FOLLOWING_PAGE_SIZE,
+  );
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
       <h1 className="mb-8 text-2xl font-semibold tracking-tight">팔로잉</h1>
-      {items.length === 0 ? (
-        <p className="text-zinc-500">
-          아직 팔로우한 회원의 글이 없습니다.{" "}
-          <Link href="/community" className="underline">
-            커뮤니티에서 둘러보세요
-          </Link>
-          .
-        </p>
-      ) : (
-        <FeedCardList feeds={items} linkAuthors />
-      )}
+      <LoadMoreFeedList
+        initialItems={items.map(toFeedCard)}
+        initialHasMore={hasMore}
+        load={loadFollowingFeeds}
+        empty={
+          <p className="text-zinc-500">
+            아직 팔로우한 회원의 글이 없습니다.{" "}
+            <Link href="/community" className="underline">
+              커뮤니티에서 둘러보세요
+            </Link>
+            .
+          </p>
+        }
+      />
     </main>
   );
 }

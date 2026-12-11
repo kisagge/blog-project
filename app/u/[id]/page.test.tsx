@@ -1,0 +1,64 @@
+import { describe, expect, test, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+
+const viewer = vi.hoisted(() => ({ id: "me" }));
+vi.mock("@/lib/site-config", () => ({ guardPublicAccess: vi.fn() }));
+vi.mock("@/lib/dal", () => ({
+  getViewerRole: vi.fn(async () => "member"),
+  getMemberSession: vi.fn(async () => ({ userId: viewer.id })),
+}));
+vi.mock("@/lib/users", () => ({
+  getMemberProfile: vi.fn(async (id: string) => ({
+    id,
+    nickname: "회원",
+    bio: null,
+    avatarUrl: null,
+    createdAt: new Date("2026-01-01"),
+    status: "approved",
+  })),
+}));
+vi.mock("@/lib/member-posts", () => ({
+  listMemberPosts: vi.fn(async () => []),
+}));
+vi.mock("@/lib/comments", () => ({ getCommentsByUser: vi.fn(async () => []) }));
+vi.mock("@/lib/follows", () => ({
+  getFollowCounts: vi.fn(async () => ({ followers: 12, following: 3 })),
+  isFollowing: vi.fn(async () => false),
+}));
+vi.mock("@/lib/mutes", () => ({ isMuted: vi.fn(async () => false) }));
+vi.mock("@/app/u/follow-button", () => ({
+  default: () => <button>팔로우</button>,
+}));
+vi.mock("@/app/u/mute-button", () => ({
+  default: () => <button>숨기기</button>,
+}));
+
+import MemberProfilePage from "@/app/u/[id]/page";
+
+const props = (id: string) => ({ params: Promise.resolve({ id }) });
+
+describe("회원 프로필 머리", () => {
+  test("팔로워·팔로잉 수는 목록으로 가는 링크", async () => {
+    viewer.id = "me";
+    render(await MemberProfilePage(props("other")));
+    expect(screen.getByRole("link", { name: "팔로워 12" })).toHaveAttribute(
+      "href",
+      "/u/other/followers",
+    );
+    expect(screen.getByRole("link", { name: "팔로잉 3" })).toHaveAttribute(
+      "href",
+      "/u/other/following",
+    );
+    expect(screen.queryByRole("link", { name: "프로필 수정" })).toBeNull();
+  });
+
+  test("내 프로필엔 '프로필 수정'(계정 설정으로), 팔로우·숨기기 버튼은 없음", async () => {
+    viewer.id = "me";
+    render(await MemberProfilePage(props("me")));
+    expect(screen.getByRole("link", { name: "프로필 수정" })).toHaveAttribute(
+      "href",
+      "/account",
+    );
+    expect(screen.queryByRole("button", { name: "팔로우" })).toBeNull();
+  });
+});
