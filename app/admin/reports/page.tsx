@@ -47,6 +47,21 @@ export default async function AdminReportsPage() {
                   >
                     {q.preview || "(내용 없음)"}
                   </Link>
+                  {q.editedSinceReport && q.reportedText && (
+                    // 신고 뒤 작성자가 고쳤다 — 지금 내용만 보고 기각하지 않게 신고 당시 내용을 함께 보여 준다.
+                    <div
+                      role="group"
+                      aria-label="신고 당시 내용"
+                      className="mt-2 rounded border-l-2 border-amber-500 bg-amber-50 px-2 py-1 text-xs dark:bg-amber-950/40"
+                    >
+                      <p className="font-medium text-amber-800 dark:text-amber-300">
+                        신고 후 수정됨
+                      </p>
+                      <p className="mt-0.5 line-clamp-4 whitespace-pre-wrap text-zinc-700 dark:text-zinc-300">
+                        {q.reportedText}
+                      </p>
+                    </div>
+                  )}
                   <p className="mt-1 text-xs text-zinc-500">
                     작성자{" "}
                     <AuthorName id={q.authorId} name={q.authorNickname} link />

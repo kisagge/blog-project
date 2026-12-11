@@ -4,6 +4,7 @@ import { CommentSchema } from "@/lib/validation";
 import { getReactionSummaries } from "@/lib/comment-reactions";
 import type { ReactionSummary } from "@/lib/reactions";
 import { visibleFeedWhere } from "@/lib/feed-access";
+import { closeReportsFor } from "@/lib/reports";
 
 type AddInput = {
   feedId: string;
@@ -236,6 +237,8 @@ export async function deleteComment(
   } else {
     await prisma.comment.delete({ where: { id } });
   }
+  // 지워진(또는 삭제 표시된) 댓글의 대기 신고는 처리할 수 없으니 닫는다 — 관리자 배지가 틀리지 않게.
+  await closeReportsFor("comment", [id]);
   return { ok: true };
 }
 

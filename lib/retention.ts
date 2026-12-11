@@ -4,6 +4,7 @@ import { startBackgroundTask, stopBackgroundTask } from "@/lib/background-task";
 import { DAY_MS, kstDayOf } from "@/lib/kst";
 import { pruneOrphanUploads } from "@/lib/upload-cleanup";
 import { sweepLegacyUploads } from "@/lib/upload-sweep";
+import { closeOrphanReports } from "@/lib/reports";
 
 // 계속 쌓이기만 하는 기록의 보존 기간(일). 단일 SQLite·512MB 인스턴스라 무한 증가를 막는다.
 // - 조회 기록: 통계·읽기 지표는 최대 30일만 읽고 중복 판정은 당일만 본다 → 넉넉히 180일.
@@ -107,9 +108,11 @@ export async function runRetention(): Promise<void> {
   const r = await pruneOldRecords();
   // 어디에서도 참조하지 않는 오래된 업로드 파일(작성 취소·본문에서 뺀 이미지) 정리 — 지울 파일을 먼저 지운 뒤 훑는다.
   const u = await pruneOrphanUploads();
+  // 탈퇴·글 삭제로 함께 지워진 대상에 남은 대기 신고(직접 삭제 경로는 즉시 닫음).
+  const orphanReports = await closeOrphanReports();
   const sweep = await sweepSummary();
   console.log(
-    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} publishQuotas=${r.publishQuotas} orphanUploads=${u.deleted} uploadSweep=${sweep}`,
+    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} publishQuotas=${r.publishQuotas} orphanUploads=${u.deleted} orphanReports=${orphanReports} uploadSweep=${sweep}`,
   );
 }
 

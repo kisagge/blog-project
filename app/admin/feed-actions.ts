@@ -16,6 +16,7 @@ import { assignFeedSeries } from "@/lib/series";
 import { logAudit } from "@/lib/audit";
 import { swallow } from "@/lib/log";
 import { isUniqueViolation } from "@/lib/prisma-errors";
+import { closeReportsFor } from "@/lib/reports";
 import { bodyChanged } from "@/lib/feed-dates";
 import { restoreRevision, snapshotRevision } from "@/lib/revisions";
 import { isVisibility, type Visibility } from "@/lib/visibility";
@@ -226,7 +227,14 @@ export async function deleteFeed(formData: FormData) {
   await verifySession();
   const id = String(formData.get("id") ?? "");
   const label = await feedLabel(id); // 삭제 전에 조회
+  const commentIds = (
+    await prisma.comment.findMany({
+      where: { feedId: id },
+      select: { id: true },
+    })
+  ).map((c) => c.id);
   await prisma.feed.delete({ where: { id } });
+  await closeReportsFor("comment", commentIds); // 함께 지워진 댓글의 대기 신고(처리할 수 없음)
   await logAudit({
     action: "feed.delete",
     targetType: "feed",
