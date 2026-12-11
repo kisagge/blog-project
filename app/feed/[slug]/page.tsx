@@ -7,6 +7,7 @@ import {
   searchFeeds,
 } from "@/lib/feeds";
 import { getViewerRole, getSession, isBlockedMember } from "@/lib/dal";
+import { getMutedIds } from "@/lib/mutes";
 import { getAdminNickname } from "@/lib/admin-user";
 import { feedDetailView } from "@/lib/feed-access";
 import FeedArticle from "@/app/feed/feed-article";
@@ -140,7 +141,12 @@ export default async function FeedDetailPage({
       isBlockedMember(), // 차단 회원은 공유 버튼 비노출
       getAdjacentFeeds(feed, role),
       getSeriesContext(feed, role),
-      getRelatedFeeds(feed.id, tagSlugs, role, 5),
+      // 회원 뷰어는 숨긴 회원의 글을 관련 글에서도 뺀다
+      session?.role === "member"
+        ? getMutedIds(session.userId).then((muted) =>
+            getRelatedFeeds(feed.id, tagSlugs, role, 5, muted),
+          )
+        : getRelatedFeeds(feed.id, tagSlugs, role, 5),
     ]);
   const authorName = feed.author?.nickname ?? adminNickname ?? "";
   const { prev, next } = adjacent;

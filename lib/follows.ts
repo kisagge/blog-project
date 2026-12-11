@@ -5,7 +5,7 @@ import { FEED_LIST_SELECT, FEED_LATEST_ORDER } from "@/lib/feeds";
 import { notifyFollow } from "@/lib/notifications";
 import { swallow } from "@/lib/log";
 import { visibleFeedWhere } from "@/lib/feed-access";
-import { sliceHasMore } from "@/lib/pagination";
+import { pageWindow, sliceHasMore } from "@/lib/pagination";
 import type { Result } from "@/lib/result";
 
 export type FollowResult = Result;
@@ -86,6 +86,9 @@ export async function getFollowingIds(followerId: string): Promise<string[]> {
   return rows.map((r) => r.followingId);
 }
 
+// 팔로잉 화면 한 번에 보여 줄 글 수(더보기 단위).
+export const FOLLOWING_PAGE_SIZE = 20;
+
 // 활동 피드: 팔로우한 회원들의 게시·미숨김 글을 뷰어 가시 범위로 최신순.
 export async function getFollowingFeed(
   followerId: string,
@@ -106,4 +109,56 @@ export async function getFollowingFeed(
     select: FEED_LIST_SELECT,
   });
   return sliceHasMore(rows, take);
+}
+
+// ── 팔로워·팔로잉 목록(프로필에서) ──
+// 프로필의 팔로워·팔로잉 수가 눌리지 않는 글자뿐이라 누가 팔로우하는지 볼 수 없었다. 승인 회원만(차단·탈퇴 제외),
+// 최근 팔로우 순, 페이지 나눔.
+export const FOLLOW_PAGE_SIZE = 30;
+const MEMBER_CARD = {
+  id: true,
+  nickname: true,
+  avatarUrl: true,
+  bio: true,
+} as const;
+const ACTIVE_MEMBER = { role: "member", status: "approved" } as const;
+
+export async function listFollowers(
+  userId: string,
+  page: number,
+  pageSize = FOLLOW_PAGE_SIZE,
+) {
+  const where = { followingId: userId, follower: ACTIVE_MEMBER };
+  const { skip, take } = pageWindow(page, pageSize);
+  const [rows, total] = await Promise.all([
+    prisma.follow.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip,
+      take,
+      select: { follower: { select: MEMBER_CARD } },
+    }),
+    prisma.follow.count({ where }),
+  ]);
+  return { items: rows.map((r) => r.follower), total, pageSize };
+}
+
+export async function listFollowing(
+  userId: string,
+  page: number,
+  pageSize = FOLLOW_PAGE_SIZE,
+) {
+  const where = { followerId: userId, following: ACTIVE_MEMBER };
+  const { skip, take } = pageWindow(page, pageSize);
+  const [rows, total] = await Promise.all([
+    prisma.follow.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip,
+      take,
+      select: { following: { select: MEMBER_CARD } },
+    }),
+    prisma.follow.count({ where }),
+  ]);
+  return { items: rows.map((r) => r.following), total, pageSize };
 }

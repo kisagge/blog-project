@@ -125,9 +125,7 @@ export async function searchFeeds({
     ...visibleFeedWhere(role), // 게시·미숨김·뷰어 가시 범위
     ...authorScopeWhere(author),
     ...(tag && { feedTags: { some: { tag: { slug: tag } } } }),
-    ...(excludeAuthorIds?.length && {
-      OR: [{ authorId: null }, { authorId: { notIn: excludeAuthorIds } }],
-    }),
+    ...withoutAuthors(excludeAuthorIds),
   };
 
   const tokens = term ? ftsTokens(term) : null;
@@ -191,10 +189,23 @@ export async function searchFeeds({
 
 // 공개 인기 글: 뷰어가 볼 수 있는 게시·미숨김 글을 누적 조회수순(관리자+회원 글 모두).
 // /admin/stats의 getTopFeeds와 달리 visibility를 필터해 공개 발견성 페이지에 안전하게 노출.
-export async function getVisibleTopFeeds(role: ViewerRole, take = 20) {
+// 뷰어가 숨긴 회원의 글 제외 조건(작성자 없는 관리자 글은 유지 — SQL NULL NOT IN은 행을 떨어뜨리므로 OR null).
+// 커뮤니티·검색만 적용되고 인기·태그·관련 글엔 숨긴 회원의 글이 그대로 보였다.
+function withoutAuthors(ids?: string[]) {
+  return ids?.length
+    ? { OR: [{ authorId: null }, { authorId: { notIn: ids } }] }
+    : {};
+}
+
+export async function getVisibleTopFeeds(
+  role: ViewerRole,
+  take = 20,
+  excludeAuthorIds?: string[],
+) {
   return prisma.feed.findMany({
     where: {
       ...visibleFeedWhere(role),
+      ...withoutAuthors(excludeAuthorIds),
     },
     orderBy: [{ viewCount: "desc" }, ...FEED_LATEST_ORDER],
     take,
@@ -219,10 +230,15 @@ export async function getArchiveFeeds(role: ViewerRole) {
 // 태그는 전역 사전이고 인덱스(getTagsWithCounts)도 작성자 무관 집계라, 상세도 작성자
 // 무관으로 맞춰 인덱스↔상세 불일치(회원 글 태그 클릭 시 404)를 제거. 개인 블로그 규모상 무페이지네이션.
 // 슬러그는 NFC·NFD 두 형태로 매칭 — NFD로 저장된 한글 태그도 NFC 요청 경로로 찾는다.
-export async function getFeedsByTag(slug: string, role: ViewerRole) {
+export async function getFeedsByTag(
+  slug: string,
+  role: ViewerRole,
+  excludeAuthorIds?: string[],
+) {
   return prisma.feed.findMany({
     where: {
       ...visibleFeedWhere(role),
+      ...withoutAuthors(excludeAuthorIds),
       feedTags: { some: { tag: { slug: { in: tagSlugVariants(slug) } } } },
     },
     orderBy: FEED_LATEST_ORDER,
@@ -289,12 +305,14 @@ export async function getRelatedFeeds(
   tagSlugs: string[],
   role: ViewerRole,
   take = 5,
+  excludeAuthorIds?: string[],
 ): Promise<RelatedFeed[]> {
   if (tagSlugs.length === 0) return [];
   const candidates = await prisma.feed.findMany({
     where: {
       id: { not: feedId },
       ...visibleFeedWhere(role),
+      ...withoutAuthors(excludeAuthorIds),
       feedTags: { some: { tag: { slug: { in: tagSlugs } } } },
     },
     orderBy: FEED_LATEST_ORDER,

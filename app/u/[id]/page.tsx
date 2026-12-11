@@ -83,9 +83,24 @@ export default async function MemberProfilePage({
             가입 <KstTime value={profile.createdAt} />
           </p>
           <p className="mt-1 text-sm text-zinc-500">
-            팔로워 {counts.followers.toLocaleString()} · 팔로잉{" "}
-            {counts.following.toLocaleString()}
+            {/* 예전엔 수만 보이는 글자 — 누가 팔로우하는지 목록으로 */}
+            <Link href={`/u/${id}/followers`} className="hover:underline">
+              팔로워 {counts.followers.toLocaleString()}
+            </Link>
+            {" · "}
+            <Link href={`/u/${id}/following`} className="hover:underline">
+              팔로잉 {counts.following.toLocaleString()}
+            </Link>
           </p>
+          {isOwn && (
+            // 내 프로필에서 바로 고칠 수 있게(예전엔 버튼이 남의 프로필에만 있어 막다른 화면)
+            <Link
+              href="/account"
+              className="mt-3 inline-block rounded-full border border-black/15 px-3 py-1 text-sm hover:bg-black/[.03] dark:border-white/20 dark:hover:bg-white/[.05]"
+            >
+              프로필 수정
+            </Link>
+          )}
           {!isOwn && viewerId && (
             <div className="mt-3 flex flex-wrap items-start gap-2">
               <FollowButton targetId={id} initialFollowing={viewerFollows} />
