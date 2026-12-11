@@ -31,10 +31,26 @@ export const FEED_LIST_SELECT = {
   feedTags: { select: { tag: { select: { name: true, slug: true } } } },
 } as const;
 
-// FTS5 trigram은 3자 이상 토큰만 색인/매치한다. 공백 분리 후 길이 ≥3 토큰만 채택.
+// 검색 입력 상한. 검색은 누구나 부를 수 있는 서버 액션(무한 스크롤)·URL로 들어와, 수 MB 검색어가
+// 수백 개 토큰의 FTS AND 식이나 본문 전체 LIKE 검색이 돼 단일 SQLite 연결을 붙잡을 수 있었다.
+export const MAX_SEARCH_QUERY = 100; // 글자
+export const MAX_SEARCH_TOKENS = 8; // FTS 토큰
+const MAX_SKIP = 10_000; // 무한 스크롤 위치 상한(이 너머는 빈 결과)
+
+// 페이지 위치: 음수·소수·NaN은 처음부터, 상한 너머는 상한으로.
+export function safeSkip(skip: unknown): number {
+  return Number.isInteger(skip) && (skip as number) >= 0
+    ? Math.min(skip as number, MAX_SKIP)
+    : 0;
+}
+
+// FTS5 trigram은 3자 이상 토큰만 색인/매치한다. 공백 분리 후 길이 ≥3 토큰만 채택(앞에서부터 상한까지).
 // 적격 토큰이 없으면 null → 호출부가 기존 contains 경로로 폴백(2자 등 짧은 검색 보존).
 function ftsTokens(term: string): string[] | null {
-  const toks = term.split(/\s+/).filter((t) => t.length >= 3);
+  const toks = term
+    .split(/\s+/)
+    .filter((t) => t.length >= 3)
+    .slice(0, MAX_SEARCH_TOKENS);
   return toks.length ? toks : null;
 }
 
@@ -85,7 +101,7 @@ async function withSnippets<T extends { id: string }>(
 // 제목/내용/요약 부분일치 최신순. take+1로 다음 페이지 존재(hasMore)를 추가 쿼리 없이 판단.
 export async function searchFeeds({
   q = "",
-  skip = 0,
+  skip: rawSkip = 0,
   take = FEED_PAGE_SIZE,
   role,
   author,
@@ -103,7 +119,8 @@ export async function searchFeeds({
   tag?: string; // 태그 slug 필터
   sort?: "latest" | "popular"; // 미전달=현행(FTS 관련도순·그 외 최신순), latest=최신순, popular=조회수순
 }) {
-  const term = q.trim();
+  const term = q.trim().slice(0, MAX_SEARCH_QUERY);
+  const skip = safeSkip(rawSkip);
   const baseWhere = {
     ...visibleFeedWhere(role), // 게시·미숨김·뷰어 가시 범위
     ...authorScopeWhere(author),

@@ -230,3 +230,58 @@ describe("요청 제한·인자 정규화", () => {
     });
   });
 });
+
+describe("반응·수정 요청 한도(회원당)", () => {
+  // 토글·수정마다 쓰기 + 캐시 무효화 + 그 글을 보는 모든 뷰어에게 실시간 이벤트가 나가, 한 회원이 연타하면
+  // 다른 뷰어 화면이 이벤트로 넘치고 DB 쓰기가 몰렸다.
+  test("좋아요·반응은 합쳐서 한도까지만 처리, 넘으면 조용히 무시", async () => {
+    actor.mockResolvedValue(member());
+    vi.mocked(getReadableFeed).mockResolvedValue({
+      id: "feed-db",
+      slug: "s",
+    } as never);
+    vi.mocked(getReadableCommentFeed).mockResolvedValue({
+      id: "feed-db",
+      slug: "s",
+    } as never);
+    vi.mocked(toggleLike).mockClear();
+    vi.mocked(toggleCommentReaction).mockClear();
+    const { limit } = ACTION_LIMITS.react;
+    for (let i = 0; i < limit; i++)
+      if (i % 2) await A.toggleLikeAction("f", "s");
+      else await A.toggleCommentReactionAction("c", "f", "s", "👍");
+    await A.toggleLikeAction("f", "s");
+    await A.toggleCommentReactionAction("c", "f", "s", "👍");
+    expect(
+      vi.mocked(toggleLike).mock.calls.length +
+        vi.mocked(toggleCommentReaction).mock.calls.length,
+    ).toBe(limit);
+  });
+
+  test("댓글 수정은 한도를 넘으면 안내", async () => {
+    actor.mockResolvedValue(member());
+    vi.mocked(getReadableCommentFeed).mockResolvedValue({
+      id: "feed-db",
+      slug: "s",
+    } as never);
+    vi.mocked(editComment).mockClear();
+    const { limit } = ACTION_LIMITS.commentEdit;
+    for (let i = 0; i < limit; i++)
+      await A.editCommentAction("c", "f", "s", "내용");
+    expect(await A.editCommentAction("c", "f", "s", "내용")).toEqual({
+      error: TOO_MANY_REQUESTS,
+    });
+    expect(editComment).toHaveBeenCalledTimes(limit);
+  });
+
+  test("다른 회원의 한도는 따로", async () => {
+    vi.mocked(getReadableFeed).mockResolvedValue({
+      id: "feed-db",
+      slug: "s",
+    } as never);
+    actor.mockResolvedValue(member());
+    vi.mocked(toggleLike).mockClear();
+    await A.toggleLikeAction("f", "s");
+    expect(toggleLike).toHaveBeenCalledTimes(1);
+  });
+});

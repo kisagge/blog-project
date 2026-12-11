@@ -1,6 +1,10 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { listableVisibilities, type ViewerRole } from "@/lib/visibility";
+import {
+  checkAccess,
+  listableVisibilities,
+  type ViewerRole,
+} from "@/lib/visibility";
 import type { Visibility } from "@/lib/visibility";
 
 // 관리자용: 전체(공개 범위 무관).
@@ -65,4 +69,19 @@ export async function reorderFeatured(orderedIds: string[]) {
       prisma.dfCharacter.update({ where: { id }, data: { sortOrder: i } }),
     ),
   );
+}
+
+// 조회 기록용: 뷰어가 상세를 볼 수 있는 캐릭터만(상세 페이지와 같은 게이트). 비공개·회원공개 캐릭터의
+// 조회수를 아무나 올리지 못하게. 없거나 볼 수 없으면 null.
+export async function getReadableDfCharacter(
+  id: string,
+  role: ViewerRole,
+): Promise<{ id: string } | null> {
+  const c = await prisma.dfCharacter.findUnique({
+    where: { id },
+    select: { id: true, visibility: true },
+  });
+  return c && checkAccess(c.visibility as Visibility, role) === "ok"
+    ? { id: c.id }
+    : null;
 }

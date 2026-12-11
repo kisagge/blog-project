@@ -10,11 +10,13 @@ vi.mock("@/lib/views", () => ({
 }));
 vi.mock("@/lib/dal", () => ({ getViewerRole: vi.fn(async () => "anon") }));
 vi.mock("@/lib/feed-access", () => ({ getReadableFeed: vi.fn() }));
+vi.mock("@/lib/df-characters", () => ({ getReadableDfCharacter: vi.fn() }));
 vi.mock("@/lib/client-ip", () => ({ getClientIp: vi.fn() }));
 
 import { POST } from "@/app/api/view/route";
 import { trackDfView, trackFeedView, trackSiteVisit } from "@/lib/views";
 import { getReadableFeed } from "@/lib/feed-access";
+import { getReadableDfCharacter } from "@/lib/df-characters";
 import { getClientIp } from "@/lib/client-ip";
 import { ACTION_LIMITS } from "@/lib/rate-limit";
 
@@ -29,6 +31,7 @@ const post = (body: unknown) =>
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(getReadableFeed).mockResolvedValue({ id: "db-f1", slug: "s" });
+  vi.mocked(getReadableDfCharacter).mockResolvedValue({ id: "d1" });
 });
 
 describe("POST /api/view", () => {
@@ -47,6 +50,14 @@ describe("POST /api/view", () => {
     vi.mocked(getReadableFeed).mockResolvedValue(null);
     await post({ type: "feed", id: "private" });
     expect(trackFeedView).toHaveBeenCalledTimes(1);
+  });
+
+  test("던파: 상세와 같은 접근 게이트를 통과한 캐릭터만(비공개·회원공개 캐릭터 조회수 조작 방지)", async () => {
+    vi.mocked(getClientIp).mockResolvedValue("ip-df");
+    vi.mocked(getReadableDfCharacter).mockResolvedValue(null);
+    await post({ type: "df", id: "secret" });
+    expect(trackDfView).not.toHaveBeenCalled();
+    expect(getReadableDfCharacter).toHaveBeenCalledWith("secret", "anon");
   });
 
   test("형식이 틀린 본문은 400", async () => {
