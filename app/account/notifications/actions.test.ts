@@ -12,6 +12,17 @@ import { setNotificationPrefs } from "@/lib/notifications";
 import { formData } from "@/test/helpers";
 
 describe("updateNotificationPrefsAction", () => {
+  test("블로그 새 글 체크도 저장", async () => {
+    await updateNotificationPrefsAction(
+      undefined,
+      formData({ onSitePost: "on" }),
+    );
+    expect(setNotificationPrefs).toHaveBeenLastCalledWith(
+      "u1",
+      expect.objectContaining({ onSitePost: true, onReply: false }),
+    );
+  });
+
   test("체크된 항목만 켜짐(팔로우한 회원의 새 글 포함)", async () => {
     await updateNotificationPrefsAction(
       undefined,
@@ -23,6 +34,7 @@ describe("updateNotificationPrefsAction", () => {
       onMention: false,
       onFollow: false,
       onFollowedPost: true,
+      onSitePost: false, // 체크하지 않음
     });
   });
 });

@@ -17,6 +17,7 @@ import { logAudit } from "@/lib/audit";
 import { swallow } from "@/lib/log";
 import { isUniqueViolation } from "@/lib/prisma-errors";
 import { closeReportsFor } from "@/lib/reports";
+import { announceSitePostsLater } from "@/lib/notifications";
 import { bodyChanged } from "@/lib/feed-dates";
 import { restoreRevision, snapshotRevision } from "@/lib/revisions";
 import { isVisibility, type Visibility } from "@/lib/visibility";
@@ -95,6 +96,7 @@ export async function createFeed(
         ? `글 예약 작성: ${parsed.data.title} (${parsed.data.scheduledAt})`
         : `글 작성: ${parsed.data.title}`,
   });
+  announceSitePostsLater(); // 바로 게시했으면 회원에게 새 글 알림(한 번만)
   revalidateFeed();
   redirect("/admin");
 }
@@ -181,6 +183,7 @@ export async function updateFeed(
     targetId: id,
     summary: `글 수정: ${parsed.data.title}${RELEASE_NOTE[release.kind](scheduledAt)}`,
   });
+  announceSitePostsLater(); // 초안에서 게시했거나 공개 범위가 넓어졌으면 새 글 알림(이미 알린 글은 다시 안 감)
   revalidateFeed();
   redirect("/admin");
 }
@@ -200,6 +203,7 @@ export async function publishNowAction(formData: FormData) {
       targetId: id,
       summary: `즉시 발행: ${await feedLabel(id)}`,
     });
+    announceSitePostsLater();
     revalidateFeed();
   }
 }

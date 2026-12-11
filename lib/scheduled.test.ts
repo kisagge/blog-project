@@ -130,3 +130,23 @@ describe("decideRelease (순수 — 발행 전 관리자 글 편집)", () => {
     expect(s.decideRelease("publish-all", "", now)).toEqual({ kind: "keep" });
   });
 });
+
+describe("예약 발행 → 블로그 새 글 알림", () => {
+  test("예약 시각에 게시된 관리자 글은 회원에게 한 번 알림", async () => {
+    const reader = await makeUser(prisma, { nickname: "구독자" });
+    const due = await makeFeed(prisma, {
+      title: "예약 글",
+      status: "draft",
+      visibility: "members",
+      scheduledAt: past,
+    });
+    await s.publishDueFeeds(new Date("2026-06-23T00:00:00Z"));
+    const notes = await prisma.notification.findMany({
+      where: { userId: reader.id },
+    });
+    expect(notes.map((n) => n.body)).toContain("새 글: '예약 글'");
+    expect(notes.find((n) => n.body === "새 글: '예약 글'")?.url).toBe(
+      `/feed/${due.slug}`,
+    );
+  });
+});
