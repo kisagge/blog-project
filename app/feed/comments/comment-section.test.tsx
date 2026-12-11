@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { screen, within } from "@testing-library/react";
 import { renderFeed } from "@/test/render-feed";
 import { act } from "react";
@@ -136,6 +136,17 @@ describe("CommentSection 삭제 확인 대화상자", () => {
 });
 
 describe("CommentSection 링크로 연 댓글(첫 페이지 밖)", () => {
+  // jsdom엔 scrollIntoView가 없다 — 대상 스크롤을 확인할 수 있게 대역으로(테스트가 끝난 뒤 남는 오류 방지)
+  const scrolled: string[] = [];
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+  });
+  afterAll(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  });
+
   // 댓글이 많은 글에서 알림·프로필의 댓글 링크(?c=)가 첫 페이지 밖이면 "찾을 수 없는 댓글"이 떴다.
   // 서버가 그 댓글의 스레드를 따로 넘겨 주면 목록 위에 보여 준다.
   function renderPinned(items: CommentNode[], pinned: CommentNode, total = 40) {
@@ -155,12 +166,16 @@ describe("CommentSection 링크로 연 댓글(첫 페이지 밖)", () => {
     );
   }
 
-  test("목록 위 '링크로 연 댓글' 영역에 스레드(상위+답글)를 보여 줌", () => {
+  test("목록 위 '링크로 연 댓글' 영역에 스레드(상위+답글)를 보여 주고 대상으로 스크롤", async () => {
     renderPinned([node("a")], node("old", { replies: [node("r1")] }));
     const region = screen.getByRole("region", { name: "링크로 연 댓글" });
     expect(region).toHaveTextContent("내용 old");
     expect(region).toHaveTextContent("내용 r1");
     expect(document.getElementById("comment-r1")).not.toBeNull();
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+    });
+    expect(scrolled).toContain("comment-r1"); // 링크 대상(답글)으로 스크롤
     expect(
       screen.queryByText("삭제되었거나 찾을 수 없는 댓글입니다."),
     ).toBeNull();
