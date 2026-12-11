@@ -15,6 +15,9 @@ import {
   applyLikeCount,
   applyReaction,
   appendLoaded,
+  applyBoth,
+  unpinIfLoaded,
+  type PinnedTree,
 } from "./merge";
 import {
   deleteCommentAction,
@@ -33,6 +36,7 @@ export default function CommentSection({
   initialItems,
   initialTotal,
   initialHighlightId,
+  initialPinned,
   mutedUserIds = [],
 }: {
   feedId: string;
@@ -45,14 +49,17 @@ export default function CommentSection({
   initialItems: CommentNode[];
   initialTotal: number;
   initialHighlightId?: string;
+  // 댓글 링크(?c=)가 첫 페이지 밖일 때 서버가 따로 불러온 그 스레드(목록 위 "링크로 연 댓글")
+  initialPinned?: CommentNode | null;
   mutedUserIds?: string[]; // 뷰어가 숨긴 회원 — 그 댓글은 접어서 표시
 }) {
-  // items + total을 한 상태로 묶어 merge 헬퍼(낙관적·SSE 공용)가 원자적으로 갱신.
-  const [tree, setTree] = useState({
+  // items + total + 고정 스레드를 한 상태로 묶어 merge 헬퍼(낙관적·SSE 공용)가 원자적으로 갱신.
+  const [tree, setTree] = useState<PinnedTree>({
     items: initialItems,
     total: initialTotal,
+    pinned: initialPinned ? [initialPinned] : [],
   });
-  const { items, total } = tree;
+  const { items, total, pinned } = tree;
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [loadingMore, startMore] = useTransition();
   const [, startDelete] = useTransition();
@@ -96,7 +103,13 @@ export default function CommentSection({
       // 리페치 await 중 도착한 라이브 이벤트가 직후 결과로 덮일 수 있으나(창이 짧음),
       // 다음 이벤트/재접속/더보기로 자가복구 — 기존 v1 한계와 동급으로 수용.
       void resyncCommentsAction(feedId, sort, items.length).then((page) =>
-        setTree({ items: page.items, total: page.total }),
+        setTree((t) =>
+          unpinIfLoaded({
+            items: page.items,
+            total: page.total,
+            pinned: t.pinned,
+          }),
+        ),
       );
       return;
     }
@@ -104,14 +117,21 @@ export default function CommentSection({
     if (ev.kind === "feedLike" || ev.kind === "feedReaction") return;
     setTree((t) => {
       if (ev.kind === "created")
-        return applyCreated(t.items, t.total, ev.parentId, ev.node);
+        // 새 상위 댓글은 목록에만, 답글은 부모가 있는 쪽(목록 또는 고정 스레드)에
+        return applyBoth(
+          t,
+          (i, n) => applyCreated(i, n, ev.parentId, ev.node),
+          { pinned: ev.parentId !== null },
+        );
       if (ev.kind === "edited")
-        return applyEdited(t.items, t.total, ev.id, ev.content);
+        return applyBoth(t, (i, n) => applyEdited(i, n, ev.id, ev.content));
       if (ev.kind === "likeCount")
-        return applyLikeCount(t.items, t.total, ev.id, ev.count);
+        return applyBoth(t, (i, n) => applyLikeCount(i, n, ev.id, ev.count));
       if (ev.kind === "reaction")
-        return applyReaction(t.items, t.total, ev.id, ev.emoji, ev.count);
-      return applyDeleted(t.items, t.total, ev.id);
+        return applyBoth(t, (i, n) =>
+          applyReaction(i, n, ev.id, ev.emoji, ev.count),
+        );
+      return applyBoth(t, (i, n) => applyDeleted(i, n, ev.id));
     });
   });
 
@@ -121,17 +141,21 @@ export default function CommentSection({
 
   // 본인 작성분: 트리에 병합 + 해당 댓글로 스크롤.
   function onCreatedTop(comment: CommentNode) {
-    setTree((t) => applyCreated(t.items, t.total, null, comment));
+    setTree((t) =>
+      applyBoth(t, (i, n) => applyCreated(i, n, null, comment), {
+        pinned: false,
+      }),
+    );
     focusAfterRender(comment.id);
   }
 
   function onCreatedReply(parentId: string, reply: CommentNode) {
-    setTree((t) => applyCreated(t.items, t.total, parentId, reply));
+    setTree((t) => applyBoth(t, (i, n) => applyCreated(i, n, parentId, reply)));
     focusAfterRender(reply.id);
   }
 
   function onEdited(id: string, content: string) {
-    setTree((t) => applyEdited(t.items, t.total, id, content));
+    setTree((t) => applyBoth(t, (i, n) => applyEdited(i, n, id, content)));
   }
 
   function requestDelete(id: string) {
@@ -145,7 +169,7 @@ export default function CommentSection({
     if (!id) return;
     deleteIdRef.current = null;
 
-    setTree((t) => applyDeleted(t.items, t.total, id));
+    setTree((t) => applyBoth(t, (i, n) => applyDeleted(i, n, id)));
     startDelete(() => deleteCommentAction(id, feedId, slug));
     show("댓글이 삭제되었습니다.", "success");
   }
@@ -154,10 +178,13 @@ export default function CommentSection({
     startMore(async () => {
       const res = await loadMoreCommentsAction(feedId, sort, items.length);
       // 실시간으로 이미 들어온 댓글이 다음 페이지에 중복으로 올 수 있어 dedup.
-      setTree((t) => ({
-        items: appendLoaded(t.items, res.items),
-        total: res.total,
-      }));
+      setTree((t) =>
+        unpinIfLoaded({
+          items: appendLoaded(t.items, res.items),
+          total: res.total,
+          pinned: t.pinned,
+        }),
+      );
     });
   }
 
@@ -183,6 +210,40 @@ export default function CommentSection({
           onCreated={onCreatedTop}
         />
       </div>
+
+      {pinned.length > 0 && (
+        // 링크(알림·프로필)로 연 댓글이 아직 불러온 목록 밖 — 그 스레드만 먼저 보여 준다.
+        <section
+          aria-labelledby="pinned-comment-title"
+          className="mb-6 rounded-lg border border-amber-300/60 p-3 dark:border-amber-400/30"
+        >
+          <h3
+            id="pinned-comment-title"
+            className="mb-2 text-xs font-medium text-zinc-500"
+          >
+            링크로 연 댓글
+          </h3>
+          <ul className="flex flex-col gap-3">
+            {pinned.map((c) => (
+              <CommentItem
+                key={c.id}
+                node={c}
+                feedId={feedId}
+                slug={slug}
+                canParticipate={canParticipate}
+                actorUserId={actorUserId}
+                isAdmin={isAdmin}
+                linkAuthors={linkAuthors}
+                highlightId={highlightId}
+                initialHighlightId={initialHighlightId}
+                onRequestDelete={requestDelete}
+                onCreatedReply={onCreatedReply}
+                onEdited={onEdited}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
 
       {items.length === 0 ? (
         <p className="text-sm text-zinc-500">첫 댓글을 남겨보세요.</p>

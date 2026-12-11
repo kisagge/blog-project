@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/app/generated/prisma/client";
 import { CommentSchema } from "@/lib/validation";
 import { getReactionSummaries } from "@/lib/comment-reactions";
 import type { ReactionSummary } from "@/lib/reactions";
@@ -180,6 +181,16 @@ export async function getFeedComments(
     }),
   ]);
 
+  return { items: await buildTree(topRows, viewerUserId), total };
+}
+
+type NodeRow = Prisma.CommentGetPayload<{ select: typeof NODE_SELECT }>;
+
+// 상위 댓글 행 → 트리(각 상위에 대댓글 시간순 동봉 + 뷰어 좋아요·리액션). 목록·링크 스레드 공용.
+async function buildTree(
+  topRows: NodeRow[],
+  viewerUserId?: string,
+): Promise<CommentNode[]> {
   const topIds = topRows.map((t) => t.id);
   const replyRows = topIds.length
     ? await prisma.comment.findMany({
@@ -212,7 +223,37 @@ export async function getFeedComments(
       .get(r.parentId!)
       ?.replies.push({ ...toNode(r, likedIds, reactionsById), replies: [] });
   }
-  return { items, total };
+  return items;
+}
+
+// 댓글 링크(?c=)가 가리키는 스레드(상위 댓글 + 답글). 글 화면은 정렬 기준 첫 페이지만 불러와,
+// 댓글이 많은 글에선 알림·프로필의 링크가 첫 페이지 밖이라 "찾을 수 없는 댓글"이 떴다 → 첫 페이지에
+// 없으면 그 스레드를 따로 불러와 목록 위에 보여 준다. 이미 있거나 이 글의 댓글이 아니면(다른 글 댓글이
+// 섞이지 않게) null. 숨김·삭제 댓글은 목록과 같은 기준(본문 비움).
+export async function linkedCommentThread(
+  feedId: string,
+  loaded: CommentNode[],
+  commentId: string | undefined,
+  viewerUserId?: string,
+): Promise<CommentNode | null> {
+  if (!commentId) return null;
+  if (
+    loaded.some(
+      (t) => t.id === commentId || t.replies.some((r) => r.id === commentId),
+    )
+  )
+    return null;
+  const c = await prisma.comment.findFirst({
+    where: { id: commentId, feedId },
+    select: { id: true, parentId: true },
+  });
+  if (!c) return null;
+  const root = await prisma.comment.findUnique({
+    where: { id: c.parentId ?? c.id },
+    select: NODE_SELECT,
+  });
+  if (!root) return null;
+  return (await buildTree([root], viewerUserId))[0] ?? null;
 }
 
 type DelResult = { ok: true } | { ok: false; error: string };
