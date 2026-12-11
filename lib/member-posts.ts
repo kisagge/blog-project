@@ -8,6 +8,7 @@ import { FEED_LATEST_ORDER } from "@/lib/feeds";
 import type { ValueResult } from "@/lib/result";
 import { notifyFollowersNewPost } from "@/lib/notifications";
 import { swallow } from "@/lib/log";
+import { closeReportsFor } from "@/lib/reports";
 
 // 회원 글 가드.
 export const DRAFT_LIMIT = 3; // 회원당 동시 임시저장 최대 개수
@@ -81,6 +82,7 @@ export async function listMyPosts(userId: string) {
       title: true,
       viewCount: true,
       publishedAt: true,
+      hiddenAt: true, // 신고로 가려진 글은 목록에서 링크 대신 "가려짐"(상세는 작성자도 열 수 없음)
     },
   });
 }
@@ -115,6 +117,7 @@ export async function getMyPost(userId: string, id: string) {
       content: true,
       status: true,
       slug: true,
+      hiddenAt: true,
       feedTags: { select: { tag: { select: { name: true } } } },
     },
   });
@@ -123,12 +126,22 @@ export async function getMyPost(userId: string, id: string) {
 type Input = { title: string; content: string; tags?: string };
 
 const NOT_FOUND = "글을 찾을 수 없습니다.";
+// 신고로 가려진 글은 작성자가 고칠 수 없다 — 고쳐서 다시 판단을 받으려는 우회를 막는다(관리자가 해제할 때까지).
+export const HIDDEN_POST_ERROR =
+  "신고 검토로 가려진 글은 수정할 수 없습니다. 관리자가 해제하면 다시 수정할 수 있어요.";
 
 // 본인 글 1건(남의 글·없는 id는 null — 존재 여부를 구분해 드러내지 않음).
 function findOwnPost(userId: string, id: string) {
   return prisma.feed.findFirst({
     where: { id, authorId: userId },
-    select: { id: true, slug: true, status: true, title: true, content: true },
+    select: {
+      id: true,
+      slug: true,
+      status: true,
+      title: true,
+      content: true,
+      hiddenAt: true,
+    },
   });
 }
 
@@ -169,6 +182,13 @@ export async function saveDraft(
   if (input.id) {
     const row = await findOwnPost(userId, input.id);
     if (!row) return { ok: false, error: NOT_FOUND };
+    if (row.hiddenAt) return { ok: false, error: HIDDEN_POST_ERROR };
+    // 게시된 글을 임시저장 경로로 고치면 수정 표시(editedAt) 없이 바뀌었다 — 게시 글 수정은 게시(저장)로만.
+    if (row.status !== "draft")
+      return {
+        ok: false,
+        error: "게시된 글은 임시저장할 수 없습니다. '저장'으로 수정해 주세요.",
+      };
     await prisma.feed.update({
       where: { id: row.id },
       data: { title: input.title, content: input.content },
@@ -214,6 +234,7 @@ export async function publishPost(
   }
   const row = await findOwnPost(userId, input.id);
   if (!row) return { ok: false, error: NOT_FOUND };
+  if (row.hiddenAt) return { ok: false, error: HIDDEN_POST_ERROR };
   const next = { title: input.title, content: input.content };
   if (row.status === "published") {
     await prisma.feed.update({
@@ -246,6 +267,15 @@ export async function deleteMyPost(
 ): Promise<ValueResult<undefined>> {
   const row = await findOwnPost(userId, id);
   if (!row) return { ok: false, error: NOT_FOUND };
+  // 글과 함께 지워지는 댓글(Cascade)의 대기 신고도 닫는다 — 대상이 없어 처리할 수 없으니.
+  const commentIds = (
+    await prisma.comment.findMany({
+      where: { feedId: row.id },
+      select: { id: true },
+    })
+  ).map((c) => c.id);
   await prisma.feed.delete({ where: { id: row.id } });
+  await closeReportsFor("feed", [row.id]);
+  await closeReportsFor("comment", commentIds);
   return { ok: true, value: undefined };
 }

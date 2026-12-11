@@ -70,20 +70,41 @@ export default async function MyPostsPage() {
                 key={p.id}
                 className="flex items-center justify-between gap-3 rounded border border-black/[.08] px-3 py-2 dark:border-white/[.145]"
               >
-                <Link
-                  href={`/feed/${p.slug}`}
-                  className="min-w-0 flex-1 truncate text-sm hover:underline"
-                >
-                  {p.title}
-                </Link>
-                <span className="flex shrink-0 items-center gap-2 text-sm text-zinc-500">
-                  <span>조회 {p.viewCount.toLocaleString()}</span>
+                {p.hiddenAt ? (
+                  // 신고로 가려진 글은 상세를 작성자도 열 수 없고 수정도 막혀 있다 — 링크 대신 상태와 이유를 보인다.
+                  <span className="min-w-0 flex-1 text-sm">
+                    <span className="block truncate text-zinc-500">
+                      {p.title}
+                    </span>
+                    <span className="text-xs text-zinc-500">
+                      신고 검토로 가려져 다른 회원에게 보이지 않아요. 관리자가
+                      해제하면 다시 보입니다.
+                    </span>
+                  </span>
+                ) : (
                   <Link
-                    href={`/account/posts/${p.id}/edit`}
-                    className="text-zinc-600 hover:underline dark:text-zinc-300"
+                    href={`/feed/${p.slug}`}
+                    className="min-w-0 flex-1 truncate text-sm hover:underline"
                   >
-                    수정
+                    {p.title}
                   </Link>
+                )}
+                <span className="flex shrink-0 items-center gap-2 text-sm text-zinc-500">
+                  {p.hiddenAt ? (
+                    <span className="rounded bg-zinc-200 px-1.5 py-0.5 text-xs font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                      가려짐
+                    </span>
+                  ) : (
+                    <>
+                      <span>조회 {p.viewCount.toLocaleString()}</span>
+                      <Link
+                        href={`/account/posts/${p.id}/edit`}
+                        className="text-zinc-600 hover:underline dark:text-zinc-300"
+                      >
+                        수정
+                      </Link>
+                    </>
+                  )}
                   <DeletePostButton id={p.id} title={p.title} kind="post" />
                 </span>
               </li>

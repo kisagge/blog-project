@@ -14,19 +14,32 @@ type CreateResult =
   | { ok: true; created: boolean; firstForTarget: boolean }
   | { ok: false; error: string };
 
-// 신고 적재. 대상 존재·본인 아님·미숨김·회원 콘텐츠 확인 후 중복 무시 적재.
+// 신고 당시 내용(관리자 큐 비교용). 글은 제목 + 본문 앞부분.
+const SNAPSHOT_MAX = 2000;
+export function reportSnapshot(
+  t: { content: string } | { title: string; content: string },
+): string {
+  const text = "title" in t ? `${t.title}\n\n${t.content}` : t.content;
+  return text.slice(0, SNAPSHOT_MAX);
+}
+
+// 신고 적재. 대상 존재·본인 아님·미숨김·회원 콘텐츠 확인 후 적재(신고 당시 내용 함께).
 // created=false면 같은 회원의 중복 신고, firstForTarget면 이 대상의 첫 신고(알림 판단용).
+// 같은 회원이 이미 신고했어도 그 신고가 처리(기각·숨김 후 해제)된 뒤 내용이 바뀌었으면 다시 대기로 연다 —
+// 신고되면 무난하게 고쳐 기각을 받고 원래대로 되돌리는 수법을 막는다(예전엔 재신고가 조용히 무시됐다).
 export async function createReport(input: CreateInput): Promise<CreateResult> {
   const { reporterId, targetType, targetId, reason, detail } = input;
 
   // 대상별 작성자·숨김 여부 확인(회원 콘텐츠만 신고 가능 — 관리자 콘텐츠 제외).
   let ownerId: string | null;
   let hidden: boolean;
+  let snapshot: string;
   if (targetType === "comment") {
     const c = await prisma.comment.findUnique({
       where: { id: targetId },
       select: {
         userId: true,
+        content: true,
         hiddenAt: true,
         deletedAt: true,
         user: { select: { role: true } },
@@ -38,43 +51,60 @@ export async function createReport(input: CreateInput): Promise<CreateResult> {
       return { ok: false, error: "신고할 수 없는 콘텐츠입니다." };
     ownerId = c.userId;
     hidden = c.hiddenAt !== null;
+    snapshot = reportSnapshot(c);
   } else {
     const f = await prisma.feed.findUnique({
       where: { id: targetId },
-      select: { authorId: true, hiddenAt: true },
+      select: { authorId: true, hiddenAt: true, title: true, content: true },
     });
     // 회원 글(authorId 존재)만 신고 대상. 관리자 글은 제외.
     if (!f || !f.authorId)
       return { ok: false, error: "대상을 찾을 수 없습니다." };
     ownerId = f.authorId;
     hidden = f.hiddenAt !== null;
+    snapshot = reportSnapshot(f);
   }
 
   if (ownerId === reporterId)
     return { ok: false, error: "본인 콘텐츠는 신고할 수 없습니다." };
   if (hidden) return { ok: false, error: "이미 가려진 콘텐츠입니다." };
 
-  // 중복 신고는 unique 제약(targetType,targetId,reporterId) 위반 → 무시(created=false).
+  const data = { reason, detail: detail?.trim() || null, snapshot };
+  // 이 대상의 첫 pending 신고면 관리자 알림 1회만(브리게이딩 스팸 완화).
+  const opened = async () => ({
+    ok: true as const,
+    created: true,
+    firstForTarget:
+      (await prisma.report.count({
+        where: { targetType, targetId, status: "pending" },
+      })) === 1,
+  });
   try {
     await prisma.report.create({
-      data: {
-        reporterId,
-        targetType,
-        targetId,
-        reason,
-        detail: detail?.trim() || null,
-      },
+      data: { reporterId, targetType, targetId, ...data },
     });
-    // 이 대상의 첫 pending 신고면 관리자 알림 1회만(브리게이딩 스팸 완화).
-    const pendingCount = await prisma.report.count({
-      where: { targetType, targetId, status: "pending" },
-    });
-    return { ok: true, created: true, firstForTarget: pendingCount === 1 };
+    return opened();
   } catch (e) {
-    if ((e as { code?: string }).code === "P2002")
-      return { ok: true, created: false, firstForTarget: false };
-    throw e;
+    if ((e as { code?: string }).code !== "P2002") throw e;
   }
+  // 같은 회원의 기존 신고(unique). 처리된 뒤 내용이 바뀌었으면 다시 대기로, 아니면 무시.
+  const reopened = await prisma.report.updateMany({
+    where: {
+      targetType,
+      targetId,
+      reporterId,
+      status: { not: "pending" },
+      OR: [{ snapshot: null }, { snapshot: { not: snapshot } }],
+    },
+    data: {
+      ...data,
+      status: "pending",
+      resolvedAt: null,
+      createdAt: new Date(),
+    },
+  });
+  if (reopened.count === 1) return opened();
+  return { ok: true, created: false, firstForTarget: false };
 }
 
 export type ReportQueueItem = {
@@ -88,6 +118,8 @@ export type ReportQueueItem = {
   reasons: ReportReason[];
   firstReportedAt: string; // ISO
   hidden: boolean;
+  reportedText: string | null; // 가장 이른 대기 신고의 당시 내용(도입 전 신고는 null)
+  editedSinceReport: boolean; // 신고 뒤 내용이 바뀜 — 관리자가 원래 내용으로 판단하게
 };
 
 // ── 신고 대상(댓글·회원 글) 공용 로드·요약 ──
@@ -102,6 +134,7 @@ const COMMENT_TARGET_SELECT = {
 const FEED_TARGET_SELECT = {
   id: true,
   title: true,
+  content: true,
   slug: true,
   hiddenAt: true,
   authorId: true,
@@ -175,7 +208,13 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
   const pend = await prisma.report.findMany({
     where: { status: "pending" },
     orderBy: { createdAt: "asc" },
-    select: { targetType: true, targetId: true, reason: true, createdAt: true },
+    select: {
+      targetType: true,
+      targetId: true,
+      reason: true,
+      createdAt: true,
+      snapshot: true,
+    },
   });
   if (pend.length === 0) return [];
 
@@ -186,6 +225,7 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
     count: number;
     reasons: Set<ReportReason>;
     firstReportedAt: Date;
+    snapshot: string | null;
   };
   const byKey = new Map<string, Agg>();
   for (const r of pend) {
@@ -201,6 +241,7 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
         count: 1,
         reasons: new Set([r.reason as ReportReason]),
         firstReportedAt: r.createdAt,
+        snapshot: r.snapshot,
       });
     }
   }
@@ -242,6 +283,9 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
       reasons: [...a.reasons],
       firstReportedAt: a.firstReportedAt.toISOString(),
       hidden: (c ?? f)!.hiddenAt !== null,
+      reportedText: a.snapshot,
+      editedSinceReport:
+        a.snapshot !== null && a.snapshot !== reportSnapshot((c ?? f)!),
     });
   }
   // 신고 많은 순 → 오래된 순.
@@ -293,13 +337,71 @@ export async function dismissReports(
   });
 }
 
-// 관리자 탭 배지: pending 신고가 걸린 고유 대상 수.
-export async function countPendingReportTargets(): Promise<number> {
-  const groups = await prisma.report.groupBy({
+// 대상이 지워졌을 때 그 대상의 대기 신고를 닫는다(기각 처리). 예전엔 남아서 관리자 배지가 영원히 틀렸다.
+export async function closeReportsFor(
+  targetType: ReportTargetType,
+  targetIds: string[],
+): Promise<number> {
+  if (targetIds.length === 0) return 0;
+  const { count } = await prisma.report.updateMany({
+    where: { targetType, targetId: { in: targetIds }, status: "pending" },
+    data: { status: "dismissed", resolvedAt: new Date() },
+  });
+  return count;
+}
+
+// 대기 신고가 걸린 대상 중 더는 없는 것(완전 삭제·삭제 표시된 댓글, 지워진 글). 대상별 키 "type:id".
+async function goneTargets(
+  groups: { targetType: string; targetId: string }[],
+): Promise<Set<string>> {
+  const ids = (t: string) =>
+    groups.filter((g) => g.targetType === t).map((g) => g.targetId);
+  const [comments, feeds] = await Promise.all([
+    prisma.comment.findMany({
+      where: { id: { in: ids("comment") }, deletedAt: null },
+      select: { id: true },
+    }),
+    prisma.feed.findMany({
+      where: { id: { in: ids("feed") } },
+      select: { id: true },
+    }),
+  ]);
+  const alive = new Set([
+    ...comments.map((c) => `comment:${c.id}`),
+    ...feeds.map((f) => `feed:${f.id}`),
+  ]);
+  return new Set(
+    groups
+      .map((g) => `${g.targetType}:${g.targetId}`)
+      .filter((k) => !alive.has(k)),
+  );
+}
+
+function pendingTargetGroups() {
+  return prisma.report.groupBy({
     by: ["targetType", "targetId"],
     where: { status: "pending" },
   });
-  return groups.length;
+}
+
+// 관리자 탭 배지: pending 신고가 걸린 고유 대상 수(지워진 대상 제외 — 처리할 수 없으니).
+export async function countPendingReportTargets(): Promise<number> {
+  const groups = await pendingTargetGroups();
+  if (groups.length === 0) return 0;
+  return groups.length - (await goneTargets(groups)).size;
+}
+
+// 지워진 대상에 남은 대기 신고를 닫는다(글 삭제로 함께 지워진 댓글, 탈퇴로 지워진 글 등 — 하루 1회 보존 정리).
+// 닫은 신고 수.
+export async function closeOrphanReports(): Promise<number> {
+  const groups = await pendingTargetGroups();
+  if (groups.length === 0) return 0;
+  let closed = 0;
+  for (const key of await goneTargets(groups)) {
+    const [type, id] = key.split(":") as [ReportTargetType, string];
+    closed += await closeReportsFor(type, [id]);
+  }
+  return closed;
 }
 
 // 가려진(hiddenAt) 댓글 + 회원 글 수(신고 탭 라벨용).

@@ -290,6 +290,7 @@ model Report {
   reporterId String              // 신고한 회원(User.id)
   reason     String              // "spam" | "abuse" | "illegal" | "etc"
   detail     String?             // 선택 상세 설명(최대 500자)
+  snapshot   String?             // 신고 당시 내용(댓글 본문 / 글 제목+본문 앞부분) — 신고 뒤 고쳐도 관리자가 원래 내용을 본다. 도입 전 신고는 null
   status     String    @default("pending") // "pending" | "resolved"(숨김 처리) | "dismissed"(기각)
   resolvedAt DateTime?
   createdAt  DateTime  @default(now())

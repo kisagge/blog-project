@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getSession } from "@/lib/dal";
-import { getMyPost } from "@/lib/member-posts";
+import { getMyPost, HIDDEN_POST_ERROR } from "@/lib/member-posts";
 import PostEditor from "../../post-editor";
 
 export const metadata = { title: "글 수정" };
@@ -36,15 +36,22 @@ export default async function EditPostPage({
           </p>
         )}
       </div>
-      <PostEditor
-        post={{
-          id: post.id,
-          title: post.title,
-          content: post.content,
-          status: post.status,
-          tags: post.feedTags.map((ft) => ft.tag.name).join(", "),
-        }}
-      />
+      {post.hiddenAt ? (
+        // 신고로 가려진 글은 수정할 수 없다(저장도 서버에서 거부) — 편집기 대신 이유를 안내.
+        <p role="status" className="text-sm text-zinc-600 dark:text-zinc-300">
+          {HIDDEN_POST_ERROR}
+        </p>
+      ) : (
+        <PostEditor
+          post={{
+            id: post.id,
+            title: post.title,
+            content: post.content,
+            status: post.status,
+            tags: post.feedTags.map((ft) => ft.tag.name).join(", "),
+          }}
+        />
+      )}
     </main>
   );
 }
