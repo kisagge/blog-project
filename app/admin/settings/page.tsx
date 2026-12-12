@@ -6,6 +6,7 @@ import AdminNicknameForm from "./admin-nickname-form";
 import AdminSessionsForm from "./admin-sessions-form";
 import SmtpTestForm from "./smtp-test-form";
 import { smtpStatus } from "@/lib/mailer";
+import { adminPasswordWarnings } from "@/lib/env-check";
 
 export const metadata = { title: "설정 · 관리자" };
 
@@ -16,10 +17,25 @@ export default async function AdminSettingsPage() {
     getAdminNickname(),
   ]);
   const smtp = smtpStatus();
+  const passwordWarnings = adminPasswordWarnings(process.env);
 
   return (
     <section>
       <h1 className="mb-6 text-xl font-semibold tracking-tight">설정</h1>
+      {passwordWarnings.length > 0 && (
+        // 기동은 막지 않고(운영 비밀번호를 미리 확인할 수 없어 배포가 실패할 수 있음) 여기서 알린다.
+        <div
+          role="status"
+          className="mb-6 rounded-lg border border-amber-400/60 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-400/30 dark:bg-amber-950/40 dark:text-amber-200"
+        >
+          <p className="font-medium">관리자 계정 보안</p>
+          {passwordWarnings.map((w) => (
+            <p key={w} className="mt-1">
+              {w}
+            </p>
+          ))}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3 rounded-lg border border-black/[.08] p-4 dark:border-white/[.145]">
         <div className="min-w-0">
           <p className="font-medium">사이트 공개 상태</p>

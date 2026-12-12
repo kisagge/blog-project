@@ -17,6 +17,7 @@ import { logAudit } from "@/lib/audit";
 import { swallow } from "@/lib/log";
 import { isUniqueViolation } from "@/lib/prisma-errors";
 import { closeReportsFor } from "@/lib/reports";
+import { claimSlug, recordSlugChange } from "@/lib/feed-slugs";
 import { announceSitePostsLater } from "@/lib/notifications";
 import { bodyChanged } from "@/lib/feed-dates";
 import { restoreRevision, snapshotRevision } from "@/lib/revisions";
@@ -80,6 +81,7 @@ export async function createFeed(
     // 글·태그·시리즈를 한 트랜잭션으로 — 중간에 실패하면 글도 남지 않는다(예전엔 글만 남고 "slug 중복" 안내).
     createdId = await prisma.$transaction(async (tx) => {
       const feed = await tx.feed.create({ data });
+      await claimSlug(tx, feed.slug); // 다른 글의 옛 주소였다면 이 글이 그 주소를 가진다
       await setFeedTags(feed.id, parseTags(tags ?? ""), tx);
       await assignFeedSeries(feed.id, seriesId || null, tx);
       return feed.id;
@@ -128,6 +130,7 @@ export async function updateFeed(
     where: { id },
     select: {
       status: true,
+      slug: true, // 주소를 바꾸면 옛 주소를 남긴다
       title: true,
       content: true,
       summary: true,
@@ -170,6 +173,8 @@ export async function updateFeed(
           ...releaseData,
         },
       });
+      // 주소를 바꿨으면 옛 주소를 남겨 옛 링크가 새 주소로 이동하게(공유·검색·RSS 링크 보존)
+      if (prev) await recordSlugChange(tx, id, prev.slug, feedData.slug);
       // 태그·시리즈도 같은 트랜잭션 — 어느 단계가 실패해도 수정 전체가 취소된다.
       await setFeedTags(id, parseTags(tags ?? ""), tx);
       await assignFeedSeries(id, seriesId || null, tx);

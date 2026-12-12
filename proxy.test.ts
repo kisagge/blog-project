@@ -74,3 +74,18 @@ describe("proxy 레이트 리밋 버킷", () => {
     expect(res.headers.get("location")).toBe("http://localhost/login");
   });
 });
+
+describe("proxy — 글 상세 쿼리 전달", () => {
+  test("/feed/글 요청엔 원래 쿼리를 x-search로 넘김(레이아웃의 옛 주소 이동이 ?c= 댓글 링크를 유지하게)", async () => {
+    const res = await proxy(req(freshIp(), "document", "/feed/old?c=abc"));
+    expect(res.headers.get("x-middleware-request-x-search")).toBe("?c=abc");
+  });
+
+  test("클라이언트가 보낸 x-search는 덮어씀(위조 불가)", async () => {
+    const r = new NextRequest("http://localhost/feed/x", {
+      headers: { "x-forwarded-for": freshIp(), "x-search": "?c=forged" },
+    });
+    const res = await proxy(r);
+    expect(res.headers.get("x-middleware-request-x-search")).toBe("");
+  });
+});

@@ -38,6 +38,7 @@ model Feed {
   reactions FeedReaction[]
   bookmarks Bookmark[]
   feedTags  FeedTag[]
+  slugAliases FeedSlugAlias[]
   revisions FeedRevision[]
 
   // 목록 쿼리(searchFeeds): status=published + visibility IN + publishedAt(게시일) 정렬.
@@ -408,4 +409,16 @@ model Upload {
 model BlockedEmail {
   emailHash String   @id
   createdAt DateTime @default(now())
+}
+
+// 글의 옛 주소(slug). 관리자가 게시된 글의 주소를 바꾸면 공유 링크·검색 결과·RSS 리더의 옛 링크가 404가 됐다 →
+// 옛 주소를 남겨 글 상세가 새 주소로 영구 이동(308). 여러 번 바꿔도 글을 가리키므로 항상 마지막 주소로.
+// 그 주소를 다시 진짜 주소로 쓰면(되돌림·새 글) 기록을 지운다(lib/feed-slugs). 글을 지우면 함께 삭제.
+model FeedSlugAlias {
+  slug      String   @id
+  feedId    String
+  createdAt DateTime @default(now())
+  feed      Feed     @relation(fields: [feedId], references: [id], onDelete: Cascade)
+
+  @@index([feedId])
 }

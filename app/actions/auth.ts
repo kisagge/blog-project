@@ -20,7 +20,10 @@ export async function login(
   formData: FormData,
 ): Promise<LoginState> {
   // 무차별 대입 방지(IP당) — TOTP 미설정이면 비밀번호가 유일한 방어선.
-  if (!allowAction("adminLogin", await clientIpKey()))
+  if (
+    !allowAction("adminLogin", await clientIpKey()) ||
+    !allowAction("adminLoginGlobal", "all") // 여러 IP로 나눠 대입해도 전체 시도 수를 묶음
+  )
     return { error: TOO_MANY_REQUESTS };
   const password = String(formData.get("password") ?? "");
   // ADMIN_TOTP_SECRET가 설정돼 있으면 2단계(비밀번호 + Google Authenticator OTP).

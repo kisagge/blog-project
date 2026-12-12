@@ -64,6 +64,10 @@ export const ACTION_LIMITS = {
   signupVerifyEmail: { limit: 10, windowMs: 60 * 60_000 }, // 이메일당 코드 확인
   signupVerifyIp: { limit: 20, windowMs: 10 * 60_000 }, // IP당 코드 확인
   adminLogin: { limit: 5, windowMs: 15 * 60_000 }, // 관리자 로그인 브루트포스(TOTP 미설정 시 비밀번호만)
+  // 관리자 로그인 전체(모든 IP 합산) — IP를 바꿔 가며 나눠 대입해도 전체 시도 수가 묶인다.
+  adminLoginGlobal: { limit: 30, windowMs: 15 * 60_000 },
+  // 회원 로그인 이메일당 — IP를 바꿔 가며 한 계정의 비밀번호를 대입하지 못하게(IP당 signin과 별개).
+  signinEmail: { limit: 10, windowMs: 15 * 60_000 },
   report: { limit: 10, windowMs: 10 * 60_000 }, // 신고 남용
   avatarUpload: { limit: 20, windowMs: 10 * 60_000 }, // 회원 아바타 업로드(디스크 채우기 방지)
   postImageUpload: { limit: 30, windowMs: 10 * 60_000 }, // 회원 본문 이미지 업로드(여러 장 가능)

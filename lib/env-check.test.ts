@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { productionSecretProblems } from "@/lib/env-check";
+import {
+  adminPasswordWarnings,
+  productionSecretProblems,
+} from "@/lib/env-check";
 
 const good = {
   SESSION_SECRET: "x".repeat(44),
@@ -35,5 +38,33 @@ describe("productionSecretProblems", () => {
       ADMIN_PASSWORD: "change-me",
     });
     expect(msgs.join(" ")).not.toContain("leaky");
+  });
+});
+
+describe("adminPasswordWarnings(기동은 막지 않고 경고만)", () => {
+  // 운영 비밀번호를 볼 수 없어 기동을 막으면 배포가 실패할 수 있다 — 로그·관리자 설정에 경고로.
+  test("2단계 인증 없이 16자 미만이면 경고", () => {
+    expect(
+      adminPasswordWarnings({ ADMIN_PASSWORD: "short-pass" }),
+    ).toHaveLength(1);
+    expect(adminPasswordWarnings({ ADMIN_PASSWORD: "short-pass" })[0]).toMatch(
+      /16자/,
+    );
+  });
+  test("16자 이상이거나 2단계 인증(TOTP)이 켜져 있으면 경고 없음", () => {
+    expect(adminPasswordWarnings({ ADMIN_PASSWORD: "x".repeat(16) })).toEqual(
+      [],
+    );
+    expect(
+      adminPasswordWarnings({
+        ADMIN_PASSWORD: "short",
+        ADMIN_TOTP_SECRET: "JBSWY3DPEHPK3PXP",
+      }),
+    ).toEqual([]);
+  });
+  test("경고 문구에 비밀번호 값을 담지 않음(로그 유출 방지)", () => {
+    expect(
+      adminPasswordWarnings({ ADMIN_PASSWORD: "hunter2" }).join(""),
+    ).not.toContain("hunter2");
   });
 });

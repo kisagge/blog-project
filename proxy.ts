@@ -39,6 +39,13 @@ export async function proxy(req: NextRequest) {
     }
   }
 
+  // 글 상세: 원래 쿼리를 레이아웃에 넘긴다(레이아웃은 쿼리를 받지 못함) — 옛 주소 이동이 ?c= 댓글 링크를
+  // 유지하게. 클라이언트가 보낸 같은 이름 헤더는 덮어써 위조할 수 없고, 레이아웃은 아는 값만 쓴다.
+  if (req.nextUrl.pathname.startsWith("/feed/")) {
+    const headers = new Headers(req.headers);
+    headers.set("x-search", req.nextUrl.search);
+    return NextResponse.next({ request: { headers } });
+  }
   return NextResponse.next();
 }
 
