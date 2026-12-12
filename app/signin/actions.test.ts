@@ -95,3 +95,26 @@ describe("signin action", () => {
     });
   });
 });
+
+describe("회원 로그인 — 이메일당 한도(IP를 바꿔 가며 한 계정 비밀번호 대입 방지)", () => {
+  test("같은 이메일은 IP가 달라도 한도까지만 인증 시도", async () => {
+    vt.mockResolvedValue(true);
+    am.mockResolvedValue({ ok: false, error: "x" });
+    const { limit } = ACTION_LIMITS.signinEmail;
+    for (let i = 0; i < limit; i++) {
+      gci.mockResolvedValue(`9.9.${i}.1`);
+      await signin(
+        undefined,
+        formData({ email: "Target@X.com ", password: "x" }),
+      );
+    }
+    gci.mockResolvedValue("9.9.250.1");
+    expect(
+      await signin(
+        undefined,
+        formData({ email: "target@x.com", password: "x" }),
+      ),
+    ).toEqual({ error: TOO_MANY_REQUESTS });
+    expect(am).toHaveBeenCalledTimes(limit);
+  });
+});

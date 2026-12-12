@@ -369,3 +369,29 @@ describe("관리자 게시 → 블로그 새 글 알림(한 번)", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("글 주소 변경 → 옛 주소 보존", () => {
+  test("관리자가 게시된 글의 주소를 바꾸면 옛 주소가 새 주소로 이어짐", async () => {
+    const f = await prisma.feed.create({
+      data: {
+        slug: "old-addr",
+        title: "주소 바꿀 글",
+        content: "c",
+        status: "published",
+        visibility: "public",
+      },
+    });
+    await updateFeed(
+      f.id,
+      {},
+      formData({
+        ...base,
+        slug: "new-addr",
+        title: "주소 바꿀 글",
+        status: "published",
+      }),
+    ).catch(() => {}); // redirect
+    const { resolveSlugAlias } = await import("@/lib/feed-slugs");
+    expect(await resolveSlugAlias("old-addr")).toBe("new-addr");
+  });
+});

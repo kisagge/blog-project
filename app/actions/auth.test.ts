@@ -116,3 +116,17 @@ describe("관리자 login — 2단계 인증 코드 재사용 방지", () => {
     expect(consumeTotpStep).not.toHaveBeenCalled();
   });
 });
+
+describe("관리자 로그인 — 전체 한도(여러 IP로 나눠 대입해도)", () => {
+  test("IP가 달라도 전체 시도 수가 한도를 넘으면 거부", async () => {
+    const { limit } = ACTION_LIMITS.adminLoginGlobal;
+    for (let i = 0; i < limit; i++) {
+      vi.mocked(getClientIp).mockResolvedValue(`7.7.${i}.1`);
+      await login(undefined, formData({ password: "wrong" }));
+    }
+    vi.mocked(getClientIp).mockResolvedValue("7.7.250.1");
+    expect(await login(undefined, formData({ password: "wrong" }))).toEqual({
+      error: TOO_MANY_REQUESTS,
+    });
+  });
+});
