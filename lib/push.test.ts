@@ -138,6 +138,38 @@ describe("push", () => {
     );
   });
 
+  test("많은 구독에 보낼 때 동시 요청 수는 PUSH_CONCURRENCY를 넘지 않고, 모두 보냄", async () => {
+    const many = await prisma.user.create({
+      data: { email: "nosub@x.com", nickname: "구독없음", passwordHash: "-" },
+    });
+    const ids: string[] = [];
+    for (let i = 0; i < 25; i++) {
+      const u = await prisma.user.create({
+        data: { email: `c${i}@x.com`, nickname: `c${i}`, passwordHash: "-" },
+      });
+      ids.push(u.id);
+      await push.saveSubscription(u.id, {
+        endpoint: `https://fcm.googleapis.com/fcm/send/c${i}`,
+        keys: { p256dh: "x", auth: "y" },
+      });
+    }
+    let inFlight = 0;
+    let peak = 0;
+    sendNotification.mockReset();
+    sendNotification.mockImplementation(async () => {
+      inFlight++;
+      peak = Math.max(peak, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+    });
+    await push.sendToUsers([...ids, many.id], { title: "t", body: "b" });
+    expect(sendNotification).toHaveBeenCalledTimes(25);
+    expect(peak).toBeLessThanOrEqual(push.PUSH_CONCURRENCY);
+    expect(peak).toBeGreaterThan(1); // 순차로 하나씩만 보내지도 않음
+    sendNotification.mockReset();
+    sendNotification.mockResolvedValue(undefined);
+  });
+
   test("removeSubscription: 본인 구독만 삭제", async () => {
     const other = await prisma.user.create({
       data: { email: "other@x.com", nickname: "O", passwordHash: "-" },

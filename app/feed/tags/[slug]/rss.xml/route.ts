@@ -34,7 +34,7 @@ async function buildTagRss(tag: {
   name: string;
   slug: string;
 }): Promise<string | null> {
-  const posts = (await getFeedsByTag(tag.slug, "anon")).slice(0, TAG_RSS_LIMIT);
+  const posts = await getFeedsByTag(tag.slug, "anon", undefined, TAG_RSS_LIMIT);
   if (posts.length === 0) return null;
 
   // 목록 select엔 본문이 없어 이미 가시성 필터를 통과한 id로만 본문을 1쿼리 조회.

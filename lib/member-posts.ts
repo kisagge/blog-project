@@ -4,7 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { kstDayOf } from "@/lib/kst";
 import { parseTags, setFeedTags } from "@/lib/tags";
 import { bodyChanged } from "@/lib/feed-dates";
-import { FEED_LATEST_ORDER } from "@/lib/feeds";
+import { FEED_LATEST_ORDER, safeSkip } from "@/lib/feeds";
+import { sliceHasMore } from "@/lib/pagination";
 import type { ValueResult } from "@/lib/result";
 import { notifyFollowersNewPost } from "@/lib/notifications";
 import { swallow } from "@/lib/log";
@@ -87,24 +88,38 @@ export async function listMyPosts(userId: string) {
   });
 }
 
-// 공개 프로필용: 임의 작성자의 게시(회원공개) 글. 본인 확인 없음(공개 읽기).
-export async function listMemberPosts(authorId: string) {
-  return prisma.feed.findMany({
-    where: {
-      authorId,
-      status: "published",
-      visibility: "members",
-      hiddenAt: null, // 신고로 가려진 글 제외
-    },
-    orderBy: FEED_LATEST_ORDER,
-    select: {
-      id: true,
-      slug: true,
-      title: true,
-      viewCount: true,
-      publishedAt: true,
-    },
-  });
+export const MEMBER_POSTS_PAGE_SIZE = 20;
+
+// 공개 프로필용: 임의 작성자의 게시(회원공개) 글을 쪽마다(더보기). 본인 확인 없음(공개 읽기).
+// 예전엔 작성 글 전부를 한 번에 읽었다. total은 제목 옆 글 수.
+export async function listMemberPosts(
+  authorId: string,
+  skip = 0,
+  take = MEMBER_POSTS_PAGE_SIZE,
+) {
+  const where = {
+    authorId,
+    status: "published",
+    visibility: "members",
+    hiddenAt: null, // 신고로 가려진 글 제외
+  };
+  const [rows, total] = await Promise.all([
+    prisma.feed.findMany({
+      where,
+      orderBy: FEED_LATEST_ORDER,
+      skip: safeSkip(skip),
+      take: take + 1,
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        viewCount: true,
+        publishedAt: true,
+      },
+    }),
+    prisma.feed.count({ where }),
+  ]);
+  return { ...sliceHasMore(rows, take), total };
 }
 
 // 편집용 단건(본인 글만). 없거나 타인 글이면 null.

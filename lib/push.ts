@@ -61,7 +61,26 @@ type StoredSub = {
   auth: string;
 };
 
-// 구독 목록에 병렬 전송(개별 실패 격리 + 만료 구독 일괄 정리). sendToUser·sendToUsers·sendEach 공용.
+// 동시에 보내는 푸시 요청 수 상한. 예전엔 구독 전부를 한꺼번에 보내(블로그 새 글 알림은 회원 수만큼)
+// 연결·메모리가 한순간에 몰렸다.
+export const PUSH_CONCURRENCY = 10;
+
+// items를 최대 limit개씩 동시에 처리(앞의 것이 끝나는 대로 다음 것을).
+async function eachLimited<T>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<void>,
+) {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, worker),
+  );
+}
+
+// 구독 목록에 동시성 상한을 두고 전송(개별 실패 격리 + 만료 구독 일괄 정리). sendToUser·sendToUsers·sendEach 공용.
 // payloadOf: 구독(받는 회원)별 내용 — 회원마다 문구가 다른 묶음 알림용.
 async function sendToSubs(
   subs: StoredSub[],
@@ -71,20 +90,20 @@ async function sendToSubs(
   const dead = subs
     .filter((s) => !isAllowedPushEndpoint(s.endpoint))
     .map((s) => s.endpoint);
-  await Promise.all(
-    subs
-      .filter((s) => isAllowedPushEndpoint(s.endpoint))
-      .map(async (s) => {
-        try {
-          await sendNotification(
-            { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-            JSON.stringify(payloadOf(s)),
-          );
-        } catch (e) {
-          const code = (e as { statusCode?: number })?.statusCode;
-          if (code === 404 || code === 410) dead.push(s.endpoint); // 만료/무효 → 일괄 삭제 대상
-        }
-      }),
+  await eachLimited(
+    subs.filter((s) => isAllowedPushEndpoint(s.endpoint)),
+    PUSH_CONCURRENCY,
+    async (s) => {
+      try {
+        await sendNotification(
+          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+          JSON.stringify(payloadOf(s)),
+        );
+      } catch (e) {
+        const code = (e as { statusCode?: number })?.statusCode;
+        if (code === 404 || code === 410) dead.push(s.endpoint); // 만료/무효 → 일괄 삭제 대상
+      }
+    },
   );
   // 죽은 구독은 건별이 아니라 한 번에 삭제(쿼리 1개).
   if (dead.length > 0) {

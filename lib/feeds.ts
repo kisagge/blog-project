@@ -124,7 +124,10 @@ export async function searchFeeds({
   const baseWhere = {
     ...visibleFeedWhere(role), // 게시·미숨김·뷰어 가시 범위
     ...authorScopeWhere(author),
-    ...(tag && { feedTags: { some: { tag: { slug: tag } } } }),
+    // 태그 페이지(getFeedsByTag)와 같은 기준 — URL 인코딩·NFC/NFD 형태 모두
+    ...(tag && {
+      feedTags: { some: { tag: { slug: { in: tagSlugVariants(tag) } } } },
+    }),
     ...withoutAuthors(excludeAuthorIds),
   };
 
@@ -226,14 +229,15 @@ export async function getArchiveFeeds(role: ViewerRole) {
   });
 }
 
-// 태그 전용 라우트용: 해당 태그가 달린 게시·미숨김·뷰어 가시 글(관리자+회원) 최신순.
-// 태그는 전역 사전이고 인덱스(getTagsWithCounts)도 작성자 무관 집계라, 상세도 작성자
-// 무관으로 맞춰 인덱스↔상세 불일치(회원 글 태그 클릭 시 404)를 제거. 개인 블로그 규모상 무페이지네이션.
+// 태그 RSS용: 해당 태그가 달린 게시·미숨김·뷰어 가시 글(관리자+회원) 최신순 take개.
+// 태그는 전역 사전이고 인덱스(getTagsWithCounts)도 작성자 무관 집계라, 상세도 작성자 무관.
 // 슬러그는 NFC·NFD 두 형태로 매칭 — NFD로 저장된 한글 태그도 NFC 요청 경로로 찾는다.
+// (태그 페이지는 회원 글이 쌓여도 한 번에 다 읽지 않게 searchFeeds({ tag })로 쪽마다 — 예전엔 이 함수로 전부.)
 export async function getFeedsByTag(
   slug: string,
   role: ViewerRole,
   excludeAuthorIds?: string[],
+  take = FEED_PAGE_SIZE,
 ) {
   return prisma.feed.findMany({
     where: {
@@ -242,18 +246,22 @@ export async function getFeedsByTag(
       feedTags: { some: { tag: { slug: { in: tagSlugVariants(slug) } } } },
     },
     orderBy: FEED_LATEST_ORDER,
+    take,
     select: FEED_LIST_SELECT,
   });
 }
 
-// 태그의 가시 글 수(getFeedsByTag와 동일 게이팅, 행 미조회). 태그 OG 이미지용.
+// 태그의 가시 글 수(getFeedsByTag와 동일 게이팅, 행 미조회). 태그 OG 이미지·태그 페이지 글 수용.
+// excludeAuthorIds: 회원 뷰어가 숨긴 회원의 글은 빼고(태그 페이지 목록과 같은 기준).
 export async function countFeedsByTag(
   slug: string,
   role: ViewerRole,
+  excludeAuthorIds?: string[],
 ): Promise<number> {
   return prisma.feed.count({
     where: {
       ...visibleFeedWhere(role),
+      ...withoutAuthors(excludeAuthorIds),
       feedTags: { some: { tag: { slug: { in: tagSlugVariants(slug) } } } },
     },
   });

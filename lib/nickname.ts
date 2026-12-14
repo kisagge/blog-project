@@ -18,6 +18,8 @@ const JOINERS = new RegExp(
   "gu",
 );
 
+export const NICKNAME_MAX = 20; // 닉네임 최대 길이(가입·관리자 수정 검증, 멘션 후보)
+
 export function normalizeNickname(input: string): string {
   return input
     .normalize("NFC")

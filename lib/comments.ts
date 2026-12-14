@@ -98,7 +98,7 @@ function toNode(
     editedAt: Date | null;
     createdAt: Date;
     user: { nickname: string; role: string };
-    _count: { commentLikes: number };
+    likeCount: number;
   },
   likedIds: Set<string>,
   reactionsById: Map<string, ReactionSummary[]>,
@@ -118,7 +118,7 @@ function toNode(
     hidden,
     edited: c.editedAt !== null,
     createdAt: c.createdAt.toISOString(),
-    likeCount: c._count.commentLikes,
+    likeCount: c.likeCount,
     liked: likedIds.has(c.id),
     // 삭제·숨김 댓글은 리액션 비노출(본문도 비움).
     reactions: deleted || hidden ? [] : (reactionsById.get(c.id) ?? []),
@@ -137,7 +137,8 @@ const NODE_SELECT = {
   createdAt: true,
   parentId: true,
   user: { select: { nickname: true, role: true } },
-  _count: { select: { commentLikes: true } },
+  // 좋아요 수는 트리거가 유지하는 열 — 관계 개수(_count)는 Prisma가 사이트 전체 CommentLike를 집계해 느렸다.
+  likeCount: true,
 } as const;
 
 export type CommentPage = { items: CommentNode[]; total: number };
@@ -165,7 +166,7 @@ export async function getFeedComments(
           // 소프트 삭제된 댓글("삭제된 댓글")은 과거 좋아요로 상위에 뜨지 않도록
           // 미삭제(null)를 먼저, 삭제(timestamp)를 하단으로.
           { deletedAt: { sort: "asc" as const, nulls: "first" as const } },
-          { commentLikes: { _count: "desc" as const } },
+          { likeCount: "desc" as const },
           { createdAt: "desc" as const },
         ]
       : [{ createdAt: "desc" as const }];
@@ -265,7 +266,7 @@ export async function deleteComment(
 ): Promise<DelResult> {
   const c = await prisma.comment.findUnique({
     where: { id },
-    select: { userId: true, _count: { select: { replies: true } } },
+    select: { userId: true },
   });
   if (!c) return { ok: false, error: "댓글을 찾을 수 없습니다." };
   if (!isAdmin && c.userId !== actorUserId)
@@ -273,14 +274,10 @@ export async function deleteComment(
   // 답글이 없을 때만 완전 삭제 — "답글 없음"을 확인한 뒤 지우기 전에 다른 회원이 답글을 달면, 예전엔
   // 부모 삭제가 그 답글까지 함께 지웠다(Cascade). 확인과 삭제를 조건부 한 문장으로 하고, 그사이 답글이
   // 생겼으면(지운 행 0) 답글이 있는 경우처럼 삭제 표시로.
-  const removed =
-    c._count.replies === 0
-      ? (
-          await prisma.comment.deleteMany({
-            where: { id, replies: { none: {} } },
-          })
-        ).count
-      : 0;
+  // (답글 수를 따로 세지 않는다 — 관계 개수는 사이트 전체 댓글을 집계한다.)
+  const { count: removed } = await prisma.comment.deleteMany({
+    where: { id, replies: { none: {} } },
+  });
   if (removed === 0)
     await prisma.comment.update({
       where: { id },

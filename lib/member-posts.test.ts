@@ -181,11 +181,34 @@ describe("member-posts 게시", () => {
       content: "c",
     }); // 타인 제외
 
-    const list = await m.listMemberPosts(author);
+    const { items: list, total } = await m.listMemberPosts(author);
     expect(list).toHaveLength(1);
+    expect(total).toBe(1);
     expect(list[0].title).toBe("공개글1");
     expect(list[0]).toHaveProperty("slug");
     expect(list[0]).toHaveProperty("viewCount");
+  });
+
+  test("listMemberPosts: 한 번에 정해진 수만, 다음 쪽은 skip으로(프로필 더보기)", async () => {
+    const author = (await makeUser(prisma)).id;
+    for (let i = 0; i < 3; i++)
+      await prisma.feed.create({
+        data: {
+          slug: `paged-${i}`,
+          title: `쪽${i}`,
+          content: "c",
+          status: "published",
+          visibility: "members",
+          authorId: author,
+          publishedAt: new Date(2026, 0, i + 1),
+        },
+      });
+    const first = await m.listMemberPosts(author, 0, 2);
+    expect(first.items.map((p) => p.title)).toEqual(["쪽2", "쪽1"]);
+    expect([first.hasMore, first.total]).toEqual([true, 3]);
+    const next = await m.listMemberPosts(author, 2, 2);
+    expect(next.items.map((p) => p.title)).toEqual(["쪽0"]);
+    expect(next.hasMore).toBe(false);
   });
 
   test("listMemberPosts: 신고로 가려진 글 제외", async () => {
@@ -198,7 +221,7 @@ describe("member-posts 게시", () => {
       where: { id: row!.id },
       data: { hiddenAt: new Date() },
     });
-    const list = await m.listMemberPosts(author);
+    const { items: list } = await m.listMemberPosts(author);
     expect(list.some((p) => p.title === "숨길글")).toBe(false);
   });
 });

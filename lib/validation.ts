@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { nicknameKey, normalizeNickname } from "@/lib/nickname";
+import { NICKNAME_MAX, nicknameKey, normalizeNickname } from "@/lib/nickname";
 import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { UPLOAD_URL_RE } from "@/lib/upload";
 import { COMMENT_MAX_LENGTH } from "@/lib/limits";
@@ -94,7 +94,7 @@ const nicknameField = z
     z
       .string()
       .min(1, "닉네임을 입력하세요.")
-      .max(20, "닉네임은 20자 이하.")
+      .max(NICKNAME_MAX, `닉네임은 ${NICKNAME_MAX}자 이하.`)
       // 이모지 결합 문자만 남은 경우처럼 보이는 글자가 없으면 빈 닉네임
       .refine((v) => nicknameKey(v).length > 0, "닉네임을 입력하세요."),
   );

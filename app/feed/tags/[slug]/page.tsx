@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getTagBySlug } from "@/lib/tags";
-import { countFeedsByTag, getFeedsByTag } from "@/lib/feeds";
+import { countFeedsByTag, searchFeeds } from "@/lib/feeds";
 import { getMemberSession, getViewerRole } from "@/lib/dal";
 import { getMutedIds } from "@/lib/mutes";
-import FeedCardList from "@/app/feed/(list)/feed-card-list";
+import { toFeedCard } from "@/app/feed/(list)/feed-card";
+import TagFeedList from "./tag-feed-list";
 import { buildTagJsonLd, jsonLdHtml } from "@/lib/structured-data";
 import { absoluteUrl } from "@/lib/share";
 import { guardPublicAccess } from "@/lib/site-config";
@@ -57,10 +58,14 @@ export default async function TagPage({
   ]);
   // 회원 뷰어는 숨긴 회원의 글을 뺀다(커뮤니티·검색과 같은 기준).
   const muted = session ? await getMutedIds(session.userId) : [];
-  const feeds = await getFeedsByTag(tag.slug, role, muted);
+  // 첫 쪽만 읽고 나머지는 더보기로(예전엔 태그 글 전부를 한 번에 — 회원 글이 쌓일수록 커졌다).
+  const [{ items: feeds, hasMore }, total] = await Promise.all([
+    searchFeeds({ tag: tag.slug, role, excludeAuthorIds: muted }),
+    countFeedsByTag(tag.slug, role, muted),
+  ]);
   // 비공개 전용 태그(비어드민에 가시 글 0)는 존재 자체 은닉. 숨긴 회원의 글만 있어 비었으면 태그는 있다.
   if (
-    feeds.length === 0 &&
+    total === 0 &&
     role !== "admin" &&
     (await countFeedsByTag(tag.slug, role)) === 0
   )
@@ -84,7 +89,7 @@ export default async function TagPage({
           }}
         />
       )}
-      <p className="mb-1 text-sm text-zinc-500">태그 · {feeds.length}편</p>
+      <p className="mb-1 text-sm text-zinc-500">태그 · {total}편</p>
       <h1 className="mb-2 text-2xl font-semibold tracking-tight">
         #{tag.name}
       </h1>
@@ -96,11 +101,12 @@ export default async function TagPage({
           이 태그 RSS 구독
         </a>
       </p>
-      {feeds.length === 0 ? (
-        <p className="text-zinc-500">아직 이 태그의 공개 글이 없습니다.</p>
-      ) : (
-        <FeedCardList feeds={feeds} linkAuthors={role !== "anon"} />
-      )}
+      <TagFeedList
+        tag={tag.slug}
+        initialItems={feeds.map(toFeedCard)}
+        initialHasMore={hasMore}
+        linkAuthors={role !== "anon"}
+      />
     </main>
   );
 }

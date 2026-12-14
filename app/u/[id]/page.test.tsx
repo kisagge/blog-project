@@ -18,8 +18,9 @@ vi.mock("@/lib/users", () => ({
   })),
 }));
 vi.mock("@/lib/member-posts", () => ({
-  listMemberPosts: vi.fn(async () => []),
+  listMemberPosts: vi.fn(async () => ({ items: [], hasMore: false, total: 0 })),
 }));
+vi.mock("@/app/u/[id]/actions", () => ({ loadMemberPosts: vi.fn() }));
 vi.mock("@/lib/comments", () => ({ getCommentsByUser: vi.fn(async () => []) }));
 vi.mock("@/lib/follows", () => ({
   getFollowCounts: vi.fn(async () => ({ followers: 12, following: 3 })),
