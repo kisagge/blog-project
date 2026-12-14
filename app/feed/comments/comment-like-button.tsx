@@ -43,6 +43,8 @@ export default function CommentLikeButton({
     <button
       type="button"
       onClick={onClick}
+      // 보이는 건 하트·숫자뿐이라(0개면 숫자도 없음) 이름을 붙인다. 눌림 여부는 aria-pressed로.
+      aria-label={`좋아요 ${count}개`}
       aria-pressed={like.on}
       className={`inline-flex items-center gap-1 ${like.on ? "text-red-600 dark:text-red-400" : "hover:text-zinc-800 dark:hover:text-zinc-200"}`}
     >
