@@ -11,12 +11,14 @@ export default function LoadMoreFeedList({
   load,
   empty,
   linkAuthors = true,
+  highlightQuery,
 }: {
   initialItems: FeedCard[];
   initialHasMore: boolean;
   load: (skip: number) => Promise<{ items: FeedCard[]; hasMore: boolean }>;
   empty: ReactNode;
   linkAuthors?: boolean;
+  highlightQuery?: string; // 검색 결과면 제목·발췌의 검색어 강조
 }) {
   const [items, setItems] = useState(initialItems);
   const [hasMore, setHasMore] = useState(initialHasMore);
@@ -37,7 +39,12 @@ export default function LoadMoreFeedList({
     <>
       <ul className="flex flex-col gap-6">
         {items.map((c) => (
-          <FeedCardItem key={c.slug} card={c} linkAuthors={linkAuthors} />
+          <FeedCardItem
+            key={c.slug}
+            card={c}
+            linkAuthors={linkAuthors}
+            highlightQuery={highlightQuery}
+          />
         ))}
       </ul>
       {hasMore && (

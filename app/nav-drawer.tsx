@@ -118,6 +118,9 @@ export default function NavDrawer({
         </div>
 
         <nav className="flex flex-1 flex-col gap-1 px-3 text-sm">
+          <DrawerLink href="/search" onClick={close}>
+            검색
+          </DrawerLink>
           <DrawerLink href="/feed" onClick={close}>
             피드
           </DrawerLink>

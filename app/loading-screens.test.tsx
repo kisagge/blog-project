@@ -22,6 +22,7 @@ const SCREENS: [
   ["/notifications", "알림", () => import("@/app/notifications/loading")],
   ["/df", "던파 캐릭터", () => import("@/app/df/loading")],
   ["/admin", "관리자 화면", () => import("@/app/admin/loading")],
+  ["/search", "검색 결과", () => import("@/app/search/loading")],
 ];
 
 describe.each(SCREENS)("%s 로딩 화면", (route, label, load) => {

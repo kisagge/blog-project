@@ -21,6 +21,7 @@ export default function robots(): MetadataRoute.Robots {
         "/maintenance", // 점검 안내
         "/offline.html", // 서비스 워커 오프라인 안내
         "/api/", // 헬스·SSE·비콘 등 API
+        "/search", // 사이트 검색 결과(검색어마다 다른 얇은 페이지 — 색인 제외)
       ],
     },
     sitemap: `${SITE_ORIGIN}/sitemap.xml`,

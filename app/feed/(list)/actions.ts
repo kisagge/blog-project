@@ -29,9 +29,10 @@ export async function loadFeeds(
   const args = LoadArgs.safeParse({ q, author, tag, sort });
   if (!args.success) return EMPTY;
   const role = await getViewerRole();
-  // 회원 글 목록(커뮤니티)은 뷰어가 숨긴 회원의 글을 뺀다(관리자 글 목록엔 회원 글이 없어 생략).
+  // 회원 뷰어는 숨긴 회원의 글을 뺀다 — 커뮤니티뿐 아니라 범위 없는 사이트 검색(블로그+커뮤니티 글)도.
+  // 관리자 글 목록엔 회원 글이 없어 조회를 생략.
   const session =
-    args.data.author === "member" ? await getMemberSession() : null;
+    args.data.author === "admin" ? null : await getMemberSession();
   const { items, hasMore } = await searchFeeds({
     ...args.data,
     skip: safeSkip(skip),

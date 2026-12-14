@@ -7,6 +7,7 @@ import { hasVisibleSeries } from "@/lib/series";
 import { countUnread, notificationRecipientId } from "@/lib/notifications";
 import NavDrawer from "@/app/nav-drawer";
 import NotificationBell from "@/app/notification-bell";
+import SearchLink from "@/app/search-link";
 import SiteVisitTracker from "@/app/site-visit-tracker";
 import ServiceWorkerRegister from "@/app/service-worker-register";
 import "./globals.css";
@@ -94,30 +95,34 @@ export default async function RootLayout({
             <Link href="/" className="text-lg font-semibold tracking-tight">
               BY Playground
             </Link>
-            {notifId && (
-              <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-3">
+              <SearchLink />
+              {notifId && (
                 <NotificationBell
                   initialUnread={unread}
                   isMember={navSession?.role === "member"}
                 />
-              </div>
-            )}
-            {!navSession && (
-              <nav className="ml-auto flex items-center gap-4 text-sm">
-                <Link
-                  href="/signin"
-                  className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
+              )}
+              {!navSession && (
+                <nav
+                  aria-label="계정"
+                  className="flex items-center gap-4 text-sm"
                 >
-                  로그인
-                </Link>
-                <Link
-                  href="/signup"
-                  className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
-                >
-                  가입
-                </Link>
-              </nav>
-            )}
+                  <Link
+                    href="/signin"
+                    className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
+                  >
+                    로그인
+                  </Link>
+                  <Link
+                    href="/signup"
+                    className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
+                  >
+                    가입
+                  </Link>
+                </nav>
+              )}
+            </div>
           </div>
         </header>
         <div id="main-content" tabIndex={-1} className="flex flex-1 flex-col">
