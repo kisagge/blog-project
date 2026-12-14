@@ -66,6 +66,25 @@ describe("CommentLikeButton", () => {
     vi.useRealTimers();
   });
 
+  test("이름: 좋아요가 0개여도 '좋아요 0개'(예전엔 하트·숫자뿐이라 0개면 이름 없는 버튼), 누르면 수·눌림 상태 갱신", () => {
+    vi.useFakeTimers();
+    renderFeed(
+      <CommentLikeButton
+        {...props}
+        initialCount={0}
+        initialLiked={false}
+        canParticipate
+      />,
+    );
+    const btn = screen.getByRole("button", { name: "좋아요 0개" });
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(btn);
+    expect(
+      screen.getByRole("button", { name: "좋아요 1개", pressed: true }),
+    ).toBe(btn);
+    vi.useRealTimers();
+  });
+
   test("비참여자: 클릭 시 액션 미호출(로그인 모달)", () => {
     renderFeed(
       <CommentLikeButton
