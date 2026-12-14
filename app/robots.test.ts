@@ -5,7 +5,13 @@ describe("robots.txt", () => {
   const rules = robots().rules as { disallow: string[] };
 
   test("색인할 내용이 없는 경로는 크롤링 제외", () => {
-    for (const p of ["/me", "/maintenance", "/offline.html", "/api/"])
+    for (const p of [
+      "/me",
+      "/maintenance",
+      "/offline.html",
+      "/api/",
+      "/search",
+    ])
       expect(rules.disallow).toContain(p);
   });
 

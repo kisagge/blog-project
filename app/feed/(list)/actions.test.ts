@@ -2,11 +2,12 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("@/lib/site-config", () => ({ guardPublicAccess: vi.fn() }));
+const who = vi.hoisted(() => ({ session: null as null | { userId: string } }));
 vi.mock("@/lib/dal", () => ({
-  getViewerRole: vi.fn(async () => "anon"),
-  getMemberSession: vi.fn(async () => null),
+  getViewerRole: vi.fn(async () => (who.session ? "member" : "anon")),
+  getMemberSession: vi.fn(async () => who.session),
 }));
-vi.mock("@/lib/mutes", () => ({ getMutedIds: vi.fn(async () => []) }));
+vi.mock("@/lib/mutes", () => ({ getMutedIds: vi.fn(async () => ["muted-1"]) }));
 vi.mock("@/lib/feeds", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/feeds")>()), // 상한·safeSkip은 실제 값
   searchFeeds: vi.fn(async () => ({ items: [], hasMore: false })),
@@ -52,5 +53,16 @@ describe("loadFeeds 입력 검증", () => {
     const arg = search.mock.calls[0][0];
     expect(arg.q!.length).toBeLessThanOrEqual(100);
     expect(arg.skip).toBe(0);
+  });
+});
+
+describe("loadFeeds 숨긴 회원 제외", () => {
+  test("회원 뷰어면 범위 없는 사이트 검색(블로그+커뮤니티)에서도 숨긴 회원 글 제외, 관리자 글 목록은 조회 생략", async () => {
+    who.session = { userId: "u1" };
+    await loadFeeds("검색", 0);
+    expect(search.mock.calls.at(-1)?.[0].excludeAuthorIds).toEqual(["muted-1"]);
+    await loadFeeds("", 0, "admin");
+    expect(search.mock.calls.at(-1)?.[0].excludeAuthorIds).toBeUndefined();
+    who.session = null;
   });
 });
