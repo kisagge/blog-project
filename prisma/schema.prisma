@@ -134,6 +134,8 @@ model User {
   followers  Follow[] @relation("following") // 나를 팔로우하는 관계
   mutes      Mute[]   @relation("muter") // 내가 숨긴 회원
   mutedBy    Mute[]   @relation("muted") // 나를 숨긴 회원
+
+  @@index([nickname]) // 멘션 후보 조회(lib/mention-candidates)
 }
 
 // 회원 간 팔로우(자기참조 다대다 조인). 팔로우 대상은 승인 회원만(앱 레이어 검증).
@@ -272,6 +274,7 @@ model Comment {
   deletedAt DateTime?
   hiddenAt  DateTime?           // 신고로 가려진(모더레이션 숨김) 시각. null=정상. 사용자 삭제(deletedAt)와 별개·복구 가능
   editedAt  DateTime?           // 작성자가 본문 수정한 시각. null=미수정("(수정됨)" 표시용)
+  likeCount Int       @default(0) // 좋아요 수 — CommentLike 추가·삭제 트리거가 유지(마이그레이션 SQL). 표시·인기순 정렬용
   createdAt DateTime  @default(now())
   feed      Feed      @relation(fields: [feedId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id])

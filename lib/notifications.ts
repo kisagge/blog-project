@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { mentionCandidates } from "@/lib/mention-candidates";
 import { sendEach, sendToUser, sendToUsers } from "@/lib/push";
 import { getSession } from "@/lib/dal";
 import { ensureAdminUser, findAdminUserId } from "@/lib/admin-user";
@@ -452,9 +453,11 @@ export async function notifyCommentMention(args: {
   fromUserId: string;
   fromNickname: string;
 }) {
-  if (!args.content.includes("@")) return; // 멘션이 없으면 회원 목록을 읽지 않는다
+  // 멘션될 수 있는 닉네임(각 "@" 뒤 접두)과 일치하는 회원만 읽는다 — 회원 전체를 읽지 않게.
+  const candidates = mentionCandidates(args.content);
+  if (candidates.length === 0) return;
   const members = await prisma.user.findMany({
-    where: { role: "member", status: "approved" },
+    where: { role: "member", status: "approved", nickname: { in: candidates } },
     select: { id: true, nickname: true, notifyOnMention: true },
   });
   const url = commentPermalink(args.slug, args.commentId);

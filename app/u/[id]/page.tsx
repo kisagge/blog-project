@@ -13,6 +13,7 @@ import { isMuted } from "@/lib/mutes";
 import { guardPublicAccess } from "@/lib/site-config";
 import { commentPermalink } from "@/lib/share";
 import KstTime from "@/app/ui/kst-time";
+import MemberPostList from "./member-post-list";
 
 export const dynamic = "force-dynamic";
 
@@ -121,29 +122,22 @@ export default async function MemberProfilePage({
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold tracking-tight">
-          작성 글 ({posts.length})
+          작성 글 ({posts.total})
         </h2>
-        {posts.length === 0 ? (
+        {posts.total === 0 ? (
           <p className="text-sm text-zinc-500">게시한 글이 없습니다.</p>
         ) : (
-          <ul className="flex flex-col divide-y divide-black/[.06] dark:divide-white/[.1]">
-            {posts.map((p) => (
-              <li
-                key={p.id}
-                className="flex items-center justify-between gap-3 py-2 text-sm"
-              >
-                <Link
-                  href={`/feed/${p.slug}`}
-                  className="min-w-0 flex-1 truncate hover:underline"
-                >
-                  {p.title}
-                </Link>
-                <span className="shrink-0 text-zinc-500">
-                  조회 {p.viewCount.toLocaleString()}
-                </span>
-              </li>
-            ))}
-          </ul>
+          // 첫 쪽만, 나머지는 더보기(예전엔 작성 글 전부를 한 번에)
+          <MemberPostList
+            authorId={id}
+            initialItems={posts.items.map(({ id, slug, title, viewCount }) => ({
+              id,
+              slug,
+              title,
+              viewCount,
+            }))}
+            initialHasMore={posts.hasMore}
+          />
         )}
       </section>
 

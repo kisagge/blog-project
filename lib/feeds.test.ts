@@ -511,6 +511,32 @@ describe("searchFeeds", () => {
     ).toEqual(["umem-1"]);
   });
 
+  test("getFeedsByTag: take로 개수 제한(태그 RSS — 전부 읽은 뒤 자르지 않게)", async () => {
+    expect(await getFeedsByTag("회원태그", "admin", undefined, 0)).toHaveLength(
+      0,
+    );
+    expect(await getFeedsByTag("회원태그", "admin", undefined, 1)).toHaveLength(
+      1,
+    );
+  });
+
+  test("searchFeeds 태그 필터: URL 인코딩 한글 슬러그도(태그 페이지 더보기와 같은 기준)", async () => {
+    const r = await searchFeeds({
+      tag: "%EA%B3%A0%EC%96%91%EC%9D%B4",
+      role: "anon",
+    });
+    expect(r.items.map((f) => f.slug)).toEqual(["pub-3"]);
+  });
+
+  test("countFeedsByTag: 숨긴 회원의 글은 빼고 셈(태그 페이지 글 수)", async () => {
+    const umem = await prisma.feed.findFirstOrThrow({
+      where: { slug: "umem-1" },
+    });
+    expect(await countFeedsByTag("회원태그", "member", [umem.authorId!])).toBe(
+      0,
+    );
+  });
+
   test("getFeedsByTag: 없는 태그는 빈 목록", async () => {
     expect(await getFeedsByTag("존재안함", "admin")).toHaveLength(0);
   });
