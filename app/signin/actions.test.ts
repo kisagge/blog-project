@@ -6,6 +6,13 @@ vi.mock("@/lib/client-ip", () => ({
 }));
 vi.mock("@/lib/users", () => ({ authenticateMember: vi.fn() }));
 vi.mock("@/lib/session", () => ({ createMemberSession: vi.fn() }));
+const td = vi.hoisted(() => ({ trusted: false }));
+vi.mock("@/lib/trusted-device", () => ({
+  ADMIN_DEVICE: "admin",
+  emailDevice: (e: string) => `e:${e.trim().toLowerCase()}`,
+  isTrustedDevice: vi.fn(async () => td.trusted),
+  rememberDevice: vi.fn(async () => {}),
+}));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     const e = new Error("NEXT_REDIRECT") as Error & { url?: string };
@@ -22,6 +29,7 @@ import { getClientIp } from "@/lib/client-ip";
 import { ACTION_LIMITS, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { redirect } from "next/navigation";
 import { formData } from "@/test/helpers";
+import { rememberDevice } from "@/lib/trusted-device";
 
 const vt = vi.mocked(verifyTurnstile);
 const am = vi.mocked(authenticateMember);
@@ -116,5 +124,50 @@ describe("회원 로그인 — 이메일당 한도(IP를 바꿔 가며 한 계�
       ),
     ).toEqual({ error: TOO_MANY_REQUESTS });
     expect(am).toHaveBeenCalledTimes(limit);
+  });
+});
+
+describe("회원 로그인 — 남이 이메일 한도를 채워도 잠기지 않게", () => {
+  const fail = {
+    ok: false as const,
+    error: "이메일 또는 비밀번호가 올바르지 않습니다.",
+  };
+  const ok = {
+    ok: true as const,
+    user: { id: "u1", nickname: "닉", sessionVersion: 0 },
+  };
+  beforeEach(() => vt.mockResolvedValue(true));
+
+  test("남이 틀린 시도로 이메일 한도를 채우면: 처음 보는 기기는 차단, 전에 로그인한 기기는 로그인 + 기억", async () => {
+    const email = "victim-lock@x.com";
+    am.mockResolvedValue(fail as never);
+    for (let i = 0; i < ACTION_LIMITS.signinEmail.limit; i++) {
+      gci.mockResolvedValue(`9.9.${i}.1`);
+      await signin(undefined, formData({ email, password: "wrong" }));
+    }
+    am.mockResolvedValue(ok as never);
+    gci.mockResolvedValue("9.9.200.1");
+    expect(
+      await signin(undefined, formData({ email, password: "right" })),
+    ).toEqual({ error: TOO_MANY_REQUESTS });
+    td.trusted = true;
+    gci.mockResolvedValue("9.9.201.1");
+    await expect(
+      signin(undefined, formData({ email, password: "right" })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    expect(rememberDevice).toHaveBeenCalledWith(`e:${email}`);
+    td.trusted = false;
+  });
+
+  test("맞는 로그인은 이메일 한도에 세지 않음", async () => {
+    const email = "often@x.com";
+    am.mockResolvedValue(ok as never);
+    for (let i = 0; i < ACTION_LIMITS.signinEmail.limit + 2; i++) {
+      gci.mockResolvedValue(`10.0.${i}.1`);
+      await expect(
+        signin(undefined, formData({ email, password: "right" })),
+      ).rejects.toThrow("NEXT_REDIRECT");
+    }
+    expect(cms).toHaveBeenCalledTimes(ACTION_LIMITS.signinEmail.limit + 2);
   });
 });

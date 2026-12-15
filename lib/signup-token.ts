@@ -10,6 +10,7 @@ const MAX_AGE_S = SIGNUP_VERIFY_WINDOW_MS / 1000;
 
 export type SignupCookie = {
   email: string;
+  nonce?: string; // 이 신청의 번호(User.signupNonce) — 코드 확인 때 같은 신청인지 본다. 없으면 도입 전 쿠키
   expiresAt: string; // 코드 만료(타이머 표시용), ISO
   // 인증 완료. 완료해도 쿠키를 지우지 않는다 — 서버 액션에서 쿠키를 바꾸면 현재 페이지가 다시 그려지는데,
   // 지우면 그 재렌더가 쿠키 없음으로 보고 가입 화면으로 보내 완료 안내가 사라진다. 대신 완료 화면을 그린다.

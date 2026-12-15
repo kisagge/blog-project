@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "crypto";
 import { cache } from "react";
 import { uploadNameFromUrl } from "@/lib/save-image";
 import { prisma } from "@/lib/prisma";
@@ -62,8 +63,10 @@ export async function createPendingUser(
     password: string;
   },
   { verify = false }: { verify?: boolean } = {},
-): Promise<ValueResult<{ needsVerification: boolean }>> {
+): Promise<ValueResult<{ needsVerification: boolean; signupNonce?: string }>> {
   const emailVerifiedAt = verify ? null : new Date();
+  // 인증이 필요하면 이 신청의 번호 — 가입 쿠키에 담아, 코드 확인 때 같은 신청인지 본다(lib/email-verification).
+  const signupNonce = verify ? randomUUID() : null;
   const email = normalizeEmail(input.email);
   // 관리자 예약 계정 도메인은 가입 불가(예약 계정 선점 방지).
   if (email.endsWith(RESERVED_EMAIL_DOMAIN))
@@ -93,24 +96,44 @@ export async function createPendingUser(
     if (await isNicknameTaken(input.nickname, existing.id))
       return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
     // rejected → 재신청(또는 미인증 신청 덮어쓰기): 같은 행을 pending으로 되돌리고 새 입력값으로 갱신,
-    // 인증은 다시(이메일만 아는 제3자가 비밀번호를 덮어써도 인증할 수 없다).
+    // 인증은 다시. 신청 번호도 새로 — 이메일만 아는 제3자가 덮어쓴 신청은, 코드를 받는 진짜 주인이 자기
+    // 쿠키(예전 번호)로 코드를 넣어도 인증되지 않는다(예전엔 인증돼 제3자의 비밀번호가 승인 대기에 올랐다).
     // 이전 rejectionReason/rejectedAt는 보존(관리자가 과거 거절 사유 참고).
     try {
-      await prisma.user.update({
-        where: { id: existing.id },
+      // 읽었을 때와 같은 상태일 때만 덮어쓴다 — 그사이 주인이 인증을 마쳤으면(확인 후 쓰기 경합) 0행.
+      const { count } = await prisma.user.updateMany({
+        where: {
+          id: existing.id,
+          status: existing.status,
+          emailVerifiedAt: existing.emailVerifiedAt,
+        },
         data: {
           ...nicknameData(input.nickname),
           passwordHash: await hashPassword(input.password),
           status: "pending",
           emailVerifiedAt,
+          signupNonce,
         },
       });
+      if (count === 0)
+        return {
+          ok: false,
+          error: "이미 회원가입 신청 중입니다. 관리자 승인을 기다려 주세요.",
+        };
     } catch (e) {
       if (isUniqueViolation(e, "nicknameKey"))
         return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
       throw e;
     }
-    return { ok: true, value: { needsVerification: verify } };
+    // 덮어썼으면 예전 신청의 코드는 지운다 — 옛 코드로 인증할 수 없고, 다음 발급은 쿨다운 없이 새로.
+    await prisma.emailVerificationCode.deleteMany({ where: { email } });
+    return {
+      ok: true,
+      value: {
+        needsVerification: verify,
+        signupNonce: signupNonce ?? undefined,
+      },
+    };
   }
   if (await isNicknameTaken(input.nickname))
     return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
@@ -121,6 +144,7 @@ export async function createPendingUser(
         ...nicknameData(input.nickname),
         passwordHash: await hashPassword(input.password),
         emailVerifiedAt,
+        signupNonce,
       },
     });
   } catch (e) {
@@ -129,7 +153,10 @@ export async function createPendingUser(
       return { ok: false, error: NICKNAME_TAKEN_MESSAGE };
     throw e;
   }
-  return { ok: true, value: { needsVerification: verify } };
+  return {
+    ok: true,
+    value: { needsVerification: verify, signupNonce: signupNonce ?? undefined },
+  };
 }
 
 export async function findUserByEmail(email: string) {

@@ -143,14 +143,19 @@ describe("가입 이메일 인증(SMTP 설정 시)", () => {
     const { notifyAdminSignup } = await import("@/lib/notifications");
     vi.mocked(notifyAdminSignup).mockClear();
     gci.mockResolvedValue("8.8.8.1");
-    cpu.mockResolvedValue({ ok: true, value: { needsVerification: true } });
+    cpu.mockResolvedValue({
+      ok: true,
+      value: { needsVerification: true, signupNonce: "n-1" },
+    });
     await expect(signup(undefined, formData(VALID))).rejects.toThrow(
       "NEXT_REDIRECT /signup/verify",
     );
     expect(cpu).toHaveBeenCalledWith(expect.anything(), { verify: true });
     expect(issueSignupCode).toHaveBeenCalledWith("a@x.com");
+    // 이 신청의 번호를 쿠키에 — 같은 이메일로 남이 다시 신청하면 번호가 바뀌어 이 쿠키로는 인증되지 않는다
     expect(setSignupCookie).toHaveBeenCalledWith({
       email: "a@x.com",
+      nonce: "n-1",
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
     expect(notifyAdminSignup).not.toHaveBeenCalled();
@@ -161,6 +166,7 @@ describe("가입 이메일 인증(SMTP 설정 시)", () => {
     vi.mocked(notifyAdminSignup).mockClear();
     vi.mocked(getSignupCookie).mockResolvedValue({
       email: "a@x.com",
+      nonce: "n-1",
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
     vi.mocked(verifySignupCode).mockResolvedValue({
@@ -170,9 +176,10 @@ describe("가입 이메일 인증(SMTP 설정 시)", () => {
     expect(
       await verifySignupCodeAction(undefined, formData({ code: "123456" })),
     ).toEqual({ done: true });
-    expect(verifySignupCode).toHaveBeenCalledWith("a@x.com", "123456");
+    expect(verifySignupCode).toHaveBeenCalledWith("a@x.com", "123456", "n-1");
     expect(setSignupCookie).toHaveBeenCalledWith({
       email: "a@x.com",
+      nonce: "n-1",
       expiresAt: "2099-01-01T00:00:00.000Z",
       verified: true,
     });
@@ -217,13 +224,21 @@ describe("가입 이메일 인증(SMTP 설정 시)", () => {
   test("재전송: 쿠키 이메일로 다시 발급하고 인증 화면 유지", async () => {
     vi.mocked(getSignupCookie).mockResolvedValue({
       email: "c@x.com",
+      nonce: "n-c",
       expiresAt: "2099-01-01T00:00:00.000Z",
     });
     vi.mocked(issueSignupCode).mockClear();
+    vi.mocked(setSignupCookie).mockClear();
     await expect(resendSignupCode()).rejects.toThrow(
       "NEXT_REDIRECT /signup/verify",
     );
     expect(issueSignupCode).toHaveBeenCalledWith("c@x.com");
+    // 신청 번호를 잃지 않는다(잃으면 재전송한 뒤 인증할 수 없음)
+    expect(setSignupCookie).toHaveBeenCalledWith({
+      email: "c@x.com",
+      nonce: "n-c",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+    });
   });
 });
 

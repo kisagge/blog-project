@@ -57,12 +57,28 @@ export async function issueSignupCode(
   return { expiresAt };
 }
 
+export const SIGNUP_CHANGED_MESSAGE =
+  "같은 이메일로 가입 신청이 다시 접수되어 이 신청은 인증할 수 없습니다. 처음부터 다시 신청해 주세요.";
+
 // 코드 확인. 맞으면 그 이메일의 미인증 신청에 인증 시각을 기록하고 코드 삭제, 닉네임 반환(관리자 알림용).
+// nonce: 가입 쿠키의 신청 번호 — 신청 행의 번호와 같아야 한다. 같은 이메일로 남이 다시 신청(덮어쓰기)하면
+// 번호가 바뀌어, 진짜 주인이 받은 코드를 넣어도 남의 비밀번호가 든 신청이 인증되지 않는다.
+// (번호 없는 신청·쿠키는 도입 전에 시작된 것 — 둘 다 없을 때만 통과.)
 export async function verifySignupCode(
   email: string,
   code: string,
+  nonce?: string,
 ): Promise<ValueResult<{ nickname: string }>> {
   const normalized = normalizeEmail(email);
+  const user = await prisma.user.findFirst({
+    where: { email: normalized, status: "pending", emailVerifiedAt: null },
+    select: { id: true, nickname: true, signupNonce: true },
+  });
+  if (!user)
+    return { ok: false, error: "인증할 가입 신청을 찾을 수 없습니다." };
+  // 번호가 다르면 코드 시도 횟수도 쓰지 않는다(남의 시도로 주인이 막히지 않게).
+  if ((user.signupNonce ?? undefined) !== (nonce ?? undefined))
+    return { ok: false, error: SIGNUP_CHANGED_MESSAGE };
   const rec = await prisma.emailVerificationCode.findFirst({
     where: { email: normalized },
     orderBy: { createdAt: "desc" },
@@ -79,16 +95,16 @@ export async function verifySignupCode(
     return { ok: false, error: "시도 횟수를 초과했습니다. 재전송해 주세요." };
   if (!(await verifyPassword(code, rec.codeHash)))
     return { ok: false, error: "코드가 일치하지 않습니다." };
-  const user = await prisma.user.findFirst({
-    where: { email: normalized, status: "pending", emailVerifiedAt: null },
-    select: { id: true, nickname: true },
+  // 확인한 그 신청일 때만 기록 — 확인과 기록 사이에 덮어쓰이면(번호가 바뀜) 0행.
+  const marked = await prisma.user.updateMany({
+    where: {
+      id: user.id,
+      emailVerifiedAt: null,
+      signupNonce: user.signupNonce,
+    },
+    data: { emailVerifiedAt: new Date(), signupNonce: null },
   });
-  if (!user)
-    return { ok: false, error: "인증할 가입 신청을 찾을 수 없습니다." };
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { emailVerifiedAt: new Date() },
-  });
+  if (marked.count === 0) return { ok: false, error: SIGNUP_CHANGED_MESSAGE };
   await prisma.emailVerificationCode.deleteMany({
     where: { email: normalized },
   });

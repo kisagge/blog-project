@@ -82,6 +82,20 @@ export const ACTION_LIMITS = {
   pushSubscribe: { limit: 20, windowMs: 10 * 60_000 }, // 회원 푸시 구독 등록(구독 교체 난타 방지)
 } as const;
 
+// 차감한 1회를 돌려준다 — 시도는 먼저 차감해(동시 요청도 한도를 넘지 못하게) 성공하면 돌려주는 식으로
+// "실패만 세기". 맞는 로그인이 한도를 쓰지 않는다.
+export function refundRateLimit(key: string, now: number = Date.now()): void {
+  const b = buckets.get(key);
+  if (b && b.resetAt > now && b.count > 0) b.count--;
+}
+
+export function refundAction(
+  scope: keyof typeof ACTION_LIMITS,
+  id: string,
+): void {
+  refundRateLimit(`${scope}:${id}`);
+}
+
 // 액션 레이트리밋. 허용이면 true. id는 IP(비로그인) 또는 userId(로그인).
 export function allowAction(
   scope: keyof typeof ACTION_LIMITS,

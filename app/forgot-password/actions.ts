@@ -1,7 +1,8 @@
 "use server";
 import { redirect } from "next/navigation";
 import { clientIpKey, guardPublicForm } from "@/lib/form-guard";
-import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
+import { allowAction, refundAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
+import { emailDevice, isTrustedDevice } from "@/lib/trusted-device";
 import {
   ResetEmailSchema,
   ResetCodeSchema,
@@ -23,6 +24,16 @@ import { normalizeEmail } from "@/lib/email";
 
 export type RequestState = SimpleFormState;
 export type VerifyState = SimpleFormState;
+
+// 이메일당 한도(발급·확인)는 남이 그 이메일로 채워 주인의 재설정을 막을 수 있어, 그 이메일로 로그인했던
+// 기기(신뢰 기기)는 건너뛴다. 통과면 true. 코드당 시도 상한·IP당 한도는 그대로.
+async function allowForEmail(
+  scope: "resetIssue" | "resetVerifyEmail",
+  email: string,
+): Promise<boolean> {
+  if (await isTrustedDevice(emailDevice(email))) return true;
+  return allowAction(scope, normalizeEmail(email));
+}
 export type ResetState = FormState;
 
 // 1단계: 이메일 입력 → 코드 발송(존재 비노출) → 검증 페이지로.
@@ -39,7 +50,7 @@ export async function requestCode(
   });
   if (!parsed.success) return { error: "올바른 이메일을 입력하세요." };
   // 이메일당 발급 한도 — 존재 여부와 무관하게 적용해 계정 존재를 드러내지 않는다(스키마가 이미 정규화).
-  if (!allowAction("resetIssue", parsed.data.email))
+  if (!(await allowForEmail("resetIssue", parsed.data.email)))
     return { error: TOO_MANY_REQUESTS };
   // 백엔드 오류(DB 락 등)가 화면을 깨지 않도록 흡수 — redirect는 try 밖(NEXT_REDIRECT 보존).
   try {
@@ -63,7 +74,7 @@ export async function requestCode(
 export async function resendCode() {
   const cookie = await getResetCookie();
   if (!cookie) redirect("/forgot-password");
-  if (!allowAction("resetIssue", normalizeEmail(cookie.email)))
+  if (!(await allowForEmail("resetIssue", cookie.email)))
     redirect("/forgot-password/verify");
   try {
     const { expiresAt } = await requestPasswordReset(cookie.email);
@@ -93,12 +104,14 @@ export async function verifyCode(
   const ip = await clientIpKey();
   if (
     !allowAction("resetVerifyIp", ip) ||
-    !allowAction("resetVerifyEmail", normalizeEmail(cookie.email))
+    !(await allowForEmail("resetVerifyEmail", cookie.email))
   )
     return { error: TOO_MANY_REQUESTS };
   try {
     const res = await verifyResetCode(cookie.email, parsed.data.code);
     if (!res.ok) return { error: res.error };
+    // 맞는 확인은 이메일 한도에 세지 않는다(차감하지 않은 신뢰 기기면 돌려줄 것도 없음 — 0 아래로 가지 않음).
+    refundAction("resetVerifyEmail", normalizeEmail(cookie.email));
     await setResetCookie({ ...cookie, verified: true });
   } catch (e) {
     console.error("[forgot-password] verifyCode 실패:", e);

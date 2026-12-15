@@ -5,7 +5,12 @@ import { matchTotpStep } from "@/lib/totp";
 import { consumeTotpStep, ensureAdminUser } from "@/lib/admin-user";
 import { safeEqual } from "@/lib/safe-equal";
 import { clientIpKey } from "@/lib/form-guard";
-import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
+import { allowAction, refundAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
+import {
+  ADMIN_DEVICE,
+  isTrustedDevice,
+  rememberDevice,
+} from "@/lib/trusted-device";
 
 export type LoginState = { error?: string } | undefined;
 
@@ -19,12 +24,17 @@ export async function login(
   _state: LoginState,
   formData: FormData,
 ): Promise<LoginState> {
-  // 무차별 대입 방지(IP당) — TOTP 미설정이면 비밀번호가 유일한 방어선.
-  if (
-    !allowAction("adminLogin", await clientIpKey()) ||
-    !allowAction("adminLoginGlobal", "all") // 여러 IP로 나눠 대입해도 전체 시도 수를 묶음
-  )
+  // 무차별 대입 방지 — TOTP 미설정이면 비밀번호가 유일한 방어선. 시도는 먼저 차감하고(동시 요청도
+  // 한도를 넘지 못하게) 로그인에 성공하면 돌려준다(맞는 로그인은 세지 않음).
+  // 전체 한도(여러 IP로 나눠 대입해도 묶음)는 남이 틀린 시도로 채워 관리자를 잠글 수 있어, 전에 로그인한
+  // 기기(신뢰 기기 쿠키)는 건너뛴다 — 처음 보는 기기의 분산 대입은 계속 막힌다.
+  const ip = await clientIpKey();
+  const trusted = await isTrustedDevice(ADMIN_DEVICE);
+  if (!allowAction("adminLogin", ip)) return { error: TOO_MANY_REQUESTS };
+  if (!trusted && !allowAction("adminLoginGlobal", "all")) {
+    refundAction("adminLogin", ip); // 전체 한도에 막힌 시도는 이 IP 몫으로 세지 않는다
     return { error: TOO_MANY_REQUESTS };
+  }
   const password = String(formData.get("password") ?? "");
   // ADMIN_TOTP_SECRET가 설정돼 있으면 2단계(비밀번호 + Google Authenticator OTP).
   // 미설정이면 비밀번호만으로 동작(롤아웃 중 잠김 방지).
@@ -48,6 +58,9 @@ export async function login(
       error:
         "이미 사용한 인증 코드입니다. 다음 코드가 표시되면 다시 입력하세요.",
     };
+  refundAction("adminLogin", ip);
+  if (!trusted) refundAction("adminLoginGlobal", "all");
+  await rememberDevice(ADMIN_DEVICE);
   await createAdminSession(admin.sessionVersion);
   redirect("/admin");
 }

@@ -11,6 +11,13 @@ vi.mock("@/lib/admin-user", () => ({
 vi.mock("@/lib/client-ip", () => ({
   getClientIp: vi.fn(async () => "1.2.3.4"),
 }));
+const td = vi.hoisted(() => ({ trusted: false }));
+vi.mock("@/lib/trusted-device", () => ({
+  ADMIN_DEVICE: "admin",
+  emailDevice: (e: string) => `e:${e.trim().toLowerCase()}`,
+  isTrustedDevice: vi.fn(async () => td.trusted),
+  rememberDevice: vi.fn(async () => {}),
+}));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(() => {
     throw new Error("NEXT_REDIRECT");
@@ -24,6 +31,7 @@ import { ACTION_LIMITS, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { formData } from "@/test/helpers";
 import { consumeTotpStep } from "@/lib/admin-user";
 import { generateTotp } from "@/lib/totp";
+import { isTrustedDevice, rememberDevice } from "@/lib/trusted-device";
 
 const cas = vi.mocked(createAdminSession);
 const gci = vi.mocked(getClientIp);
@@ -128,5 +136,68 @@ describe("관리자 로그인 — 전체 한도(여러 IP로 나눠 대입해도
     expect(await login(undefined, formData({ password: "wrong" }))).toEqual({
       error: TOO_MANY_REQUESTS,
     });
+  });
+});
+
+describe("관리자 로그인 — 남이 한도를 채워도 잠기지 않게", () => {
+  test("맞는 로그인은 한도에 세지 않음(같은 IP에서 한도보다 많이 로그인해도 됨)", async () => {
+    gci.mockResolvedValue("admin-often");
+    const { limit } = ACTION_LIMITS.adminLogin;
+    td.trusted = true; // 전체 한도는 아래 테스트들이 채우므로 이 테스트는 신뢰 기기로
+    for (let i = 0; i < limit + 3; i++)
+      await expect(
+        login(undefined, formData({ password: "correct-horse" })),
+      ).rejects.toThrow("NEXT_REDIRECT");
+    expect(cas).toHaveBeenCalledTimes(limit + 3);
+    td.trusted = false;
+  });
+
+  test("같은 IP에서 동시에 많이 보내도 한도만큼만 비밀번호를 확인", async () => {
+    gci.mockResolvedValue("admin-burst");
+    const { limit } = ACTION_LIMITS.adminLogin;
+    td.trusted = true;
+    const results = await Promise.all(
+      Array.from({ length: 20 }, (_, i) =>
+        login(undefined, formData({ password: `burst-${i}` })),
+      ),
+    );
+    expect(results.filter((r) => r?.error !== TOO_MANY_REQUESTS)).toHaveLength(
+      limit,
+    );
+    td.trusted = false;
+  });
+
+  test("전체 한도가 찼을 때: 처음 보는 기기는 맞는 비밀번호도 거부, 전에 로그인한 기기는 로그인", async () => {
+    const { limit } = ACTION_LIMITS.adminLoginGlobal;
+    for (let i = 0; i < limit; i++) {
+      gci.mockResolvedValue(`8.8.${i}.1`);
+      await login(undefined, formData({ password: "wrong" }));
+    }
+    gci.mockResolvedValue("8.8.250.1");
+    td.trusted = false;
+    expect(
+      await login(undefined, formData({ password: "correct-horse" })),
+    ).toEqual({ error: TOO_MANY_REQUESTS });
+    expect(cas).not.toHaveBeenCalled();
+    td.trusted = true;
+    await expect(
+      login(undefined, formData({ password: "correct-horse" })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    expect(cas).toHaveBeenCalledTimes(1);
+    expect(isTrustedDevice).toHaveBeenCalledWith("admin");
+    td.trusted = false;
+  });
+
+  test("로그인에 성공하면 이 기기를 기억(실패하면 기억하지 않음)", async () => {
+    vi.mocked(rememberDevice).mockClear();
+    td.trusted = true;
+    gci.mockResolvedValue("admin-remember");
+    await login(undefined, formData({ password: "nope" }));
+    expect(rememberDevice).not.toHaveBeenCalled();
+    await expect(
+      login(undefined, formData({ password: "correct-horse" })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    expect(rememberDevice).toHaveBeenCalledWith("admin");
+    td.trusted = false;
   });
 });

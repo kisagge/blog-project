@@ -14,6 +14,13 @@ vi.mock("@/lib/reset-token", () => ({
   getResetCookie: vi.fn(),
   clearResetCookie: vi.fn(),
 }));
+const td = vi.hoisted(() => ({ trusted: false }));
+vi.mock("@/lib/trusted-device", () => ({
+  ADMIN_DEVICE: "admin",
+  emailDevice: (e: string) => `e:${e.trim().toLowerCase()}`,
+  isTrustedDevice: vi.fn(async () => td.trusted),
+  rememberDevice: vi.fn(async () => {}),
+}));
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((url: string) => {
     const e = new Error("NEXT_REDIRECT") as Error & { url?: string };
@@ -288,5 +295,44 @@ describe("submitNewPassword (3단계)", () => {
     ).rejects.toThrow("NEXT_REDIRECT");
     expect(clearCk).toHaveBeenCalled();
     expect(rd).toHaveBeenCalledWith("/signin?reset=1");
+  });
+});
+
+describe("재설정 — 남이 이메일 한도를 채워도 그 이메일로 로그인했던 기기는 진행", () => {
+  test("코드 요청: 이메일 발급 한도가 차도 신뢰 기기는 요청 가능", async () => {
+    vt.mockResolvedValue(true);
+    rpr.mockResolvedValue({ expiresAt: EXPIRES });
+    const email = "locked-issue@x.com";
+    for (let i = 0; i < ACTION_LIMITS.resetIssue.limit; i++) {
+      gci.mockResolvedValue(`lock-issue-${i}`);
+      await requestCode(undefined, formData({ email })).catch(() => {});
+    }
+    gci.mockResolvedValue("lock-issue-owner");
+    td.trusted = true;
+    await expect(requestCode(undefined, formData({ email }))).rejects.toThrow(
+      "NEXT_REDIRECT",
+    );
+    expect(rpr).toHaveBeenCalledTimes(ACTION_LIMITS.resetIssue.limit + 1);
+    td.trusted = false;
+  });
+
+  test("코드 확인: 남의 틀린 시도로 이메일 확인 한도가 차도 신뢰 기기는 확인 가능, 맞는 확인은 한도에 세지 않음", async () => {
+    const email = "locked-verify@x.com";
+    getCk.mockResolvedValue({ email, expiresAt: "", verified: false });
+    vrc.mockResolvedValue({ ok: false, error: "코드가 일치하지 않습니다." });
+    for (let i = 0; i < ACTION_LIMITS.resetVerifyEmail.limit; i++) {
+      gci.mockResolvedValue(`lock-verify-${i}`);
+      await verifyCode(undefined, formData({ code: "111111" }));
+    }
+    gci.mockResolvedValue("lock-verify-owner");
+    expect(await verifyCode(undefined, formData({ code: "222222" }))).toEqual({
+      error: TOO_MANY_REQUESTS,
+    });
+    td.trusted = true;
+    vrc.mockResolvedValue({ ok: true, value: undefined } as never);
+    await expect(
+      verifyCode(undefined, formData({ code: "222222" })),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    td.trusted = false;
   });
 });

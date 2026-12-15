@@ -189,6 +189,9 @@ async function createMemberFeed(
   return feed;
 }
 
+const PUBLISHED_DRAFT_ERROR =
+  "게시된 글은 임시저장할 수 없습니다. '저장'으로 수정해 주세요.";
+
 // 임시저장 저장: id 있으면 본인 draft 갱신, 없으면 신규(한도 검사).
 export async function saveDraft(
   userId: string,
@@ -202,12 +205,17 @@ export async function saveDraft(
     if (row.status !== "draft")
       return {
         ok: false,
-        error: "게시된 글은 임시저장할 수 없습니다. '저장'으로 수정해 주세요.",
+        error: PUBLISHED_DRAFT_ERROR,
       };
-    await prisma.feed.update({
-      where: { id: row.id },
+    // 확인한 상태(내 임시저장·숨김 아님)일 때만 쓴다 — 그사이 숨겨지거나 게시됐으면 0행(확인 후 쓰기 경합).
+    const { count } = await prisma.feed.updateMany({
+      where: { id: row.id, authorId: userId, status: "draft", hiddenAt: null },
       data: { title: input.title, content: input.content },
     });
+    if (count === 0) {
+      const r = await lostRace(userId, row.id);
+      return r.ok ? { ok: false, error: PUBLISHED_DRAFT_ERROR } : r;
+    }
     await replaceTags(row.id, input.tags);
     return { ok: true, value: { id: row.id } };
   }
@@ -251,23 +259,63 @@ export async function publishPost(
   if (!row) return { ok: false, error: NOT_FOUND };
   if (row.hiddenAt) return { ok: false, error: HIDDEN_POST_ERROR };
   const next = { title: input.title, content: input.content };
+  // 쓰기는 확인한 상태일 때만(조건부 한 문장) — 확인과 쓰기 사이에 관리자가 숨기거나, 같은 임시저장을
+  // 동시에 두 번 게시하면 예전엔 그대로 덮어써 숨김을 우회하거나 하루 게시 자리·팔로워 알림이 두 번 쓰였다.
+  const live = { id: row.id, authorId: userId, hiddenAt: null };
   if (row.status === "published") {
-    await prisma.feed.update({
-      where: { id: row.id },
+    const { count } = await prisma.feed.updateMany({
+      where: { ...live, status: "published" },
       data: bodyChanged(row, next) ? { ...next, editedAt: new Date() } : next,
     });
+    if (count === 0) return asPublished(await lostRace(userId, row.id));
   } else {
-    const res = await withPublishSlot(userId, () =>
-      prisma.feed.update({
-        where: { id: row.id },
+    let raced = false;
+    const res = await withPublishSlot(userId, async () => {
+      const { count } = await prisma.feed.updateMany({
+        where: { ...live, status: "draft" },
         data: { ...next, status: "published", publishedAt: new Date() },
-      }),
-    );
+      });
+      // 게시하지 못했으면 던진다 — withPublishSlot이 확보한 자리를 돌려주고 다시 던지면 아래에서 받는다.
+      if (count === 0) {
+        raced = true;
+        throw new Error("lost-race");
+      }
+    }).catch((e) => {
+      if (raced) return null;
+      throw e;
+    });
+    if (res === null) return asPublished(await lostRace(userId, row.id));
     if (!res.ok) return res;
     notifyNewPost(row.id);
   }
   await replaceTags(row.id, input.tags);
   return { ok: true, value: { slug: row.slug } };
+}
+
+// 조건부 쓰기가 0행일 때(확인과 쓰기 사이에 글이 바뀜) 지금 상태로 결과를 정한다.
+// 숨겨졌으면 숨김 오류, 이미 게시됐으면(같은 글을 동시에 두 번 게시) 그 글 주소로 성공 — 알림·자리는 먼저 끝난 쪽만.
+async function lostRace(
+  userId: string,
+  id: string,
+): Promise<
+  | { ok: false; error: string }
+  | { ok: true; value: { id: string; slug: string } }
+> {
+  const now = await findOwnPost(userId, id);
+  if (!now) return { ok: false, error: NOT_FOUND };
+  if (now.hiddenAt) return { ok: false, error: HIDDEN_POST_ERROR };
+  if (now.status === "published")
+    return { ok: true, value: { id: now.id, slug: now.slug } };
+  return {
+    ok: false,
+    error: "글이 다른 곳에서 바뀌었습니다. 다시 시도해 주세요.",
+  };
+}
+
+function asPublished(
+  r: Awaited<ReturnType<typeof lostRace>>,
+): ValueResult<{ slug: string }> {
+  return r.ok ? { ok: true, value: { slug: r.value.slug } } : r;
 }
 
 // 새로 게시된 글을 팔로워에게 알림(fire-and-forget — 알림 실패가 게시를 막지 않게). 수정 게시는 호출 안 함.
