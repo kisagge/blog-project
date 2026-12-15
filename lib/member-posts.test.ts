@@ -320,7 +320,7 @@ describe("게시·임시저장 한도 우회 방지", () => {
     if (!d.ok) throw new Error(d.error);
     // 게시 저장 단계가 실패 → 쓴 한도를 돌려받아 다시 시도할 수 있어야
     const spy = vi
-      .spyOn(prisma.feed, "update")
+      .spyOn(prisma.feed, "updateMany")
       .mockRejectedValueOnce(new Error("disk I/O"));
     await expect(
       m.publishPost(u, { id: d.value.id, title: "초안", content: "본문" }),
@@ -347,5 +347,61 @@ describe("게시·임시저장 한도 우회 방지", () => {
     );
     expect(results.filter((r) => r.ok)).toHaveLength(m.DRAFT_LIMIT);
     expect(await m.countMyDrafts(u)).toBe(m.DRAFT_LIMIT);
+  });
+});
+
+describe("게시·저장 경합(확인 후 쓰기)", () => {
+  test("같은 임시저장을 동시에 두 번 게시: 자리 1개, 팔로워 알림 1번, 둘 다 같은 글 주소", async () => {
+    const u = (await makeUser(prisma)).id;
+    const d = await m.saveDraft(u, { title: "두번", content: "본문" });
+    if (!d.ok) throw new Error(d.error);
+    notifyFollowersNewPost.mockClear();
+    const input = { id: d.value.id, title: "두번", content: "본문" };
+    const [a, b] = await Promise.all([
+      m.publishPost(u, input),
+      m.publishPost(u, input),
+    ]);
+    expect(a).toMatchObject({ ok: true });
+    expect(b).toEqual(a);
+    expect(notifyFollowersNewPost).toHaveBeenCalledTimes(1);
+    const quota = await prisma.publishQuota.findMany({ where: { userId: u } });
+    expect(quota.reduce((n, q) => n + q.count, 0)).toBe(1);
+  });
+
+  test("게시 글 수정 중에 관리자가 숨기면 수정이 반영되지 않음", async () => {
+    const u = (await makeUser(prisma)).id;
+    const p = await m.publishPost(u, { title: "원본", content: "원본 본문" });
+    if (!p.ok) throw new Error(p.error);
+    const f = await prisma.feed.findUniqueOrThrow({
+      where: { slug: p.value.slug },
+    });
+    const [r] = await Promise.all([
+      m.publishPost(u, { id: f.id, title: "몰래 고침", content: "바뀐 본문" }),
+      prisma.feed.update({
+        where: { id: f.id },
+        data: { hiddenAt: new Date() },
+      }),
+    ]);
+    expect(r).toEqual({ ok: false, error: m.HIDDEN_POST_ERROR });
+    const after = await prisma.feed.findUniqueOrThrow({ where: { id: f.id } });
+    expect([after.title, after.content]).toEqual(["원본", "원본 본문"]);
+  });
+
+  test("임시저장 갱신 중에 숨겨져도 반영되지 않음", async () => {
+    const u = (await makeUser(prisma)).id;
+    const d = await m.saveDraft(u, { title: "초안", content: "초안 본문" });
+    if (!d.ok) throw new Error(d.error);
+    const [r] = await Promise.all([
+      m.saveDraft(u, { id: d.value.id, title: "고침", content: "고친 본문" }),
+      prisma.feed.update({
+        where: { id: d.value.id },
+        data: { hiddenAt: new Date() },
+      }),
+    ]);
+    expect(r).toEqual({ ok: false, error: m.HIDDEN_POST_ERROR });
+    const after = await prisma.feed.findUniqueOrThrow({
+      where: { id: d.value.id },
+    });
+    expect(after.title).toBe("초안");
   });
 });

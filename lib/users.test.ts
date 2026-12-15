@@ -420,7 +420,10 @@ describe("가입 이메일 인증(verify: true)", () => {
     const r = await m.createPendingUser(input("v1@x.com", "인증신청1"), {
       verify: true,
     });
-    expect(r).toEqual({ ok: true, value: { needsVerification: true } });
+    expect(r).toEqual({
+      ok: true,
+      value: { needsVerification: true, signupNonce: expect.any(String) },
+    });
     const prisma = (await import("@/lib/prisma")).prisma;
     const u = await prisma.user.findUniqueOrThrow({
       where: { email: "v1@x.com" },
@@ -433,7 +436,10 @@ describe("가입 이메일 인증(verify: true)", () => {
     const r = await m.createPendingUser(input("squat@x.com", "진짜주인"), {
       verify: true,
     });
-    expect(r).toEqual({ ok: true, value: { needsVerification: true } });
+    expect(r).toEqual({
+      ok: true,
+      value: { needsVerification: true, signupNonce: expect.any(String) },
+    });
     const prisma = (await import("@/lib/prisma")).prisma;
     expect(
       (await prisma.user.findUniqueOrThrow({ where: { email: "squat@x.com" } }))
@@ -471,7 +477,10 @@ describe("가입 이메일 인증(verify: true)", () => {
     const r = await m.createPendingUser(input("rej-verify@x.com", "재신청"), {
       verify: true,
     });
-    expect(r).toEqual({ ok: true, value: { needsVerification: true } });
+    expect(r).toEqual({
+      ok: true,
+      value: { needsVerification: true, signupNonce: expect.any(String) },
+    });
     expect(
       (
         await prisma.user.findUniqueOrThrow({

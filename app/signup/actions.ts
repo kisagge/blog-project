@@ -64,7 +64,11 @@ export async function signup(
     // redirect는 try 밖(NEXT_REDIRECT 보존).
     try {
       const { expiresAt } = await issueSignupCode(email);
-      await setSignupCookie({ email, expiresAt: expiresAt.toISOString() });
+      await setSignupCookie({
+        email,
+        nonce: res.value.signupNonce,
+        expiresAt: expiresAt.toISOString(),
+      });
     } catch (e) {
       swallow("signup:issue-code")(e);
       return {
@@ -97,7 +101,11 @@ export async function verifySignupCodeAction(
     !allowAction("signupVerifyEmail", cookie.email)
   )
     return { error: TOO_MANY_REQUESTS };
-  const res = await verifySignupCode(cookie.email, parsed.data.code);
+  const res = await verifySignupCode(
+    cookie.email,
+    parsed.data.code,
+    cookie.nonce,
+  );
   if (!res.ok) return { error: res.error };
   await setSignupCookie({ ...cookie, verified: true });
   await notifyAdmin(res.value.nickname);
@@ -113,6 +121,7 @@ export async function resendSignupCode() {
       const { expiresAt } = await issueSignupCode(cookie.email);
       await setSignupCookie({
         email: cookie.email,
+        nonce: cookie.nonce,
         expiresAt: expiresAt.toISOString(),
       });
     } catch (e) {

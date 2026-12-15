@@ -116,6 +116,7 @@ model User {
   sessionVersion  Int     @default(0)           // 세션 무효화 버전. JWT의 sv와 다르면 로그인 무효(비번 재설정·차단 시 +1)
   totpLastStep    Int     @default(0)           // 관리자 시스템 계정 전용: 마지막으로 로그인에 쓴 TOTP 스텝(같은·이전 코드 재사용 거부)
   emailVerifiedAt DateTime?                     // 가입 이메일 인증 시각. null=미인증(승인 대기 목록·승인 대상 아님). 도입 전 회원은 가입 시각으로 채움
+  signupNonce   String?  // 인증 전 가입 신청 번호(신청·덮어쓰기마다 새로) — 가입 쿠키의 번호와 같아야 인증(가로채기 방지). 인증하면 null
   withdrawnAt     DateTime?                     // 탈퇴 시각. 탈퇴 회원은 role/status "withdrawn" + 개인정보 익명화(글·댓글은 "탈퇴한 회원"으로 보존)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
