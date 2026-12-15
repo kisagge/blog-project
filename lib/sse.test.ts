@@ -159,3 +159,56 @@ describe("종료 시 열린 스트림 닫기", () => {
     expect(unsub).toHaveBeenCalledOnce();
   });
 });
+
+describe("열린 연결의 권한 재확인·최대 수명", () => {
+  test("주기적 재확인이 실패하면 스트림을 닫고 구독을 해제(연결 뒤 비공개·숨김·차단 반영)", async () => {
+    vi.useFakeTimers();
+    let ok = true;
+    const unsub = vi.fn();
+    const res = sseResponse(new AbortController().signal, () => [unsub], {
+      heartbeatMs: 60_000,
+      recheck: async () => ok,
+      recheckMs: 1000,
+    });
+    const reader = res.body!.getReader();
+    await reader.read(); // connected
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(unsub).not.toHaveBeenCalled(); // 통과하면 유지
+    ok = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(unsub).toHaveBeenCalledTimes(1);
+    expect((await reader.read()).done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test("재확인 중 오류(일시적 DB 오류)는 끊지 않음", async () => {
+    vi.useFakeTimers();
+    const unsub = vi.fn();
+    sseResponse(new AbortController().signal, () => [unsub], {
+      heartbeatMs: 60_000,
+      recheck: async () => {
+        throw new Error("SQLITE_BUSY");
+      },
+      recheckMs: 1000,
+    });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(unsub).not.toHaveBeenCalled();
+    closeAllSseStreams();
+  });
+
+  test("최대 수명이 지나면 닫는다 — 브라우저가 다시 연결하며 로그인 상태를 처음부터 다시 검사받게", async () => {
+    vi.useFakeTimers();
+    const unsub = vi.fn();
+    const res = sseResponse(new AbortController().signal, () => [unsub], {
+      heartbeatMs: 60_000,
+      maxLifetimeMs: 5000,
+    });
+    const reader = res.body!.getReader();
+    await reader.read();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(unsub).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000); // 지터(최대 +10%) 포함
+    expect(unsub).toHaveBeenCalledTimes(1);
+    expect((await reader.read()).done).toBe(true);
+  });
+});

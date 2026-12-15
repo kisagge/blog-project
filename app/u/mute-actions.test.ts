@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+vi.mock("@/lib/site-config", () => ({ guardPublicAccess: vi.fn() }));
 vi.mock("@/lib/dal", () => ({ getMemberSession: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/mutes", () => ({

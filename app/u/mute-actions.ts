@@ -4,6 +4,10 @@ import { LOGIN_REQUIRED } from "@/lib/form-state";
 import { getMemberSession } from "@/lib/dal";
 import { muteUser, unmuteUser } from "@/lib/mutes";
 import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
+import { guardPublicAccess } from "@/lib/site-config";
+
+// 공개 액션은 모두 맨 앞에서 점검 모드 가드(점검 중 비관리자는 /maintenance로) — 페이지가 막혀도 액션은
+// 직접 호출할 수 있어서. 누락은 app/maintenance-guard.test가 잡는다.
 
 type MuteActionResult = { muted: boolean } | { error: string };
 
@@ -23,6 +27,7 @@ function revalidateMute(targetId: string) {
 }
 
 export async function muteAction(targetId: string): Promise<MuteActionResult> {
+  await guardPublicAccess();
   const g = await muteGuard();
   if ("error" in g) return g;
   const res = await muteUser(g.userId, targetId);
@@ -34,6 +39,7 @@ export async function muteAction(targetId: string): Promise<MuteActionResult> {
 export async function unmuteAction(
   targetId: string,
 ): Promise<MuteActionResult> {
+  await guardPublicAccess();
   const g = await muteGuard();
   if ("error" in g) return g;
   await unmuteUser(g.userId, targetId);
