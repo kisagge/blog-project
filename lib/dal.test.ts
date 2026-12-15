@@ -109,6 +109,20 @@ describe("dal", () => {
     expect(await dal.isBlockedMember()).toBe(false);
   });
 
+  test("닉네임은 토큰이 아니라 DB 값(다른 기기에서 바꾼 닉네임·정리 전 닉네임이 알림·실시간 댓글에 남지 않게)", async () => {
+    token = await encrypt({
+      role: "member",
+      userId: approvedId,
+      nickname: "토큰에 남은 옛닉",
+      expiresAt: exp,
+    });
+    const dal = await freshDal();
+    expect((await dal.getMemberSession())?.nickname).toBe("승인");
+    expect(
+      (await dal.getSession())?.role === "member" && (await dal.getSession()),
+    ).toMatchObject({ nickname: "승인" });
+  });
+
   test("미승인(차단) member: getMemberSession null, isBlockedMember true", async () => {
     token = await encrypt({
       role: "member",

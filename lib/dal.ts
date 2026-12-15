@@ -25,11 +25,13 @@ const verifiedSession = cache(async () => {
   if (s?.role !== "member") return { session: s, status: null };
   const u = await prisma.user.findUnique({
     where: { id: s.userId },
-    select: { sessionVersion: true, status: true },
+    select: { sessionVersion: true, status: true, nickname: true },
   });
   if (!u || u.sessionVersion !== (s.sv ?? 0))
     return { session: undefined, status: null };
-  return { session: s, status: u.status };
+  // 닉네임은 토큰이 아니라 DB 값 — 토큰의 닉네임은 로그인한 순간의 것이라, 다른 기기에서 닉네임을 바꾸면
+  // 이 기기에서 쓴 댓글의 알림·실시간 이벤트에 옛 닉네임이 나갔다(그 닉네임을 새로 가져간 회원을 사칭하는 꼴).
+  return { session: { ...s, nickname: u.nickname }, status: u.status };
 });
 
 // 승인(approved) 상태의 회원 세션인지 — 뷰어 권한·회원 가드·차단 판정 공용.

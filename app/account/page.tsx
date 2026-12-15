@@ -4,6 +4,7 @@ import { getSession } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import AccountForm from "./account-form";
 import AccountTabs from "./account-tabs";
+import MemberSessionsForm from "./member-sessions-form";
 
 export const metadata = { title: "내 정보" };
 
@@ -26,6 +27,7 @@ export default async function AccountPage() {
         bio={user.bio ?? ""}
         avatarUrl={user.avatarUrl ?? ""}
       />
+      <MemberSessionsForm />
       <p className="flex justify-end gap-4 border-t border-black/[.08] pt-6 text-sm dark:border-white/[.145]">
         <Link
           href="/account/password"

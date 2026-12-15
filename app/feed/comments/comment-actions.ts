@@ -38,6 +38,10 @@ import {
   publishFeedLike,
   publishFeedReaction,
 } from "@/lib/events";
+import { guardPublicAccess } from "@/lib/site-config";
+
+// 공개 액션은 모두 맨 앞에서 점검 모드 가드(점검 중 비관리자는 /maintenance로) — 페이지가 막혀도 액션은
+// 직접 호출할 수 있어서. 누락은 app/maintenance-guard.test가 잡는다.
 
 // 서버 액션 인자는 클라이언트가 임의로 보낼 수 있다 → 모든 액션이 글 상세와 같은 접근 게이트
 // (lib/feed-access)를 통과한 뒤 **DB의 feedId·slug**만 사용한다. 클라이언트의 feedId·slug 인자는
@@ -66,6 +70,7 @@ export async function addCommentAction(
   _prev: AddCommentResult | undefined,
   formData: FormData,
 ): Promise<AddCommentResult | undefined> {
+  await guardPublicAccess();
   const actor = await getCommentActor();
   if (!actor) return { error: LOGIN_REQUIRED };
   const feed = await getReadableFeed(args.feedId, actor.role);
@@ -149,6 +154,7 @@ export async function loadMoreCommentsAction(
   sort: CommentSort,
   skip: number,
 ): Promise<CommentPage> {
+  await guardPublicAccess();
   const { actor, feed } = await readContext(feedId);
   if (!feed) return EMPTY_PAGE;
   return getFeedComments(feed.id, {
@@ -165,6 +171,7 @@ export async function resyncCommentsAction(
   sort: CommentSort,
   loaded: number,
 ): Promise<CommentPage> {
+  await guardPublicAccess();
   const { actor, feed } = await readContext(feedId);
   if (!feed) return EMPTY_PAGE;
   return getFeedComments(feed.id, {
@@ -179,6 +186,7 @@ export async function resyncCommentsAction(
 export async function getLikeSummaryAction(
   feedId: string,
 ): Promise<{ count: number; liked: boolean }> {
+  await guardPublicAccess();
   const { actor, feed } = await readContext(feedId);
   if (!feed) return { count: 0, liked: false };
   return getLikeSummary(feed.id, actor?.userId);
@@ -191,6 +199,7 @@ export async function deleteCommentAction(
   _feedId: string,
   _slug: string,
 ) {
+  await guardPublicAccess();
   const actor = await getCommentActor();
   if (!actor) return;
   if (!allowAction("commentEdit", actor.userId)) return;
@@ -215,6 +224,7 @@ export async function editCommentAction(
   _slug: string,
   content: string,
 ): Promise<EditCommentResult> {
+  await guardPublicAccess();
   const actor = await getCommentActor();
   if (!actor) return { error: LOGIN_REQUIRED };
   if (!allowAction("commentEdit", actor.userId))
@@ -233,6 +243,7 @@ export async function editCommentAction(
 }
 
 export async function toggleLikeAction(feedId: string, _slug: string) {
+  await guardPublicAccess();
   const actor = await getCommentActor();
   if (!actor || !allowAction("react", actor.userId)) return;
   const feed = await getReadableFeed(feedId, actor.role);
@@ -248,6 +259,7 @@ export async function toggleFeedReactionAction(
   _slug: string,
   emoji: string,
 ) {
+  await guardPublicAccess();
   const actor = await getCommentActor();
   if (!actor || !allowAction("react", actor.userId)) return;
   if (!isReactionEmoji(emoji)) return;
@@ -263,6 +275,7 @@ export async function toggleFeedReactionAction(
 export async function getFeedReactionSummaryAction(
   feedId: string,
 ): Promise<ReactionSummary[]> {
+  await guardPublicAccess();
   const { actor, feed } = await readContext(feedId);
   if (!feed) return [];
   return getFeedReactionSummary(feed.id, actor?.userId);
@@ -273,6 +286,7 @@ export async function toggleCommentLikeAction(
   _feedId: string,
   _slug: string,
 ) {
+  await guardPublicAccess();
   const actor = await getCommentActor();
   if (!actor || !allowAction("react", actor.userId)) return;
   const feed = await getReadableCommentFeed(commentId, actor.role);
@@ -289,6 +303,7 @@ export async function toggleCommentReactionAction(
   _slug: string,
   emoji: string,
 ) {
+  await guardPublicAccess();
   const actor = await getCommentActor();
   if (!actor || !allowAction("react", actor.userId)) return;
   if (!isReactionEmoji(emoji)) return;

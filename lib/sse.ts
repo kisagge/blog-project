@@ -2,6 +2,9 @@
 // 연결 주석 → setup이 초기값 전송·구독 → 주기 핑 → 요청 중단/스트림 취소 시 구독 해제·핑 정지·종료.
 
 const HEARTBEAT_MS = 25_000; // nginx idle 타임아웃·프록시 버퍼링 회피용 주기 핑
+// 최대 수명: 권한은 연결할 때 검사하므로, 오래 열린 연결은 그 뒤의 변화(차단·로그아웃·세션 무효화)를 모른다.
+// 수명이 다하면 닫아 브라우저가 다시 연결하며 처음부터 다시 검사받게 한다(+지터 — 한꺼번에 몰리지 않게).
+const MAX_LIFETIME_MS = 10 * 60_000;
 
 // 동시 연결 상한. 요청 수 제한(proxy)은 "열려 있는" 연결 수를 세지 못해, 한 IP가 스트림 수백 개를
 // 열어 두면 nginx 연결과 메모리를 다 쓴다. 탭당 최대 2개(알림·글)라 IP당 20이면 정상 사용엔 넉넉.
@@ -69,6 +72,7 @@ export function sseEvent(data: unknown, event?: string): string {
 }
 
 // setup: 연결 직후 동기로 호출(초기값 전송·구독). 반환한 해제 함수들은 연결 종료 시 호출.
+// recheck: 열린 동안 recheckMs마다 권한을 다시 확인(false면 닫음, 오류는 일시적일 수 있어 유지).
 // 초기값 조회 같은 비동기 작업은 호출 전에 끝내 둘 것(start를 동기로 유지 → 중단 경합 없음).
 // key(보통 클라이언트 IP)를 주면 동시 연결 상한을 적용 — 넘으면 429(EventSource는 재연결을 멈춤).
 export function sseResponse(
@@ -78,7 +82,17 @@ export function sseResponse(
     heartbeatMs = HEARTBEAT_MS,
     key,
     perKey = MAX_PER_KEY,
-  }: { heartbeatMs?: number; key?: string; perKey?: number } = {},
+    recheck,
+    recheckMs = 30_000,
+    maxLifetimeMs = MAX_LIFETIME_MS,
+  }: {
+    heartbeatMs?: number;
+    key?: string;
+    perKey?: number;
+    recheck?: () => Promise<boolean>;
+    recheckMs?: number;
+    maxLifetimeMs?: number;
+  } = {},
 ): Response {
   const release = key ? acquire(key, perKey) : () => {};
   if (!release)
@@ -89,6 +103,8 @@ export function sseResponse(
   const encoder = new TextEncoder();
   let unsubs: Array<() => void> = [];
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let rechecker: ReturnType<typeof setInterval> | undefined;
+  let lifetime: ReturnType<typeof setTimeout> | undefined;
   let closer: (() => void) | undefined;
 
   function cleanup() {
@@ -96,7 +112,9 @@ export function sseResponse(
     unsubs.forEach((u) => u());
     unsubs = [];
     if (heartbeat) clearInterval(heartbeat);
-    heartbeat = undefined;
+    if (rechecker) clearInterval(rechecker);
+    if (lifetime) clearTimeout(lifetime);
+    heartbeat = rechecker = lifetime = undefined;
     release!();
   }
 
@@ -132,6 +150,17 @@ export function sseResponse(
         close();
       };
       open.add(closer);
+      const end = closer;
+      if (recheck)
+        rechecker = setInterval(() => {
+          recheck().then(
+            (ok) => {
+              if (!ok) end();
+            },
+            () => {}, // 일시적 오류(DB 바쁨 등)로는 끊지 않는다 — 다음 확인·최대 수명이 처리
+          );
+        }, recheckMs);
+      lifetime = setTimeout(end, maxLifetimeMs * (1 + Math.random() * 0.1));
     },
     cancel() {
       cleanup();

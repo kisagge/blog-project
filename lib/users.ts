@@ -403,5 +403,16 @@ export async function changeMemberPassword(
   return { ok: true, value: u };
 }
 
+// 회원 "다른 모든 기기에서 로그아웃": 세션 버전 +1(기존 토큰 전부 무효). 새 버전·닉네임을 돌려줘 호출부가
+// 이 기기의 세션을 다시 발급한다. 예전엔 회원 로그아웃이 쿠키만 지워, 공용 PC·유출된 브라우저에 남은
+// 토큰을 끊으려면 비밀번호를 바꾸는 수밖에 없었다.
+export async function bumpMemberSessionVersion(userId: string) {
+  return prisma.user.update({
+    where: { id: userId },
+    data: { sessionVersion: { increment: 1 } },
+    select: { nickname: true, sessionVersion: true },
+  });
+}
+
 // 공개 프로필 조회 — 같은 요청 안(generateMetadata + 페이지 등)의 중복 조회를 1회로(React cache).
 export const getMemberProfile = cache(getMemberProfileUncached);

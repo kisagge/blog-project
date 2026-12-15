@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 
+vi.mock("@/lib/site-config", () => ({ guardPublicAccess: vi.fn() }));
 vi.mock("@/lib/dal", () => ({
   getSession: vi.fn(async () => ({ role: "member", userId: "u1" })),
 }));

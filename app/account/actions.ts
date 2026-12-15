@@ -7,6 +7,7 @@ import {
   isNicknameTaken,
   NICKNAME_TAKEN_MESSAGE,
   NicknameTakenError,
+  bumpMemberSessionVersion,
 } from "@/lib/users";
 import { createMemberSession } from "@/lib/session";
 import { canUseAsAvatar, deleteOwnedUpload } from "@/lib/uploads";
@@ -57,4 +58,15 @@ export async function updateProfileAction(
     await deleteOwnedUpload(replacedAvatarUrl, session.userId, "avatar");
   revalidatePath("/", "layout"); // 헤더/드로어 닉네임 반영
   return { done: true, values: { nickname } }; // 정리해 저장한 닉네임으로 칸을 바꾸도록
+}
+
+// 다른 모든 기기에서 로그아웃(이 기기는 새 버전으로 다시 발급해 로그인 유지).
+export async function logoutOtherMemberSessionsAction(
+  _state: FormState,
+): Promise<FormState> {
+  const session = await getMemberSession();
+  if (!session) return { error: LOGIN_REQUIRED };
+  const u = await bumpMemberSessionVersion(session.userId);
+  await createMemberSession(session.userId, u.nickname, u.sessionVersion);
+  return { done: true };
 }

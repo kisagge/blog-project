@@ -18,6 +18,7 @@ import { setupTestDb } from "@/lib/test-db";
 import { makeUser } from "@/lib/test-factories";
 import { getMemberSession } from "@/lib/dal";
 import { pngFile } from "@/test/helpers";
+import { LOGIN_REQUIRED } from "@/lib/form-state";
 
 const pngForm = () => {
   const f = new FormData();
@@ -144,5 +145,31 @@ describe("아바타 지정·교체 (업로드 소유)", () => {
       ),
     ).toMatchObject({ done: true });
     expect(existsSync(fileOf(url))).toBe(true);
+  });
+});
+
+describe("다른 모든 기기에서 로그아웃(회원)", () => {
+  test("세션 버전을 올려 다른 기기의 토큰을 무효화하고, 이 기기는 새 버전으로 다시 발급", async () => {
+    const u = await makeUser(prisma, { nickname: "여러기기" });
+    as({ id: u.id, nickname: u.nickname });
+    const { createMemberSession } = await import("@/lib/session");
+    vi.mocked(createMemberSession).mockClear();
+    expect(await A.logoutOtherMemberSessionsAction(undefined)).toEqual({
+      done: true,
+    });
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    expect(after.sessionVersion).toBe(u.sessionVersion + 1);
+    expect(createMemberSession).toHaveBeenCalledWith(
+      u.id,
+      "여러기기",
+      after.sessionVersion,
+    );
+  });
+
+  test("로그인하지 않았으면 아무것도 바꾸지 않음", async () => {
+    gms.mockResolvedValue(null);
+    expect(await A.logoutOtherMemberSessionsAction(undefined)).toEqual({
+      error: LOGIN_REQUIRED,
+    });
   });
 });

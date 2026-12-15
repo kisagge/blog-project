@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 const session = vi.hoisted(() => ({
   value: null as null | { userId: string },
 }));
+vi.mock("@/lib/site-config", () => ({ guardPublicAccess: vi.fn() }));
 vi.mock("@/lib/dal", () => ({
   getMemberSession: vi.fn(async () => session.value),
 }));

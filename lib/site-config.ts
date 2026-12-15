@@ -24,12 +24,15 @@ export async function setPublicEnabled(enabled: boolean) {
   });
 }
 
+// 점검 모드라 지금 뷰어에게 공개 콘텐츠를 막아야 하는지(어드민은 점검 중에도 정상 이용).
+export async function isPublicBlocked(): Promise<boolean> {
+  if (await getPublicEnabled()) return false;
+  return (await getSession())?.role !== "admin";
+}
+
 // 공개 페이지 가드: 점검 모드면서 어드민이 아니면 /maintenance로 보낸다.
 export async function guardPublicAccess() {
-  if (await getPublicEnabled()) return;
-  const session = await getSession();
-  if (session?.role === "admin") return; // 어드민은 점검 중에도 정상 이용
-  redirect("/maintenance");
+  if (await isPublicBlocked()) redirect("/maintenance");
 }
 
 // 점검 중 피드·크롤러용 응답(RSS·llms.txt). 페이지 가드(/maintenance 리다이렉트)를 거치지 않는
