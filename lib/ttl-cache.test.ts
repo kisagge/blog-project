@@ -52,3 +52,25 @@ describe("createTtlCache", () => {
     expect(compute).toHaveBeenCalledTimes(5);
   });
 });
+
+describe("이름 붙은 캐시(프로세스 전역)", () => {
+  test("모듈이 따로 평가돼도(운영 빌드는 계층마다 따로) 같은 캐시 — 한쪽에서 비우면 다른 쪽도 비워진다", async () => {
+    vi.resetModules();
+    const a = (await import("@/lib/ttl-cache")).createTtlCache<number>({
+      name: "test-shared",
+      ttlMs: 60_000,
+      max: 10,
+    });
+    vi.resetModules();
+    const b = (await import("@/lib/ttl-cache")).createTtlCache<number>({
+      name: "test-shared",
+      ttlMs: 60_000,
+      max: 10,
+    });
+    let n = 0;
+    expect(await a.getOrSet("k", async () => ++n)).toBe(1);
+    expect(await b.getOrSet("k", async () => ++n)).toBe(1); // 같은 캐시
+    b.clear(); // 관리자 액션 쪽에서 비움
+    expect(await a.getOrSet("k", async () => ++n)).toBe(2); // RSS 라우트 쪽도 비워짐
+  });
+});

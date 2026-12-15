@@ -39,7 +39,11 @@ async function df<T>(
     if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
   }
   url.searchParams.set("apikey", apiKey());
-  const res = await fetch(url, { next: { revalidate } });
+  // 시간 제한 — 던파 API가 멈추면 페이지 렌더가 수 분씩 매달렸다(초과는 오류 → 화면의 실패 안내).
+  const res = await fetch(url, {
+    next: { revalidate },
+    signal: AbortSignal.timeout(5_000),
+  });
   const body = await res.json().catch(() => null);
   if (!res.ok || body?.error) {
     throw new NeopleError(

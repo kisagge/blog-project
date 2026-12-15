@@ -20,7 +20,10 @@ let log: string;
 // FAKE_CURL=ok|fail, FAKE_CERT=ok|expiring|none(인증서를 못 받음)
 const FAKE_CURL = `#!/bin/sh
 echo "curl $*" >> "$FAKE_LOG"
-[ "\${FAKE_CURL:-ok}" = ok ] && { echo '{"status":"ok","db":"ok"}'; exit 0; }
+if [ "\${FAKE_CURL:-ok}" = ok ]; then
+  if [ -n "\$FAKE_BODY" ]; then echo "\$FAKE_BODY"; else echo '{"status":"ok","db":"ok","jobs":"ok"}'; fi
+  exit 0
+fi
 echo "curl: (22) The requested URL returned error: 503" >&2
 exit 22
 `;
@@ -87,6 +90,7 @@ describe("site-check.sh", () => {
     expect(r.status).toBe(0);
     expect(incidents()).toEqual([
       expect.stringMatching(/^incident resolve site /),
+      expect.stringMatching(/^incident resolve scheduler /),
       expect.stringMatching(/^incident resolve cert /),
     ]);
     // 인증서는 남은 기간(기본 14일) 안에 만료되는지 openssl로 판정(날짜 파싱 없이)
@@ -139,6 +143,31 @@ exit 22
     expect(incidents().find((l) => l.includes(" cert "))).toMatch(
       /^incident open cert HTTPS 인증서 확인 실패 /,
     );
+  });
+});
+
+describe("앱 내부 예약 작업(헬스 응답의 jobs)", () => {
+  test("오래 성공하지 못한 작업이 있으면 scheduler 이슈(작업 이름 포함), 종료 1", () => {
+    const r = check({
+      FAKE_BODY:
+        '{"status":"ok","db":"ok","jobs":"stale","staleJobs":["retention","publish-due"]}',
+    });
+    expect(r.status).toBe(1);
+    const sch = incidents().find((l) => l.includes(" scheduler "))!;
+    expect(sch).toMatch(/^incident open scheduler 예약 작업 멈춤 /);
+    expect(sch).toContain("retention, publish-due");
+    // 사이트 자체는 응답하므로 site 이슈는 닫는다
+    expect(
+      incidents().some((l) => l.startsWith("incident resolve site ")),
+    ).toBe(true);
+  });
+
+  test("jobs가 없는 예전 응답이면 정상으로 본다(배포 순서와 무관하게)", () => {
+    const r = check({ FAKE_BODY: '{"status":"ok","db":"ok"}' });
+    expect(r.status).toBe(0);
+    expect(
+      incidents().some((l) => l.startsWith("incident resolve scheduler ")),
+    ).toBe(true);
   });
 });
 

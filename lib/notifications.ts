@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { mentionCandidates } from "@/lib/mention-candidates";
 import { sendEach, sendToUser, sendToUsers } from "@/lib/push";
 import { getSession } from "@/lib/dal";
-import { ensureAdminUser, findAdminUserId } from "@/lib/admin-user";
+import { getAdminUser, findAdminUserId } from "@/lib/admin-user";
 import { publishUnread } from "@/lib/events";
 import { commentPermalink } from "@/lib/share";
 import { pageWindow } from "@/lib/pagination";
@@ -334,7 +334,23 @@ export async function notifyFollowersNewPost(feedId: string) {
 // 관리자 글 중 아직 알리지 않은 것(announcedAt null)을 찾아 글마다 정확히 한 번 알린다 — 알림 시각을 조건부로
 // 먼저 기록해(동시 호출 중 하나만 성공) 경로가 겹쳐도 두 번 가지 않고, 이미 알린 글은 수정·재게시해도 다시 가지 않는다.
 // 받는 사람 수와 무관한 상수 쿼리(일괄 생성·일괄 푸시). 알린 글 수.
-export async function announceSitePosts(): Promise<number> {
+// 프로세스 안에서 한 번에 하나만(게시 경로·예약 발행이 겹쳐도) — 단일 컨테이너 전제. 그래서 알림을 먼저
+// 만들고 그다음에 보냄 기록을 남길 수 있다: 예전엔 기록을 먼저 해, 그 뒤 알림 생성이 실패하면(DB 오류·재기동)
+// 그 글은 "이미 알림"으로 남아 영영 다시 시도되지 않았다. 지금은 실패하면 기록이 없어 다음 호출(예약 발행 주기)이 다시.
+// 푸시는 기록 뒤 — 푸시가 실패해도 인앱 알림이 중복되지 않는다.
+const announceChain = globalThis as unknown as {
+  __announceChain?: Promise<unknown>;
+};
+export function announceSitePosts(): Promise<number> {
+  const run = (announceChain.__announceChain ?? Promise.resolve()).then(
+    announceSitePostsNow,
+    announceSitePostsNow,
+  );
+  announceChain.__announceChain = run.catch(() => {});
+  return run;
+}
+
+async function announceSitePostsNow(): Promise<number> {
   const due = await prisma.feed.findMany({
     where: {
       authorId: null,
@@ -348,27 +364,26 @@ export async function announceSitePosts(): Promise<number> {
   });
   let announced = 0;
   for (const feed of due) {
-    const { count } = await prisma.feed.updateMany({
-      where: { id: feed.id, announcedAt: null },
-      data: { announcedAt: new Date() },
-    });
-    if (count !== 1) continue; // 다른 호출이 먼저 알림
-    announced++;
     const targets = (
       await prisma.user.findMany({
         where: { role: "member", status: "approved", notifyOnSitePost: true },
         select: { id: true },
       })
     ).map((u) => u.id);
-    if (targets.length === 0) continue;
     const title =
       feed.title.length > POST_TITLE_MAX
         ? `${feed.title.slice(0, POST_TITLE_MAX)}…`
         : feed.title;
     const body = `새 글: '${title}'`;
     const url = `/feed/${feed.slug}`;
-    await createNotifications(targets, body, url);
-    await sendToUsers(targets, { title: "블로그 새 글", body, url });
+    if (targets.length) await createNotifications(targets, body, url);
+    await prisma.feed.update({
+      where: { id: feed.id },
+      data: { announcedAt: new Date() },
+    });
+    announced++;
+    if (targets.length)
+      await sendToUsers(targets, { title: "블로그 새 글", body, url });
   }
   return announced;
 }
@@ -391,7 +406,7 @@ export async function notifyFeedComment(args: {
     where: { id: args.feedId },
     select: { title: true, authorId: true },
   });
-  const ownerId = feed?.authorId ?? (await ensureAdminUser()).id;
+  const ownerId = feed?.authorId ?? (await getAdminUser()).id;
   if (ownerId === args.fromUserId) return;
   // 글 주인이 '내 글 댓글' 알림을 껐으면 미생성(admin 예약 User는 기본 true).
   const owner = await prisma.user.findUnique({
@@ -514,7 +529,7 @@ export async function notifyContentModeration(args: {
 
 // 새 가입 신청 → 관리자에게(승인 대기 목록으로). 인앱 + 웹 푸시.
 export async function notifyAdminSignup(nickname: string) {
-  const adminId = (await ensureAdminUser()).id;
+  const adminId = (await getAdminUser()).id;
   await notifyGrouped(adminId, {
     key: "signup",
     actorId: nickname, // 신청자(행이 아직 확정 전일 수 있어 닉네임으로 구분)
@@ -530,7 +545,7 @@ export async function notifyAdminSignup(nickname: string) {
 export async function notifyAdminReport(args: {
   targetType: "comment" | "feed";
 }) {
-  const adminId = (await ensureAdminUser()).id;
+  const adminId = (await getAdminUser()).id;
   const what = args.targetType === "comment" ? "댓글" : "글";
   await notifyGrouped(adminId, {
     key: "report",

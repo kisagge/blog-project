@@ -23,12 +23,16 @@ fail=0
 # 1) 앱·DB 헬스 — 일시 오류로 알림이 가지 않게 재시도.
 ok=0
 err=""
+body=""
 i=0
 while [ "$i" -lt "$RETRIES" ]; do
-  if err=$(curl -fsS --max-time 10 "$URL/api/health" 2>&1 >/dev/null); then
+  # 성공이면 응답 본문(아래 예약 작업 점검에 씀), 실패면 curl 오류 문구(-f: 오류 응답 본문은 버림)
+  if out=$(curl -fsS --max-time 10 "$URL/api/health" 2>&1); then
+    body=$out
     ok=1
     break
   fi
+  err=$out
   i=$((i + 1))
   [ "$i" -lt "$RETRIES" ] && sleep "$INTERVAL"
 done
@@ -45,6 +49,25 @@ $err
 \`\`\`
 
 확인: 서버에서 \`cd /srv/byjang && docker compose ps && docker compose logs --tail=80 web\`"
+fi
+
+# 1-1) 앱 내부 예약 작업(예약 발행·보존 정리) — 헬스 응답의 jobs. 실패가 로그에만 남아(컨테이너 로그는 회전)
+# 며칠씩 멈춰도 몰랐다. jobs가 없는 예전 응답은 정상으로 본다. 헬스 자체가 실패했으면 판단하지 않는다.
+if [ "$ok" = 1 ]; then
+  case "$body" in
+    *'"jobs":"stale"'*)
+      fail=1
+      jobs=$(printf '%s' "$body" | sed -n 's/.*"staleJobs":\[\([^]]*\)\].*/\1/p' | tr -d '"' | sed 's/,/, /g')
+      echo "[site-check] 예약 작업 멈춤: $jobs"
+      incident open scheduler "예약 작업 멈춤" "$now 점검: 앱 내부 예약 작업이 기준 시간 동안 한 번도 성공하지 못했습니다: **${jobs}**.
+
+확인: 서버에서 \`cd /srv/byjang && docker compose logs --since 48h web | grep -E 'scheduler|retention'\`
+(publish-due=예약 발행·새 글 알림, retention=보존 정리. 컨테이너를 재시작하면 상태가 초기화되지만 원인은 로그에서.)"
+      ;;
+    *)
+      incident resolve scheduler "$now 점검: 예약 작업 정상 — 복구 확인"
+      ;;
+  esac
 fi
 
 # 2) HTTPS 인증서 만료 — 남은 기간은 openssl -checkend로 판정(날짜 파싱 없이 GNU·BSD 공통).
