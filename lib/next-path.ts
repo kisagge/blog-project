@@ -20,7 +20,11 @@ export function safeNextPath(raw: unknown): string | null {
     AUTH_PATHS.some((p) => u.pathname === p || u.pathname.startsWith(`${p}/`))
   )
     return null;
-  return u.pathname + u.search + u.hash;
+  // 정규화된 결과도 다시 검사 — "/.//evil", "/%2e//evil", "/a/..//evil"은 입력 검사를 통과하지만
+  // ".", ".."가 지워지면 "//evil"(프로토콜 상대 주소 = 바깥 사이트)이 된다.
+  const out = u.pathname + u.search + u.hash;
+  if (out.startsWith("//") || out.startsWith("/\\")) return null;
+  return out;
 }
 
 // 로그인 화면 주소(돌아갈 경로를 붙여서). 못 쓰는 경로·홈이면 그냥 /signin.

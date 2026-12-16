@@ -14,6 +14,11 @@ describe("safeNextPath", () => {
 
   test.each([
     "//evil.example/x", // 프로토콜 상대 주소
+    // 입력은 /로 시작하지만 정규화(., .., %2e 제거) 뒤 //evil.example이 되는 것(자동 보안 검토가 찾음)
+    "/.//evil.example",
+    "/%2e//evil.example",
+    "/%2E%2E//evil.example",
+    "/a/..//evil.example",
     "/\\evil.example", // 브라우저가 //로 해석
     "/feed\\..\\x",
     "https://evil.example",
