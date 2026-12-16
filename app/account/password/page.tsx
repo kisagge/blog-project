@@ -3,17 +3,18 @@ import { redirect } from "next/navigation";
 import { getMemberSession } from "@/lib/dal";
 import { prisma } from "@/lib/prisma";
 import PasswordForm from "./password-form";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "비밀번호 변경", robots: { index: false } };
 
 export default async function PasswordPage() {
   const session = await getMemberSession();
-  if (!session) redirect("/signin");
+  if (!session) redirect(signinHref("/account/password"));
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
     select: { email: true },
   });
-  if (!user) redirect("/signin");
+  if (!user) redirect(signinHref("/account/password"));
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-6 py-16">
       <Link

@@ -25,6 +25,7 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
+  usePathname: () => "/u/u1/followers", // 회원 안내의 로그인 링크(돌아갈 경로)
 }));
 
 import FollowersPage from "@/app/u/[id]/followers/page";

@@ -13,6 +13,7 @@ import ServiceWorkerRegister from "@/app/service-worker-register";
 import "./globals.css";
 import { DEFAULT_THEME, THEME_ORDER, THEME_STORAGE_KEY } from "@/lib/theme";
 import PrintTheme from "@/app/print-theme";
+import SigninLink from "@/app/signin-link";
 
 // 페인트 전에 data-theme를 확정해 깜빡임 방지(저장된 선택, 없거나 무효면 기본 테마). lib/theme 상수로 생성해
 // 토글(theme-toggle)과 저장 키·허용값·기본값이 어긋나지 않게 한다.
@@ -108,12 +109,9 @@ export default async function RootLayout({
                   aria-label="계정"
                   className="flex items-center gap-4 text-sm"
                 >
-                  <Link
-                    href="/signin"
-                    className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
-                  >
+                  <SigninLink className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50">
                     로그인
-                  </Link>
+                  </SigninLink>
                   <Link
                     href="/signup"
                     className="text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"

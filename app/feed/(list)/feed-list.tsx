@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { loadFeeds } from "./actions";
 import { appendUnique, type FeedCard } from "./feed-card";
 import FeedCardItem from "./feed-card-item";
@@ -17,6 +17,7 @@ type Props = {
   linkAuthors?: boolean; // 비회원(anon) 뷰어에겐 false → 작성자 닉네임 평문(막다른 프로필 링크 제거).
   initialSort?: Sort; // 정렬(URL ?sort=). 기본 최신순.
   showSort?: boolean; // 정렬 토글 노출 여부(커뮤니티만). 미노출이면 정렬 미전달=현행 동작.
+  emptyAction?: ReactNode; // 검색이 아닌데 비었을 때 함께 보일 다음 행동(커뮤니티: 첫 글 쓰기)
 };
 
 export default function FeedList({
@@ -28,6 +29,7 @@ export default function FeedList({
   linkAuthors = true,
   initialSort = "latest",
   showSort = false,
+  emptyAction,
 }: Props) {
   const [items, setItems] = useState(initialItems);
   const [hasMore, setHasMore] = useState(initialHasMore);
@@ -163,13 +165,16 @@ export default function FeedList({
       )}
 
       {items.length === 0 && !loading ? (
-        <p className="text-zinc-500">
-          {query.trim()
-            ? `‘${query.trim()}’에 대한 결과가 없습니다.`
-            : author === "member"
-              ? "아직 회원이 쓴 글이 없습니다."
-              : "아직 공개된 글이 없습니다."}
-        </p>
+        <div className="flex flex-col items-start gap-3">
+          <p className="text-zinc-500">
+            {query.trim()
+              ? `‘${query.trim()}’에 대한 결과가 없습니다.`
+              : author === "member"
+                ? "아직 회원이 쓴 글이 없습니다."
+                : "아직 공개된 글이 없습니다."}
+          </p>
+          {!query.trim() && emptyAction}
+        </div>
       ) : (
         <ul className="flex flex-col gap-6">
           {items.map((feed) => (

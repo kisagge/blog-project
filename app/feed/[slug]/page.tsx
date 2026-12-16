@@ -28,6 +28,7 @@ import DeletePostButton from "@/app/account/posts/delete-post-button";
 import { absoluteUrl, firstContentImage, toAbsolute } from "@/lib/share";
 import { buildFeedJsonLd, jsonLdHtml } from "@/lib/structured-data";
 import { guardPublicAccess } from "@/lib/site-config";
+import AdminPostTools from "@/app/feed/admin-post-tools";
 
 export async function generateMetadata({
   params,
@@ -213,6 +214,9 @@ export default async function FeedDetailPage({
               redirectTo="/account/posts"
             />
           </div>
+        )}
+        {role === "admin" && !feed.authorId && (
+          <AdminPostTools id={feed.id} title={feed.title} />
         )}
         {canReportFeed && (
           <div className="mt-4 text-right text-xs text-zinc-500">

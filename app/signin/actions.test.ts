@@ -171,3 +171,26 @@ describe("회원 로그인 — 남이 이메일 한도를 채워도 잠기지 �
     expect(cms).toHaveBeenCalledTimes(ACTION_LIMITS.signinEmail.limit + 2);
   });
 });
+
+describe("로그인 뒤 돌아갈 곳", () => {
+  test("폼에 담긴 사이트 안 경로로, 바깥 주소·없으면 홈으로", async () => {
+    vt.mockResolvedValue(true);
+    am.mockResolvedValue({
+      ok: true,
+      user: { id: "u1", nickname: "닉", sessionVersion: 0 },
+    } as never);
+    for (const [next, want] of [
+      ["/feed/hello?c=1", "/feed/hello?c=1"],
+      ["//evil.example", "/"],
+      ["", "/"],
+    ]) {
+      gci.mockResolvedValue(`next-${want}-${next.length}`);
+      await expect(
+        signin(
+          undefined,
+          formData({ email: `n${next.length}@x.com`, password: "p", next }),
+        ),
+      ).rejects.toMatchObject({ url: want });
+    }
+  });
+});

@@ -10,9 +10,12 @@ import {
 export default function VisibilityControl({
   value,
   onSelect,
+  label,
 }: {
   value: Visibility;
   onSelect: (v: Visibility) => void;
+  // 대상 이름(글 제목·캐릭터명) — 목록에 같은 버튼이 줄지어 있어, 이름에 담아야 화면 읽기 프로그램으로 구분된다.
+  label?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   return (
@@ -20,6 +23,13 @@ export default function VisibilityControl({
       <button
         type="button"
         onClick={() => ref.current?.showModal()}
+        aria-haspopup="dialog"
+        // 보이는 글자("전체 공개")로 시작해 음성 명령으로도 부를 수 있게(label in name)
+        aria-label={
+          label
+            ? `${VISIBILITY_LABELS[value]} — ${label} 공개 범위 바꾸기`
+            : undefined
+        }
         className="rounded border border-black/15 px-2 py-1 text-xs dark:border-white/20"
       >
         {VISIBILITY_LABELS[value]}

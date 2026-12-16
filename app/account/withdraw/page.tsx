@@ -2,11 +2,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getMemberSession } from "@/lib/dal";
 import WithdrawForm from "./withdraw-form";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "회원 탈퇴", robots: { index: false } };
 
 export default async function WithdrawPage() {
-  if (!(await getMemberSession())) redirect("/signin");
+  if (!(await getMemberSession())) redirect(signinHref("/account/withdraw"));
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-6 px-6 py-16">
       <Link

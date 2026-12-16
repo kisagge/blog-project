@@ -4,6 +4,8 @@ import Link from "next/link";
 import ThemeToggle from "@/app/theme-toggle";
 import PushToggle from "@/app/push-toggle";
 import { logout } from "@/app/actions/auth";
+import { usePathname } from "next/navigation";
+import { signinHref } from "@/lib/next-path";
 
 type NavSession =
   { role: "admin" } | { role: "member"; nickname: string } | null;
@@ -20,6 +22,7 @@ export default function NavDrawer({
   hasSeries?: boolean; // 볼 수 있는 시리즈가 있을 때만 "시리즈" 링크
 }) {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname(); // 로그인 링크에 돌아갈 경로로
   const close = () => setOpen(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -181,7 +184,7 @@ export default function NavDrawer({
             <LogoutButton />
           ) : (
             <>
-              <DrawerLink href="/signin" onClick={close}>
+              <DrawerLink href={signinHref(pathname)} onClick={close}>
                 로그인
               </DrawerLink>
               <DrawerLink href="/signup" onClick={close}>
