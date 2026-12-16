@@ -170,3 +170,23 @@ describe("SMTP 미설정 폴백 로그", () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe("외부 호출 타임아웃", () => {
+  test("SMTP 연결·인사·통신에 시간 제한(기본은 수 분 — 재설정·가입 요청이 매달림)", async () => {
+    process.env.SMTP_HOST = "smtp.example.com";
+    await sendPasswordResetCode("a@x.com", "654321");
+    expect(createTransport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionTimeout: expect.any(Number),
+        greetingTimeout: expect.any(Number),
+        socketTimeout: expect.any(Number),
+      }),
+    );
+    const opts = (
+      createTransport.mock.calls.at(-1) as unknown as [
+        { socketTimeout: number },
+      ]
+    )[0];
+    expect(opts.socketTimeout).toBeLessThanOrEqual(30_000);
+  });
+});

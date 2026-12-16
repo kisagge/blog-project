@@ -66,3 +66,17 @@ describe("turnstileSiteKey", () => {
     delete process.env.TURNSTILE_SITE_KEY;
   });
 });
+
+describe("외부 호출 타임아웃", () => {
+  test("확인 요청에 시간 제한(멈춘 응답에 로그인이 수 분씩 매달리지 않게), 시간 초과는 실패", async () => {
+    process.env.TURNSTILE_SECRET_KEY = "sec";
+    const f = stubFetch({ success: true });
+    await m.verifyTurnstile("tok");
+    expect(f.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new DOMException("timeout", "TimeoutError")),
+    );
+    expect(await m.verifyTurnstile("tok")).toBe(false);
+  });
+});

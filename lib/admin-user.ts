@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import {
   NICKNAME_TAKEN_MESSAGE,
@@ -38,6 +39,17 @@ export async function ensureAdminUser() {
     create: adminCreate(),
   });
 }
+
+// 읽기 경로(글 상세의 작성 주체·알림 받는 사람)용: 조회만 하고 행이 없을 때만 만든다. 예전엔 관리자가 글을
+// 볼 때마다 upsert(쓰기)라 단일 연결 SQLite에서 다른 쓰기와 줄을 섰다. 시스템 계정 속성 덮어쓰기(보안)는
+// 로그인 시점(ensureAdminUser)으로 충분하다.
+export const getAdminUser = cache(async () => {
+  const u = await prisma.user.findUnique({
+    where: { email: ADMIN_EMAIL },
+    select: { id: true, nickname: true },
+  });
+  return u ?? ensureAdminUser();
+});
 
 // 관리자 세션 버전(시스템 계정 행). 행이 없으면 0 — 토큰의 sv와 비교한다.
 export async function getAdminSessionVersion(): Promise<number> {

@@ -33,6 +33,20 @@ beforeEach(() => {
 });
 
 describe("runRetention", () => {
+  test("한 단계가 실패해도 나머지 단계는 돌고, 끝에 실패를 알림(작업 상태에 실패로 기록되게)", async () => {
+    prune.mockRejectedValueOnce(new Error("EACCES"));
+    sweep.mockResolvedValue({ skipped: true });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(m.runRetention()).rejects.toThrow(/orphanUploads/);
+    expect(sweep).toHaveBeenCalled(); // 고아 업로드 정리 실패 뒤 단계도 실행
+    expect(log).toHaveBeenCalledWith(
+      expect.stringMatching(/orphanUploads=error .*uploadSweep=done/),
+    );
+    log.mockRestore();
+    err.mockRestore();
+  });
+
   test("고아 업로드 정리 뒤 기존 업로드 정리 결과까지 한 줄로 로그", async () => {
     sweep.mockResolvedValue({
       files: 5,

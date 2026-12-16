@@ -26,6 +26,10 @@ function transport() {
     auth: process.env.SMTP_USER
       ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
       : undefined,
+    // 시간 제한 — 기본(연결 2분·통신 10분)이면 메일 서버가 멈출 때 재설정·가입 요청이 그만큼 매달렸다.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
   });
 }
 

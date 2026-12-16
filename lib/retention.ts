@@ -104,16 +104,39 @@ async function sweepSummary(): Promise<string> {
   }
 }
 
+// 단계마다 실패를 따로 받는다 — 예전엔 한 단계가 실패하면 뒤 단계(고아 업로드·신고 정리)까지 그날 통째로 건너뛰었다.
+// 실패한 단계는 로그에 "error"로 남고, 끝에 모아 던져 작업 상태(lib/background-task)에 실패로 기록된다.
 export async function runRetention(): Promise<void> {
-  const r = await pruneOldRecords();
+  const failed: string[] = [];
+  async function step<T>(
+    name: string,
+    run: () => Promise<T>,
+  ): Promise<T | null> {
+    try {
+      return await run();
+    } catch (e) {
+      failed.push(name);
+      console.error(
+        `[retention] ${name}`,
+        e instanceof Error ? e.message : String(e),
+      );
+      return null;
+    }
+  }
+  const r = await step("records", pruneOldRecords);
   // 어디에서도 참조하지 않는 오래된 업로드 파일(작성 취소·본문에서 뺀 이미지) 정리 — 지울 파일을 먼저 지운 뒤 훑는다.
-  const u = await pruneOrphanUploads();
+  const u = await step("orphanUploads", pruneOrphanUploads);
   // 탈퇴·글 삭제로 함께 지워진 대상에 남은 대기 신고(직접 삭제 경로는 즉시 닫음).
-  const orphanReports = await closeOrphanReports();
+  const orphanReports = await step("orphanReports", closeOrphanReports);
   const sweep = await sweepSummary();
+  const records = r
+    ? `views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} publishQuotas=${r.publishQuotas}`
+    : "records=error";
   console.log(
-    `[retention] views=${r.views} notifications=${r.notifications} auditLogs=${r.auditLogs} resetCodes=${r.resetCodes} unverifiedSignups=${r.unverifiedSignups} signupCodes=${r.signupCodes} publishQuotas=${r.publishQuotas} orphanUploads=${u.deleted} orphanReports=${orphanReports} uploadSweep=${sweep}`,
+    `[retention] ${records} orphanUploads=${u?.deleted ?? "error"} orphanReports=${orphanReports ?? "error"} uploadSweep=${sweep}`,
   );
+  if (failed.length)
+    throw new Error(`보존 정리 실패 단계: ${failed.join(", ")}`);
 }
 
 // 하루 1회 보존 정리. 배포마다 컨테이너가 재기동되므로 부팅 직후가 아니라 지연 후 첫 실행

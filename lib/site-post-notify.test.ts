@@ -87,6 +87,21 @@ describe("announceSitePosts", () => {
     ).not.toBeNull();
   });
 
+  test("알림을 만들다 실패하면 보냄 기록을 남기지 않아 다음 호출에서 다시(예전엔 기록부터 해 영영 누락)", async () => {
+    const f = await makeFeed(prisma, { title: "재시도", status: "published" });
+    const spy = vi
+      .spyOn(prisma.notification, "createMany")
+      .mockRejectedValueOnce(new Error("SQLITE_BUSY"));
+    await expect(m.announceSitePosts()).rejects.toThrow("SQLITE_BUSY");
+    spy.mockRestore();
+    expect(
+      (await prisma.feed.findUniqueOrThrow({ where: { id: f.id } }))
+        .announcedAt,
+    ).toBeNull();
+    expect(await m.announceSitePosts()).toBe(1);
+    expect(await notes(on)).toHaveLength(1);
+  });
+
   test("한 번만 — 다시 불러도(수정·재게시) 알리지 않음", async () => {
     await makeFeed(prisma, { title: "한 번", status: "published" });
     await m.announceSitePosts();

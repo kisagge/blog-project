@@ -139,3 +139,11 @@ describe("neople API client", () => {
     expect(await neople.getBuffEquipment("cain", "id1")).toBeNull();
   });
 });
+
+describe("외부 호출 타임아웃", () => {
+  test("던파 API 요청에 시간 제한(멈춘 응답에 페이지 렌더가 매달리지 않게)", async () => {
+    const f = stubFetch({ rows: [] });
+    await neople.getServers();
+    expect(f.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+});

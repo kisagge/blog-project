@@ -70,6 +70,7 @@ ${items}
 export const RSS_TTL_SECONDS = 300;
 // null = 피드 없음(공개 글 0개 시리즈 등 → 404).
 export const rssCache = createTtlCache<string | null>({
+  name: "rss", // 비우는 쪽(관리자 액션·예약 발행)과 읽는 쪽(RSS 라우트)이 같은 캐시를 보게
   ttlMs: RSS_TTL_SECONDS * 1000,
   max: 100, // 전체 피드 + 시리즈별 피드
 });

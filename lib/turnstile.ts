@@ -27,6 +27,8 @@ export async function verifyTurnstile(
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body,
       cache: "no-store",
+      // 시간 제한 — 기본은 수 분이라 Cloudflare가 멈추면 로그인·가입 요청이 그만큼 매달렸다. 초과는 실패(fail-closed).
+      signal: AbortSignal.timeout(5_000),
     });
     const data = (await res.json().catch(() => null)) as {
       success?: boolean;

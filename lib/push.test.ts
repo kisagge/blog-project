@@ -170,6 +170,17 @@ describe("push", () => {
     sendNotification.mockResolvedValue(undefined);
   });
 
+  test("푸시마다 시간 제한, 시간 초과(상태 코드 없음)는 구독을 지우지 않고 건너뜀", async () => {
+    sendNotification.mockReset();
+    sendNotification.mockRejectedValueOnce(new Error("timeout"));
+    await push.sendToUser(userId, { title: "t", body: "b" });
+    expect(sendNotification.mock.calls[0][2]).toMatchObject({
+      timeout: push.PUSH_TIMEOUT_MS,
+    });
+    expect(await prisma.pushSubscription.count({ where: { userId } })).toBe(1);
+    sendNotification.mockResolvedValue(undefined);
+  });
+
   test("removeSubscription: 본인 구독만 삭제", async () => {
     const other = await prisma.user.create({
       data: { email: "other@x.com", nickname: "O", passwordHash: "-" },

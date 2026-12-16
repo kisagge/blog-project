@@ -1,6 +1,6 @@
 import "server-only";
 import { getSession, getMemberSession } from "@/lib/dal";
-import { ensureAdminUser } from "@/lib/admin-user";
+import { getAdminUser } from "@/lib/admin-user";
 
 export type CommentActor = {
   userId: string;
@@ -20,7 +20,7 @@ export async function getCommentActor(): Promise<CommentActor | null> {
     };
   const session = await getSession();
   if (session?.role === "admin") {
-    const admin = await ensureAdminUser();
+    const admin = await getAdminUser();
     return { userId: admin.id, nickname: admin.nickname, role: "admin" };
   }
   return null;

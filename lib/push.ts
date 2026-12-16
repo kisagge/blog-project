@@ -64,6 +64,9 @@ type StoredSub = {
 // 동시에 보내는 푸시 요청 수 상한. 예전엔 구독 전부를 한꺼번에 보내(블로그 새 글 알림은 회원 수만큼)
 // 연결·메모리가 한순간에 몰렸다.
 export const PUSH_CONCURRENCY = 10;
+// 푸시 한 건의 시간 제한. 없으면 응답하지 않는 푸시 서버가 동시 전송 자리를 하나씩 붙잡아 회원 전체 대상
+// 알림(블로그 새 글)이 멈췄다. 초과는 상태 코드가 없어 만료로 보지 않는다(구독은 남기고 건너뜀).
+export const PUSH_TIMEOUT_MS = 10_000;
 
 // items를 최대 limit개씩 동시에 처리(앞의 것이 끝나는 대로 다음 것을).
 async function eachLimited<T>(
@@ -98,6 +101,7 @@ async function sendToSubs(
         await sendNotification(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           JSON.stringify(payloadOf(s)),
+          { timeout: PUSH_TIMEOUT_MS },
         );
       } catch (e) {
         const code = (e as { statusCode?: number })?.statusCode;
