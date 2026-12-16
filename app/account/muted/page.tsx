@@ -3,12 +3,13 @@ import { getMemberSession } from "@/lib/dal";
 import { listMutedUsers } from "@/lib/mutes";
 import AccountTabs from "../account-tabs";
 import MutedList from "./muted-list";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "숨긴 회원", robots: { index: false } };
 
 export default async function MutedPage() {
   const session = await getMemberSession();
-  if (!session) redirect("/signin");
+  if (!session) redirect(signinHref("/account/muted"));
   const users = await listMutedUsers(session.userId);
 
   return (

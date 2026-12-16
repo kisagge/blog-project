@@ -3,12 +3,14 @@ import Link from "next/link";
 import { getSession } from "@/lib/dal";
 import { getNotificationPrefs } from "@/lib/notifications";
 import NotificationPrefsForm from "./notification-prefs-form";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "알림 설정" };
 
 export default async function NotificationsPage() {
   const session = await getSession();
-  if (session?.role !== "member") redirect("/signin");
+  if (session?.role !== "member")
+    redirect(signinHref("/account/notifications"));
   const prefs = await getNotificationPrefs(session.userId);
 
   return (

@@ -136,6 +136,7 @@ export default async function AdminFeedsPage({
                 <FeedVisibilityControl
                   id={feed.id}
                   value={feed.visibility as Visibility}
+                  title={feed.title}
                 />
                 <Link
                   href={`/admin/${feed.id}/preview`}

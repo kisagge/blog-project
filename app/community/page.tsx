@@ -66,8 +66,23 @@ export default async function CommunityPage({
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
-      <h1 className="mb-2 text-2xl font-semibold tracking-tight">커뮤니티</h1>
-      <p className="mb-6 text-sm text-zinc-500">회원들이 작성한 글</p>
+      <div className="mb-6 flex items-start justify-between gap-4">
+        <div>
+          <h1 className="mb-2 text-2xl font-semibold tracking-tight">
+            커뮤니티
+          </h1>
+          <p className="text-sm text-zinc-500">회원들이 작성한 글</p>
+        </div>
+        {/* 회원(승인)만 — 예전엔 글쓰기가 드로어·내 글 탭에만 있어 커뮤니티를 보다 쓰려면 메뉴를 찾아야 했다 */}
+        {session && (
+          <Link
+            href="/account/posts/new"
+            className="bg-foreground text-background shrink-0 rounded-full px-4 py-2 text-sm font-medium"
+          >
+            글쓰기
+          </Link>
+        )}
+      </div>
       {tags.length > 0 && (
         <nav
           aria-label="커뮤니티 태그"
@@ -105,6 +120,16 @@ export default async function CommunityPage({
         initialTag={tag}
         initialSort={sort}
         showSort
+        emptyAction={
+          session && (
+            <Link
+              href="/account/posts/new"
+              className="text-sm font-medium underline"
+            >
+              첫 글 쓰기
+            </Link>
+          )
+        }
       />
     </main>
   );

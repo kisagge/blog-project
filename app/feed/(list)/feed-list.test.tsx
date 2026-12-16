@@ -95,3 +95,36 @@ describe("FeedList 정렬 토글", () => {
     );
   });
 });
+
+describe("빈 목록의 다음 행동", () => {
+  test("검색이 아닐 때 비어 있으면 emptyAction(커뮤니티 '첫 글 쓰기')을 함께", () => {
+    render(
+      <FeedList
+        initialItems={[]}
+        initialHasMore={false}
+        initialQuery=""
+        author="member"
+        emptyAction={<a href="/account/posts/new">첫 글 쓰기</a>}
+      />,
+    );
+    expect(
+      screen.getByText("아직 회원이 쓴 글이 없습니다."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "첫 글 쓰기" }),
+    ).toBeInTheDocument();
+  });
+
+  test("검색 결과가 없을 때는 붙이지 않음", () => {
+    render(
+      <FeedList
+        initialItems={[]}
+        initialHasMore={false}
+        initialQuery="없는말"
+        author="member"
+        emptyAction={<a href="/account/posts/new">첫 글 쓰기</a>}
+      />,
+    );
+    expect(screen.queryByRole("link", { name: "첫 글 쓰기" })).toBeNull();
+  });
+});

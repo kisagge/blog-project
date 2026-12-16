@@ -5,13 +5,20 @@ import Link from "next/link";
 import { signin, type SigninState } from "./actions";
 import TurnstileWidget from "@/app/turnstile-widget";
 
-export default function SigninForm({ siteKey }: { siteKey?: string }) {
+export default function SigninForm({
+  siteKey,
+  next,
+}: {
+  siteKey?: string;
+  next?: string; // 로그인 뒤 돌아갈 경로(로그인 화면이 검사한 사이트 안 경로)
+}) {
   const [state, action, pending] = useActionState<SigninState, FormData>(
     signin,
     undefined,
   );
   return (
     <form action={action} className="flex w-full max-w-sm flex-col gap-4">
+      {next && <input type="hidden" name="next" value={next} />}
       <div className="flex flex-col gap-1">
         <label htmlFor="email" className="text-sm font-medium">
           이메일

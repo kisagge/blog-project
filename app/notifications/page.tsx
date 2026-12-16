@@ -7,6 +7,7 @@ import {
 import Pager, { parsePage } from "@/app/ui/pager";
 import MarkRead from "./mark-read";
 import KstTime from "@/app/ui/kst-time";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "알림" };
 
@@ -16,7 +17,7 @@ export default async function NotificationsPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const recipientId = await notificationRecipientId();
-  if (!recipientId) redirect("/signin");
+  if (!recipientId) redirect(signinHref("/notifications"));
   const page = parsePage((await searchParams).page);
   const { items, total, pageSize } = await listNotificationsPage(
     recipientId,

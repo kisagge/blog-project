@@ -4,12 +4,13 @@ import { getSession } from "@/lib/dal";
 import { listMyDrafts, listMyPosts, DRAFT_LIMIT } from "@/lib/member-posts";
 import AccountTabs from "../account-tabs";
 import DeletePostButton from "./delete-post-button";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "내 글" };
 
 export default async function MyPostsPage() {
   const session = await getSession();
-  if (session?.role !== "member") redirect("/signin");
+  if (session?.role !== "member") redirect(signinHref("/account/posts"));
   const [drafts, posts] = await Promise.all([
     listMyDrafts(session.userId),
     listMyPosts(session.userId),

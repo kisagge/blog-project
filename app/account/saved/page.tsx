@@ -5,12 +5,13 @@ import { listSavedFeeds } from "@/lib/bookmarks";
 import { toFeedCard } from "@/app/feed/(list)/feed-card";
 import AccountTabs from "../account-tabs";
 import SavedFeedList from "./saved-feed-list";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "저장한 글" };
 
 export default async function SavedPage() {
   const session = await getSession();
-  if (session?.role !== "member") redirect("/signin");
+  if (session?.role !== "member") redirect(signinHref("/account/saved"));
   // 계정 화면이지만 글 제목·요약을 보여 주는 콘텐츠 목록이라 점검 중엔 목록 대신 안내(더보기 액션도 막힘).
   // 리다이렉트가 아닌 이유: 계정 영역은 로딩 화면이 있어 리다이렉트가 307이 아닌 화면 안 이동이 된다
   // (app/loading-guard.test) — 계정 설정은 점검 중에도 열려 있어야 해 레이아웃 전체를 막을 수도 없다.

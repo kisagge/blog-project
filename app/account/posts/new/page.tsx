@@ -3,12 +3,13 @@ import Link from "next/link";
 import { getSession } from "@/lib/dal";
 import { countMyDrafts, DRAFT_LIMIT } from "@/lib/member-posts";
 import PostEditor from "../post-editor";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "글쓰기" };
 
 export default async function NewPostPage() {
   const session = await getSession();
-  if (session?.role !== "member") redirect("/signin");
+  if (session?.role !== "member") redirect(signinHref("/account/posts/new"));
   const drafts = await countMyDrafts(session.userId);
 
   return (

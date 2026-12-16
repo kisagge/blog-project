@@ -11,6 +11,7 @@ import {
   rememberDevice,
 } from "@/lib/trusted-device";
 import { normalizeEmail } from "@/lib/email";
+import { safeNextPath } from "@/lib/next-path";
 
 export type SigninState = SimpleFormState;
 
@@ -41,5 +42,6 @@ export async function signin(
     res.user.nickname,
     res.user.sessionVersion,
   );
-  redirect("/");
+  // 로그인 전에 보던 화면으로(폼 값은 조작될 수 있어 다시 검사 — 사이트 안 경로만, 아니면 홈).
+  redirect(safeNextPath(formData.get("next")) ?? "/");
 }

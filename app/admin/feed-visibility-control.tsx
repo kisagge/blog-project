@@ -7,13 +7,16 @@ import type { Visibility } from "@/lib/visibility";
 export default function FeedVisibilityControl({
   id,
   value,
+  title,
 }: {
   id: string;
   value: Visibility;
+  title: string;
 }) {
   const [v, setV] = useState(value);
   return (
     <VisibilityControl
+      label={title}
       value={v}
       onSelect={(next) => {
         setV(next);

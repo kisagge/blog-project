@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getSession } from "@/lib/dal";
 import { getMyPost, HIDDEN_POST_ERROR } from "@/lib/member-posts";
 import PostEditor from "../../post-editor";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "글 수정" };
 
@@ -11,9 +12,10 @@ export default async function EditPostPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const session = await getSession();
-  if (session?.role !== "member") redirect("/signin");
   const { id } = await params;
+  const session = await getSession();
+  if (session?.role !== "member")
+    redirect(signinHref(`/account/posts/${encodeURIComponent(id)}/edit`));
   const post = await getMyPost(session.userId, id);
   if (!post) notFound();
 

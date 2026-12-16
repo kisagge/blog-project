@@ -5,17 +5,18 @@ import { prisma } from "@/lib/prisma";
 import AccountForm from "./account-form";
 import AccountTabs from "./account-tabs";
 import MemberSessionsForm from "./member-sessions-form";
+import { signinHref } from "@/lib/next-path";
 
 export const metadata = { title: "내 정보" };
 
 export default async function AccountPage() {
   const session = await getSession();
-  if (session?.role !== "member") redirect("/signin");
+  if (session?.role !== "member") redirect(signinHref("/account"));
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
     select: { email: true, nickname: true, bio: true, avatarUrl: true },
   });
-  if (!user) redirect("/signin");
+  if (!user) redirect(signinHref("/account"));
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-6 py-16">

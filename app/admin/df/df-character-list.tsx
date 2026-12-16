@@ -130,6 +130,7 @@ function Row({
       </span>
       <span className="flex shrink-0 items-center gap-2">
         <VisibilityControl
+          label={item.characterName}
           value={item.visibility}
           onSelect={(v) => onSet(item.id, v)}
         />

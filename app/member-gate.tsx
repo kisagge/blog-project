@@ -1,4 +1,5 @@
 import Link from "next/link";
+import SigninLink from "@/app/signin-link";
 
 // 회원 공개 콘텐츠에 비로그인 접근 시: 안내 + 로그인/가입 유도 + 다른(전체공개) 항목.
 export default function MemberGate({
@@ -20,12 +21,9 @@ export default function MemberGate({
           로그인하거나 가입하면 볼 수 있습니다.
         </p>
         <div className="mt-6 flex justify-center gap-3">
-          <Link
-            href="/signin"
-            className="bg-foreground text-background rounded-full px-5 py-2.5 text-sm font-medium"
-          >
+          <SigninLink className="bg-foreground text-background rounded-full px-5 py-2.5 text-sm font-medium">
             로그인
-          </Link>
+          </SigninLink>
           <Link
             href="/signup"
             className="rounded-full border border-black/15 px-5 py-2.5 text-sm font-medium dark:border-white/20"

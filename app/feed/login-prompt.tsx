@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { createContext, useContext, useId, useRef } from "react";
 import { DIALOG_PANEL } from "@/lib/ui";
+import SigninLink from "@/app/signin-link";
 
 // 비로그인 뷰어가 참여 버튼(좋아요·리액션·저장·댓글)을 누르면 띄우는 로그인 안내.
 // 버튼마다 <dialog>를 두면 댓글 수만큼 대화상자가 생기므로, 글 참여 영역에 하나만 두고 공유한다.
@@ -38,12 +39,9 @@ export function LoginPromptProvider({
           >
             가입
           </Link>
-          <Link
-            href="/signin"
-            className="bg-foreground text-background rounded px-3 py-1.5 font-medium"
-          >
+          <SigninLink className="bg-foreground text-background rounded px-3 py-1.5 font-medium">
             로그인
-          </Link>
+          </SigninLink>
         </div>
       </dialog>
     </LoginPromptContext.Provider>
