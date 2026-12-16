@@ -1,20 +1,22 @@
 import { verifySession } from "@/lib/dal";
 import { getPublicEnabled } from "@/lib/site-config";
-import { getAdminNickname } from "@/lib/admin-user";
+import { getAdminNickname, getAdminNotifyOnComment } from "@/lib/admin-user";
 import { setSitePublic } from "@/app/admin/site-actions";
 import AdminNicknameForm from "./admin-nickname-form";
 import AdminSessionsForm from "./admin-sessions-form";
 import SmtpTestForm from "./smtp-test-form";
 import { smtpStatus } from "@/lib/mailer";
 import { adminPasswordWarnings } from "@/lib/env-check";
+import AdminNotifyForm from "./admin-notify-form";
 
 export const metadata = { title: "설정 · 관리자" };
 
 export default async function AdminSettingsPage() {
   await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
-  const [publicEnabled, adminNickname] = await Promise.all([
+  const [publicEnabled, adminNickname, notifyOnComment] = await Promise.all([
     getPublicEnabled(),
     getAdminNickname(),
+    getAdminNotifyOnComment(),
   ]);
   const smtp = smtpStatus();
   const passwordWarnings = adminPasswordWarnings(process.env);
@@ -96,6 +98,10 @@ export default async function AdminSettingsPage() {
           </p>
         )}
       </section>
+      <AdminNotifyForm
+        initialOnComment={notifyOnComment}
+        vapidKey={process.env.VAPID_PUBLIC_KEY}
+      />
       <AdminSessionsForm />
     </section>
   );

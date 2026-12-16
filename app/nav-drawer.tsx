@@ -181,7 +181,11 @@ export default function NavDrawer({
               <LogoutButton />
             </>
           ) : session?.role === "admin" ? (
-            <LogoutButton />
+            <>
+              {/* 관리자도 가입 신청·신고·댓글 알림을 이 기기 푸시로 */}
+              <PushToggle vapidKey={vapidKey} />
+              <LogoutButton />
+            </>
           ) : (
             <>
               <DrawerLink href={signinHref(pathname)} onClick={close}>

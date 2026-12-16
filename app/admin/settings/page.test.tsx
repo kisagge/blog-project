@@ -7,6 +7,7 @@ vi.mock("@/lib/site-config", () => ({
 }));
 vi.mock("@/lib/admin-user", () => ({
   getAdminNickname: vi.fn(async () => "관리자"),
+  getAdminNotifyOnComment: vi.fn(async () => true),
 }));
 vi.mock("@/lib/mailer", () => ({
   smtpStatus: vi.fn(() => ({ configured: false })),
@@ -15,6 +16,7 @@ vi.mock("@/app/admin/site-actions", () => ({ setSitePublic: vi.fn() }));
 vi.mock("./admin-sessions-form", () => ({ default: () => null }));
 vi.mock("./smtp-test-form", () => ({ default: () => null }));
 vi.mock("./admin-nickname-form", () => ({ default: () => null }));
+vi.mock("./admin-notify-form", () => ({ default: () => null }));
 
 import AdminSettingsPage from "@/app/admin/settings/page";
 

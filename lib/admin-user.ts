@@ -123,3 +123,12 @@ export async function setAdminNickname(
   }
   return { ok: true, value: name };
 }
+
+// 관리자 글 댓글 알림 수신 여부(관리자 설정 화면). 행이 없으면 기본값(켜짐).
+export async function getAdminNotifyOnComment(): Promise<boolean> {
+  const u = await prisma.user.findUnique({
+    where: { email: ADMIN_EMAIL },
+    select: { notifyOnComment: true },
+  });
+  return u?.notifyOnComment ?? true;
+}

@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-vi.mock("@/lib/dal", () => ({ getMemberSession: vi.fn() }));
+vi.mock("@/lib/dal", () => ({
+  getMemberSession: vi.fn(),
+  getSession: vi.fn(async () => null),
+}));
+vi.mock("@/lib/admin-user", () => ({
+  getAdminUser: vi.fn(async () => ({ id: "admin-row", nickname: "관리자" })),
+}));
 vi.mock("@/lib/push", () => ({
   saveSubscription: vi.fn(),
   removeSubscription: vi.fn(),
@@ -96,5 +102,29 @@ describe("unsubscribePush", () => {
       expect.stringMatching(/^u\d+$/),
       "https://fcm.googleapis.com/x",
     );
+  });
+});
+
+describe("관리자 푸시", () => {
+  test("관리자도 구독·해제할 수 있다(가입 신청·신고 알림을 휴대폰으로) — 관리자 알림을 받는 계정 행으로", async () => {
+    const { getSession } = await import("@/lib/dal");
+    gms.mockResolvedValue(null);
+    vi.mocked(getSession).mockResolvedValue({ role: "admin" } as never);
+    expect(
+      (await subscribePush(sub("https://fcm.googleapis.com/fcm/send/admin")))
+        .ok,
+    ).toBe(true);
+    expect(saveSubscription).toHaveBeenCalledWith(
+      "admin-row",
+      expect.objectContaining({
+        endpoint: "https://fcm.googleapis.com/fcm/send/admin",
+      }),
+    );
+    await unsubscribePush("https://fcm.googleapis.com/fcm/send/admin");
+    expect(removeSubscription).toHaveBeenCalledWith(
+      "admin-row",
+      "https://fcm.googleapis.com/fcm/send/admin",
+    );
+    vi.mocked(getSession).mockResolvedValue(undefined);
   });
 });
