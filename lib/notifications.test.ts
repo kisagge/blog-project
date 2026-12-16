@@ -57,6 +57,30 @@ describe("notifications", () => {
     expect(items).toHaveLength(2);
   });
 
+  test("안읽음만 보기·개별 읽음(본인 알림만, 배지 수 갱신)", async () => {
+    const events = await import("@/lib/events");
+    await m.markAllRead(authorId);
+    const a = await m.createNotification(authorId, "개별1", "/feed/a");
+    const b = await m.createNotification(authorId, "개별2", "/feed/b");
+    expect(
+      (
+        await m.listNotificationsPage(authorId, 1, { unreadOnly: true })
+      ).items.map((n) => n.body),
+    ).toEqual(["개별2", "개별1"]);
+    const recv: number[] = [];
+    const off = events.subscribeUnread(authorId, (n) => recv.push(n));
+    // 남의 알림은 읽음 처리하지 못함
+    expect(await m.markNotificationRead(replierId, a.id)).toBe(false);
+    expect(await m.markNotificationRead(authorId, a.id)).toBe(true);
+    off();
+    expect(recv).toEqual([1]);
+    const unread = await m.listNotificationsPage(authorId, 1, {
+      unreadOnly: true,
+    });
+    expect([unread.items.map((n) => n.id), unread.total]).toEqual([[b.id], 1]);
+    expect(await m.countUnread(authorId)).toBe(1);
+  });
+
   test("createNotification·markAllRead가 SSE 버스로 unread를 publish", async () => {
     const events = await import("@/lib/events");
     const recv: number[] = [];

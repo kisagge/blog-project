@@ -67,9 +67,10 @@ export async function createNotification(
   body: string,
   url?: string,
 ) {
-  await prisma.notification.create({ data: { userId, body, url } });
+  const row = await prisma.notification.create({ data: { userId, body, url } });
   // 열린 탭(SSE)에 미읽음 수 즉시 반영.
   publishUnread(userId, await countUnread(userId));
+  return row;
 }
 
 // 여러 회원에게 동일 알림을 일괄 생성 + 각자 SSE 미읽음 수 반영(N+1 회피).
@@ -193,22 +194,41 @@ async function notifyGrouped(
 export const NOTIFICATION_PAGE_SIZE = 30;
 
 // 알림 센터 한 페이지(최신순) + 전체 개수. 이전 알림도 페이지를 넘겨 볼 수 있다(보존 기간은 lib/retention).
+// unreadOnly: 안읽은 것만(알림 센터 "안읽음" 보기 — (userId, readAt) 인덱스).
 export async function listNotificationsPage(
   userId: string,
   page: number,
-  pageSize = NOTIFICATION_PAGE_SIZE,
+  {
+    unreadOnly = false,
+    pageSize = NOTIFICATION_PAGE_SIZE,
+  }: { unreadOnly?: boolean; pageSize?: number } = {},
 ) {
   const { skip, take } = pageWindow(page, pageSize);
+  const where = { userId, ...(unreadOnly && { readAt: null }) };
   const [items, total] = await Promise.all([
     prisma.notification.findMany({
-      where: { userId },
+      where,
       orderBy: { createdAt: "desc" },
       skip,
       take,
     }),
-    prisma.notification.count({ where: { userId } }),
+    prisma.notification.count({ where }),
   ]);
   return { items, total, pageSize };
+}
+
+// 알림 하나 읽음(알림 센터에서 그 알림을 누를 때). 받는 사람 본인 것만 — 바뀌었으면 배지 수 갱신. 처리했으면 true.
+// 예전엔 알림 센터에 들어가는 순간 전부 읽음이 돼, 무엇이 새 알림이었는지·나중에 볼 것을 구분할 수 없었다.
+export async function markNotificationRead(
+  userId: string,
+  id: string,
+): Promise<boolean> {
+  const { count } = await prisma.notification.updateMany({
+    where: { id, userId, readAt: null },
+    data: { readAt: new Date() },
+  });
+  if (count) publishUnread(userId, await countUnread(userId));
+  return count > 0;
 }
 
 export async function countUnread(userId: string): Promise<number> {

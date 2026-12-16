@@ -98,12 +98,7 @@ export default async function RootLayout({
             </Link>
             <div className="ml-auto flex items-center gap-3">
               <SearchLink />
-              {notifId && (
-                <NotificationBell
-                  initialUnread={unread}
-                  isMember={navSession?.role === "member"}
-                />
-              )}
+              {notifId && <NotificationBell initialUnread={unread} />}
               {!navSession && (
                 <nav
                   aria-label="계정"

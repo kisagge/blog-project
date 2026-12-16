@@ -78,3 +78,31 @@ describe("logoutOtherAdminSessionsAction", () => {
     );
   });
 });
+
+describe("setAdminCommentNotifyAction", () => {
+  test("관리자 글 댓글 알림 끄기·켜기(예전엔 끌 방법이 없었음) — 관리자 알림을 받는 계정 행에 저장", async () => {
+    const { setAdminCommentNotifyAction } =
+      await import("@/app/admin/site-actions");
+    const { verifySession } = await import("@/lib/dal");
+    const { getAdminUser } = await import("@/lib/admin-user");
+    const off = new FormData();
+    expect(await setAdminCommentNotifyAction(undefined, off)).toEqual({
+      done: true,
+      values: { onComment: "" },
+    });
+    expect(verifySession).toHaveBeenCalled();
+    const prisma = (await import("@/lib/prisma")).prisma;
+    const admin = await getAdminUser();
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } }))
+        .notifyOnComment,
+    ).toBe(false);
+    const on = new FormData();
+    on.set("onComment", "on");
+    await setAdminCommentNotifyAction(undefined, on);
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } }))
+        .notifyOnComment,
+    ).toBe(true);
+  });
+});

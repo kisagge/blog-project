@@ -3,12 +3,17 @@ import { revalidatePath } from "next/cache";
 import { verifySession } from "@/lib/dal";
 import type { FormState } from "@/lib/form-state";
 import { setAbout, setPublicEnabled } from "@/lib/site-config";
-import { bumpAdminSessionVersion, setAdminNickname } from "@/lib/admin-user";
+import {
+  bumpAdminSessionVersion,
+  getAdminUser,
+  setAdminNickname,
+} from "@/lib/admin-user";
 import { createAdminSession } from "@/lib/session";
 import { AboutSchema, ResetEmailSchema } from "@/lib/validation";
 import { sendTestMail } from "@/lib/mailer";
 import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { logAudit } from "@/lib/audit";
+import { prisma } from "@/lib/prisma";
 
 // 관리자 사이트 설정 액션: 점검 모드, 관리자 닉네임, 관리자 세션, 메일 발송 테스트, 소개 페이지.
 
@@ -104,4 +109,20 @@ export async function saveAboutAction(
   });
   revalidatePath("/", "layout");
   return { done: true };
+}
+
+// 관리자 글에 달린 댓글 알림 켜기/끄기(관리자 알림을 받는 계정 행의 notifyOnComment). 예전엔 회원만 설정 화면이
+// 있어 관리자는 끌 방법이 없었다. 가입 신청·신고 알림은 운영에 필요해 항상 받는다.
+export async function setAdminCommentNotifyAction(
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await verifySession();
+  const on = formData.get("onComment") === "on";
+  await prisma.user.update({
+    where: { id: (await getAdminUser()).id },
+    data: { notifyOnComment: on },
+  });
+  revalidatePath("/admin/settings");
+  return { done: true, values: { onComment: on ? "on" : "" } };
 }
