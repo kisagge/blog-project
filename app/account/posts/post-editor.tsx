@@ -223,11 +223,12 @@ export default function PostEditor({
           hidden={tab === "write"}
           className={`${INPUT_CLASS} min-h-[24rem] overflow-auto`}
         >
+          {/* 미리보기는 독자가 보게 될 모습 그대로(다른 사이트 이미지는 링크) */}
           {tab === "preview" &&
             (contentEmpty ? (
               <p className="text-zinc-500">미리볼 내용이 없습니다.</p>
             ) : (
-              <MarkdownPreview content={content} />
+              <MarkdownPreview content={content} externalImages="link" />
             ))}
         </div>
 

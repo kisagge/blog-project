@@ -254,3 +254,35 @@ describe("MarkdownContent", () => {
     expect(container.querySelector("p a img[alt='링크 배지']")).not.toBeNull();
   });
 });
+
+describe("외부 이미지(회원 글)", () => {
+  test("externalImages=link: 이 사이트 업로드는 그림으로, 다른 사이트 이미지는 불러오지 않고 링크로", () => {
+    const { container } = render(
+      <MarkdownContent
+        externalImages="link"
+        content={[
+          "![내 사진](/uploads/11111111-1111-1111-1111-111111111111.png?w=10&h=10)",
+          "![추적](https://evil.example/t.png)",
+        ].join("\n\n")}
+      />,
+    );
+    const imgs = [...container.querySelectorAll("img")].map((i) =>
+      i.getAttribute("src"),
+    );
+    expect(imgs).toEqual([
+      "/uploads/11111111-1111-1111-1111-111111111111.png?w=10&h=10",
+    ]);
+    const link = screen.getByRole("link", { name: /외부 이미지: 추적/ });
+    expect(link).toHaveAttribute("href", "https://evil.example/t.png");
+    expect(link).toHaveAttribute("rel", expect.stringContaining("noreferrer"));
+  });
+
+  test("기본(관리자 글·소개)은 지금처럼 외부 이미지도 그림으로", () => {
+    const { container } = render(
+      <MarkdownContent content="![바깥](https://img.example/a.png)" />,
+    );
+    expect(container.querySelector("img")?.getAttribute("src")).toBe(
+      "https://img.example/a.png",
+    );
+  });
+});

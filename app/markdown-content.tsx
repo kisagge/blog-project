@@ -9,6 +9,7 @@ import rehypeSlug from "rehype-slug";
 import rehypeHighlight from "rehype-highlight";
 import CodeCopyButton from "@/app/code-copy-button";
 import ZoomableImage from "@/app/zoomable-image";
+import { UPLOAD_URL_RE } from "@/lib/upload";
 import YouTubeEmbed from "@/app/youtube-embed";
 import MermaidDiagram from "@/app/mermaid-diagram";
 import {
@@ -74,6 +75,27 @@ function MdImg({
       loading="lazy"
       decoding="async"
     />
+  );
+}
+
+// 회원 글 본문(externalImages="link"): 이 사이트 업로드만 그림으로, 다른 사이트 이미지는 불러오지 않고 링크로 —
+// 글을 연 독자의 IP·기기 정보가 그 서버로 넘어가지 않게(누르면 독자가 골라서 여는 것). 저장 때 이미 거르지만
+// (lib/member-images) 그 전에 쓴 글을 위해 표시에서도. 링크 안 이미지면 a 중첩을 피해 글자만.
+function MdImgSiteOnly(props: Parameters<typeof MdImg>[0]) {
+  const url = typeof props.src === "string" ? props.src : "";
+  if (UPLOAD_URL_RE.test(url)) return <MdImg {...props} />;
+  const label = `외부 이미지: ${props.alt || url}`;
+  if (props.node?.properties.dataLinked)
+    return <span className="text-sm text-zinc-500">[{label}]</span>;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="nofollow noopener noreferrer ugc"
+      className="text-sm text-zinc-500"
+    >
+      [{label}]
+    </a>
   );
 }
 
@@ -189,7 +211,19 @@ const remarkRehypeOptions: Options["remarkRehypeOptions"] = {
 // `> [!NOTE]` 등 콜아웃은 rehypeCallouts, 캡션 있는 단독 이미지는 rehypeFigures(figure/figcaption),
 // 단독 YouTube 링크는 rehypeEmbeds → 클릭 시 로드하는 플레이어(YouTubeEmbed),
 // 인용문·각주·콜아웃·캡션 스타일은 globals.css의 .md-content 규칙.
-export default function MarkdownContent({ content }: { content: string }) {
+const siteOnlyComponents: Options["components"] = {
+  ...components,
+  img: MdImgSiteOnly,
+};
+
+// externalImages: "allow"(관리자 글·소개 — 지금처럼) | "link"(회원 글 — 다른 사이트 이미지는 링크로).
+export default function MarkdownContent({
+  content,
+  externalImages = "allow",
+}: {
+  content: string;
+  externalImages?: "allow" | "link";
+}) {
   return (
     <div className="md-content flex flex-col gap-4 leading-7 [&_.task-list-item]:list-none [&_a]:underline [&_code]:rounded [&_code]:bg-zinc-100 [&_code]:px-1 dark:[&_code]:bg-zinc-800 [&_h1]:scroll-mt-24 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:scroll-mt-24 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:scroll-mt-24 [&_h3]:text-lg [&_h3]:font-semibold [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded [&_li]:ml-5 [&_ol]:list-decimal [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:w-full [&_td]:border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc">
       <ReactMarkdown
@@ -206,7 +240,7 @@ export default function MarkdownContent({ content }: { content: string }) {
           rehypeEmbeds,
           rehypeMarkLinkedImages,
         ]}
-        components={components}
+        components={externalImages === "link" ? siteOnlyComponents : components}
       >
         {content}
       </ReactMarkdown>

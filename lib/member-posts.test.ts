@@ -463,3 +463,24 @@ describe("게시 취소(임시저장으로)", () => {
     ).toBe("published");
   });
 });
+
+describe("회원 글 이미지는 본인 업로드만", () => {
+  test("다른 사이트 이미지가 있으면 게시·임시저장 모두 거부(이유 안내), 저장하지 않음", async () => {
+    const u = (await makeUser(prisma)).id;
+    const md = "본문\n\n![추적](https://evil.example/t.png)";
+    const { MEMBER_IMAGE_ERROR } = await import("@/lib/member-images");
+    expect(await m.publishPost(u, { title: "외부 그림", content: md })).toEqual(
+      {
+        ok: false,
+        error: MEMBER_IMAGE_ERROR,
+      },
+    );
+    expect(
+      await m.saveDraft(u, { title: "외부 그림 초안", content: md }),
+    ).toEqual({
+      ok: false,
+      error: MEMBER_IMAGE_ERROR,
+    });
+    expect(await prisma.feed.count({ where: { authorId: u } })).toBe(0);
+  });
+});

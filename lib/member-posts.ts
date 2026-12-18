@@ -10,6 +10,7 @@ import type { ValueResult } from "@/lib/result";
 import { notifyFollowersNewPost } from "@/lib/notifications";
 import { swallow } from "@/lib/log";
 import { closeReportsFor } from "@/lib/reports";
+import { checkMemberImages } from "@/lib/member-images";
 
 // 회원 글 가드.
 export const DRAFT_LIMIT = 3; // 회원당 동시 임시저장 최대 개수
@@ -197,6 +198,8 @@ export async function saveDraft(
   userId: string,
   input: Input & { id?: string },
 ): Promise<ValueResult<{ id: string }>> {
+  const imageError = await checkMemberImages(userId, input.content);
+  if (imageError) return { ok: false, error: imageError };
   if (input.id) {
     const row = await findOwnPost(userId, input.id);
     if (!row) return { ok: false, error: NOT_FOUND };
@@ -245,6 +248,9 @@ export async function publishPost(
   userId: string,
   input: Input & { id?: string },
 ): Promise<ValueResult<{ slug: string }>> {
+  // 이미지는 본인 업로드만(lib/member-images) — 하루 게시 자리를 쓰기 전에 거른다.
+  const imageError = await checkMemberImages(userId, input.content);
+  if (imageError) return { ok: false, error: imageError };
   if (!input.id) {
     const res = await withPublishSlot(userId, () =>
       prisma.$transaction((tx) =>

@@ -85,3 +85,28 @@ describe("FeedArticle 수정일", () => {
     expect(screen.queryByText(/수정/)).toBeNull();
   });
 });
+
+describe("FeedArticle 외부 이미지", () => {
+  const withImage = {
+    title: "제목",
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    content: "![바깥](https://img.example/a.png)",
+  };
+  test("회원 글은 외부 이미지를 불러오지 않고 링크로, 관리자 글은 그림으로", () => {
+    const { container, unmount } = render(
+      <FeedArticle
+        feed={withImage}
+        authorId="u1"
+        authorName="회원"
+        tags={[]}
+      />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /외부 이미지: 바깥/ }),
+    ).toBeInTheDocument();
+    unmount();
+    const admin = render(<FeedArticle feed={withImage} tags={[]} />);
+    expect(admin.container.querySelector("img")).not.toBeNull();
+  });
+});
