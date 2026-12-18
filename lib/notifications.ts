@@ -323,6 +323,13 @@ export async function notifyFollowersNewPost(feedId: string) {
   });
   if (!feed?.authorId || !feed.author) return;
   if (feed.status !== "published" || feed.hiddenAt) return;
+  // 글마다 한 번만 — 알림 시각(announcedAt)을 조건부로 먼저 기록한 쪽만 보낸다. 게시 취소 후 다시 게시하거나
+  // 같은 글을 동시에 게시해도 팔로워에게 또 가지 않는다(관리자 글의 블로그 새 글 알림과 같은 열).
+  const { count: claimed } = await prisma.feed.updateMany({
+    where: { id: feedId, announcedAt: null },
+    data: { announcedAt: new Date() },
+  });
+  if (claimed === 0) return;
   const follows = await prisma.follow.findMany({
     where: {
       followingId: feed.authorId,

@@ -579,6 +579,47 @@ describe("notifyContentModeration", () => {
 });
 
 describe("notifyFollowersNewPost", () => {
+  test("글마다 한 번만 — 게시 취소 후 다시 게시해도 팔로워에게 또 알리지 않음", async () => {
+    const author = await prisma.user.create({
+      data: {
+        email: "once-a@fp.test",
+        nickname: "한번글쓴이",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const fan = await prisma.user.create({
+      data: {
+        email: "once-f@fp.test",
+        nickname: "한번팬",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    await prisma.follow.create({
+      data: { followerId: fan.id, followingId: author.id },
+    });
+    const feed = await prisma.feed.create({
+      data: {
+        slug: "fp-once",
+        title: "한 번만 알릴 글",
+        content: "c",
+        visibility: "members",
+        status: "published",
+        authorId: author.id,
+      },
+    });
+    await m.notifyFollowersNewPost(feed.id);
+    await m.notifyFollowersNewPost(feed.id); // 게시 취소 → 다시 게시
+    expect(await prisma.notification.count({ where: { userId: fan.id } })).toBe(
+      1,
+    );
+    expect(
+      (await prisma.feed.findUniqueOrThrow({ where: { id: feed.id } }))
+        .announcedAt,
+    ).not.toBeNull();
+  });
+
   test("작성자를 팔로우하는 승인 회원 중 설정 켠 사람에게 인앱+푸시(글로 딥링크), 차단·설정 끔·비팔로워 제외", async () => {
     const mk = (n: string, extra: object = {}) =>
       prisma.user.create({

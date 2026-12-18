@@ -29,6 +29,7 @@ import { absoluteUrl, firstContentImage, toAbsolute } from "@/lib/share";
 import { buildFeedJsonLd, jsonLdHtml } from "@/lib/structured-data";
 import { guardPublicAccess } from "@/lib/site-config";
 import AdminPostTools from "@/app/feed/admin-post-tools";
+import UnpublishPostButton from "@/app/account/posts/unpublish-post-button";
 
 export async function generateMetadata({
   params,
@@ -207,6 +208,7 @@ export default async function FeedDetailPage({
             >
               수정
             </Link>
+            <UnpublishPostButton id={feed.id} title={feed.title} />
             <DeletePostButton
               id={feed.id}
               title={feed.title}

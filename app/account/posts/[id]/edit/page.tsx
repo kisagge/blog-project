@@ -4,6 +4,7 @@ import { getSession } from "@/lib/dal";
 import { getMyPost, HIDDEN_POST_ERROR } from "@/lib/member-posts";
 import PostEditor from "../../post-editor";
 import { signinHref } from "@/lib/next-path";
+import UnpublishPostButton from "../../unpublish-post-button";
 
 export const metadata = { title: "글 수정" };
 
@@ -36,6 +37,12 @@ export default async function EditPostPage({
           <p className="mt-1 text-sm text-zinc-500">
             게시하면 회원에게 공개되고 임시저장에서 사라집니다.
           </p>
+        )}
+        {!isDraft && !post.hiddenAt && (
+          // 게시한 글을 잠시 내리고 고치고 싶을 때(예전엔 삭제밖에 없어 댓글까지 사라졌다)
+          <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+            <UnpublishPostButton id={post.id} title={post.title} />
+          </div>
         )}
       </div>
       {post.hiddenAt ? (
