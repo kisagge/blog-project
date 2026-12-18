@@ -75,7 +75,11 @@ export default function FeedArticle({
         )}
       </header>
       <Toc items={toc} />
-      <MarkdownContent content={feed.content} />
+      {/* 회원 글은 다른 사이트 이미지를 불러오지 않는다(독자 IP 보호 — lib/member-images) */}
+      <MarkdownContent
+        content={feed.content}
+        externalImages={authorId ? "link" : "allow"}
+      />
       {printUrl && (
         <p className="mt-10 hidden text-xs text-zinc-500 print:block">
           원문: {printUrl}
