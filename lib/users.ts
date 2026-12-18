@@ -315,8 +315,18 @@ export async function listUsersByStatus(status: UserStatus) {
       nickname: true,
       createdAt: true,
       rejectionReason: true,
+      rejectedAt: true,
     },
   });
+}
+
+// 거절된 신청을 다시 승인 대기로(관리자 실수 되돌리기). 거절 사유는 남겨 대기 목록에서 참고. 바꿨으면 true.
+export async function restoreRejectedUser(id: string): Promise<boolean> {
+  const { count } = await prisma.user.updateMany({
+    where: { id, status: "rejected", role: "member" },
+    data: { status: "pending" },
+  });
+  return count === 1;
 }
 
 // 관리자 대시보드용 카운트.

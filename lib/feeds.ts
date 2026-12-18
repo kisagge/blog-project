@@ -375,15 +375,31 @@ export const getFeedBySlug = cache(async (slug: string) => {
 
 // 관리자용: 초안 포함, 최신순, 페이지 단위(기본 20). 목록 + 전체 개수 반환.
 // q가 있으면 제목·슬러그 부분일치로 필터(관리자 CMS 탐색용 — 초안 포함 유지).
+// 관리자 글 목록 상태 필터(?status=). 초안·예약은 발행 전(status=draft), 나머지는 게시된 글의 공개 범위.
+// 예전엔 검색어·페이지만 있어 "예약된 글만"·"비공개만" 보려면 전체를 넘겨 봐야 했다.
+export const ADMIN_FEED_STATUSES = {
+  draft: { status: "draft", scheduledAt: null },
+  scheduled: { status: "draft", scheduledAt: { not: null } },
+  public: { status: "published", visibility: "public" },
+  members: { status: "published", visibility: "members" },
+  private: { status: "published", visibility: "private" },
+} as const;
+export type AdminFeedStatus = keyof typeof ADMIN_FEED_STATUSES;
+export function isAdminFeedStatus(v: unknown): v is AdminFeedStatus {
+  return typeof v === "string" && Object.hasOwn(ADMIN_FEED_STATUSES, v);
+}
+
 export async function getAdminFeedsPage(
   page: number,
   pageSize = ADMIN_PAGE_SIZE,
   q = "",
+  status?: string, // 모르는 값은 무시(전체)
 ) {
   const { skip, take } = pageWindow(page, pageSize);
   const term = q.trim();
   const where = {
     authorId: null, // 관리자 CMS는 관리자 글만(회원 글 제외)
+    ...(isAdminFeedStatus(status) && ADMIN_FEED_STATUSES[status]),
     ...(term && {
       OR: [{ title: { contains: term } }, { slug: { contains: term } }],
     }),

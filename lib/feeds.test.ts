@@ -854,3 +854,79 @@ describe("FTS 검색 비용", () => {
     spy.mockRestore();
   });
 });
+
+describe("관리자 글 목록 상태 필터", () => {
+  test("초안·예약·전체 공개·회원 공개·비공개로 거르고, 검색어와 함께 쓰며, total도 그 기준", async () => {
+    const made = await Promise.all([
+      prisma.feed.create({
+        data: {
+          slug: "adm-draft",
+          title: "필터 초안",
+          content: "c",
+          status: "draft",
+          visibility: "public",
+        },
+      }),
+      prisma.feed.create({
+        data: {
+          slug: "adm-scheduled",
+          title: "필터 예약",
+          content: "c",
+          status: "draft",
+          visibility: "public",
+          scheduledAt: new Date(Date.now() + 86400e3),
+        },
+      }),
+    ]);
+    try {
+      // 같은 파일의 다른 테스트가 만든 관리자 글도 있어, "모두 조건에 맞고 + 아는 글이 들어 있음"으로 본다.
+      const page = (status: string, q = "") =>
+        getAdminFeedsPage(1, 100, q, status);
+      const check = async (
+        status: string,
+        ok: (f: {
+          status: string;
+          visibility: string;
+          scheduledAt: Date | null;
+        }) => boolean,
+        includes: string[],
+      ) => {
+        const r = await page(status);
+        expect(r.items.every(ok)).toBe(true);
+        expect(r.items.map((f) => f.slug)).toEqual(
+          expect.arrayContaining(includes),
+        );
+        expect(r.total).toBe(r.items.length);
+      };
+      await check("draft", (f) => f.status === "draft" && !f.scheduledAt, [
+        "adm-draft",
+      ]);
+      await check("scheduled", (f) => f.status === "draft" && !!f.scheduledAt, [
+        "adm-scheduled",
+      ]);
+      await check(
+        "members",
+        (f) => f.status === "published" && f.visibility === "members",
+        ["mem-1"],
+      );
+      await check(
+        "private",
+        (f) => f.status === "published" && f.visibility === "private",
+        ["draft-1"],
+      );
+      // 초안·예약은 공개 범위가 public이어도 "전체 공개"에 없다
+      const pub = (await page("public")).items.map((f) => f.slug);
+      expect(pub).not.toContain("adm-draft");
+      expect(pub).not.toContain("adm-scheduled");
+      expect((await page("public", "고양이")).items.map((f) => f.slug)).toEqual(
+        ["pub-3"],
+      );
+      // 모르는 값은 전체(필터 없음)
+      expect((await page("bogus")).total).toBe((await page("")).total);
+    } finally {
+      await prisma.feed.deleteMany({
+        where: { id: { in: made.map((f) => f.id) } },
+      });
+    }
+  });
+});

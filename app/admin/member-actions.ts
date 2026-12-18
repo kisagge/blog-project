@@ -2,7 +2,13 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { verifySession } from "@/lib/dal";
-import { approveUser, blockUser, unblockUser, rejectUser } from "@/lib/users";
+import {
+  approveUser,
+  blockUser,
+  unblockUser,
+  rejectUser,
+  restoreRejectedUser,
+} from "@/lib/users";
 import { logAudit } from "@/lib/audit";
 import { withdrawMember } from "@/lib/withdrawal";
 import { sendSignupResult } from "@/lib/mailer";
@@ -33,10 +39,9 @@ async function mailSignupResult(id: string, result: "approved" | "rejected") {
   }
 }
 
-export async function approveUserAction(formData: FormData) {
-  await verifySession();
-  const id = String(formData.get("id") ?? "");
-  if (!(await approveUser(id))) return; // 이메일 인증 전·이미 처리된 신청은 승인하지 않음
+// 한 명 승인 + 결과 메일·감사 기록. 이메일 인증 전·이미 처리된 신청은 승인하지 않는다(false).
+async function approveOne(id: string): Promise<boolean> {
+  if (!(await approveUser(id))) return false;
   await mailSignupResult(id, "approved");
   await logAudit({
     action: "member.approve",
@@ -44,7 +49,45 @@ export async function approveUserAction(formData: FormData) {
     targetId: id,
     summary: `회원 승인: ${await memberLabel(id)}`,
   });
+  return true;
+}
+
+export async function approveUserAction(formData: FormData) {
+  await verifySession();
+  await approveOne(String(formData.get("id") ?? ""));
   revalidatePath("/admin", "layout"); // 회원 관리 탭(대기/회원) 모두 갱신
+}
+
+const BULK_APPROVE_MAX = 100;
+
+// 선택한 신청 일괄 승인(대기 목록 체크박스). 예전엔 신청이 몰리면 한 명씩 눌러야 했다. 사람마다 메일·감사 기록은
+// 한 명 승인과 같고, 처리할 수 없는 신청(인증 전·이미 처리됨·없는 id)은 건너뛴다. 한 번에 최대 100명.
+export async function approveUsersAction(formData: FormData) {
+  await verifySession();
+  const ids = [
+    ...new Set(
+      formData
+        .getAll("ids")
+        .map((v) => String(v))
+        .filter(Boolean),
+    ),
+  ].slice(0, BULK_APPROVE_MAX);
+  for (const id of ids) await approveOne(id);
+  revalidatePath("/admin", "layout");
+}
+
+// 거절된 신청을 다시 승인 대기로(거절 탭). 실수로 거절한 신청을 찾아 되돌릴 수 있게.
+export async function restoreRejectedAction(formData: FormData) {
+  await verifySession();
+  const id = String(formData.get("id") ?? "");
+  if (!(await restoreRejectedUser(id))) return;
+  await logAudit({
+    action: "member.restore",
+    targetType: "member",
+    targetId: id,
+    summary: `거절 취소(대기로): ${await memberLabel(id)}`,
+  });
+  revalidatePath("/admin", "layout");
 }
 
 export async function rejectUserAction(formData: FormData) {

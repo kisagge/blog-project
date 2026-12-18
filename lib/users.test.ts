@@ -647,3 +647,30 @@ describe("관리자 닉네임", () => {
     });
   });
 });
+
+describe("거절된 신청 되돌리기", () => {
+  test("거절 → 대기로(사유는 남겨 관리자가 참고), 거절 상태가 아니면 아무것도 안 함", async () => {
+    const prisma = (await import("@/lib/prisma")).prisma;
+    const u = await prisma.user.create({
+      data: {
+        email: "undo-reject@x.com",
+        nickname: "되돌릴신청",
+        passwordHash: "-",
+        status: "pending",
+        emailVerifiedAt: new Date(),
+      },
+    });
+    await m.rejectUser(u.id, "닉네임 부적절");
+    const rejected = await m.listUsersByStatus("rejected");
+    const row = rejected.find((r) => r.id === u.id);
+    expect(row?.rejectionReason).toBe("닉네임 부적절");
+    expect(row?.rejectedAt).toBeInstanceOf(Date);
+    expect(await m.restoreRejectedUser(u.id)).toBe(true);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: u.id } });
+    expect([after.status, after.rejectionReason]).toEqual([
+      "pending",
+      "닉네임 부적절",
+    ]);
+    expect(await m.restoreRejectedUser(u.id)).toBe(false); // 이미 대기
+  });
+});
