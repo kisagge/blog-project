@@ -201,3 +201,17 @@ describe("getTagBySlug / getPublicTagSlugs", () => {
     expect(slugs).not.toContain("멤버전용태그");
   });
 });
+
+describe("커뮤니티 태그 칩 캐시", () => {
+  test("짧은 시간 안의 반복 요청은 다시 집계하지 않는다(커뮤니티 방문마다 전체 태그 집계 → 1분 캐시)", async () => {
+    const { vi } = await import("vitest");
+    const spy = vi.spyOn(prisma.feedTag, "groupBy");
+    const a = await m.getCommunityTagChips("member");
+    const b = await m.getCommunityTagChips("member");
+    expect(b).toEqual(a);
+    expect(spy).toHaveBeenCalledTimes(1);
+    await m.getCommunityTagChips("admin"); // 역할마다 따로
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+});

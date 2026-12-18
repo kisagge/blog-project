@@ -73,3 +73,26 @@ describe("searchSite", () => {
     expect(long?.query.length).toBeLessThanOrEqual(100);
   });
 });
+
+describe("사이트 검색 비용", () => {
+  test("시리즈는 이름이 맞는 것만 글 수를 세고, 태그 글 수 집계는 1분 캐시(검색마다 다시 세지 않음)", async () => {
+    const { vi } = await import("vitest");
+    const tagSpy = vi.spyOn(prisma.feedTag, "groupBy");
+    const feedSpy = vi.spyOn(prisma.feed, "groupBy");
+    await prisma.tag.create({
+      data: { name: "상관없는태그", slug: "상관없는태그" },
+    });
+    const r = (await m.searchSite("리액트", { role: "admin" }))!;
+    expect(r.tags.map((t) => t.name)).toEqual(["리액트"]);
+    expect(r.series.map((s) => s.title)).toEqual(["리액트 입문 시리즈"]);
+    for (const c of feedSpy.mock.calls)
+      expect(
+        (c[0] as { where: { seriesId?: { in?: unknown } } }).where.seriesId?.in,
+      ).toBeDefined();
+    const tagAggregations = tagSpy.mock.calls.length;
+    await m.searchSite("리액", { role: "admin" });
+    expect(tagSpy.mock.calls.length).toBe(tagAggregations); // 캐시
+    tagSpy.mockRestore();
+    feedSpy.mockRestore();
+  });
+});

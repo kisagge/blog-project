@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { searchFeeds } from "@/lib/feeds";
-import { getTagsWithCounts } from "@/lib/tags";
+import { getCommunityTagChips } from "@/lib/tags";
 import { getMemberSession, getViewerRole } from "@/lib/dal";
 import { getMutedIds } from "@/lib/mutes";
 import { guardPublicAccess } from "@/lib/site-config";
@@ -61,7 +61,7 @@ export default async function CommunityPage({
       sort,
       excludeAuthorIds: mutedIds,
     }),
-    getTagsWithCounts(role, { author: "member", limit: 12 }),
+    getCommunityTagChips(role),
   ]);
 
   return (

@@ -1,8 +1,9 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { MAX_SEARCH_QUERY, searchFeeds } from "@/lib/feeds";
-import { getSeriesWithCounts } from "@/lib/series";
+import { visibleFeedWhere } from "@/lib/feed-access";
 import { getTagsWithCounts } from "@/lib/tags";
+import { createTtlCache } from "@/lib/ttl-cache";
 import { nicknameKey } from "@/lib/nickname";
 import type { ViewerRole } from "@/lib/visibility";
 
@@ -31,8 +32,56 @@ export type SiteSearchResult = {
     | null; // 비회원에겐 null(영역 자체 없음)
 };
 
-const includesFolded = (text: string, q: string) =>
-  text.toLocaleLowerCase("ko").includes(q.toLocaleLowerCase("ko"));
+const NAME_CANDIDATES = 100; // 이름이 맞는 태그·시리즈 후보 상한(그중 볼 수 있는 글이 있는 것만 남는다)
+
+type Counted<T> = T & { count: number };
+const byCountThenName =
+  <T extends { count: number }>(name: (t: T) => string) =>
+  (a: T, b: T) =>
+    b.count - a.count || name(a).localeCompare(name(b), "ko");
+
+// 이름에 검색어가 들어간 태그 중 뷰어가 볼 수 있는 글이 있는 것(글 수순). 태그 글 수는 전체를 집계해 이름으로
+// 거르되, 집계는 역할별 1분 캐시 — 검색할 때마다 다시 세지 않게(글 수가 잠깐 늦을 뿐).
+// (이름이 맞는 태그 id로 먼저 좁히면 오히려 느렸다: tagId IN이 붙으면 SQLite가 글을 먼저 읽고 글마다 태그 수만큼
+// 조회해, 글 2만·태그 후보 100개에서 18ms → 345ms. 실측으로 확인해 전체 집계 + 캐시로.)
+const tagCounts = createTtlCache<Awaited<ReturnType<typeof getTagsWithCounts>>>(
+  { name: "search-tag-counts", ttlMs: 60_000, max: 4 },
+);
+async function matchingTags(query: string, role: ViewerRole) {
+  const all = await tagCounts.getOrSet(role, () => getTagsWithCounts(role));
+  const q = query.toLocaleLowerCase("ko");
+  return all
+    .filter((t) => t.name.toLocaleLowerCase("ko").includes(q))
+    .slice(0, NAMED_LIMIT);
+}
+
+// 제목에 검색어가 들어간 시리즈 중 뷰어가 볼 수 있는 글이 있는 것(태그와 같은 방식).
+async function matchingSeries(query: string, role: ViewerRole) {
+  const series = await prisma.series.findMany({
+    where: { title: { contains: query } },
+    select: { id: true, slug: true, title: true },
+    take: NAME_CANDIDATES,
+  });
+  if (!series.length) return [];
+  const grouped = await prisma.feed.groupBy({
+    by: ["seriesId"],
+    where: {
+      ...visibleFeedWhere(role),
+      seriesId: { in: series.map((s) => s.id) },
+    },
+    _count: { _all: true },
+  });
+  const count = new Map(grouped.map((g) => [g.seriesId, g._count._all]));
+  return series
+    .map((s): Counted<{ slug: string; title: string }> => ({
+      slug: s.slug,
+      title: s.title,
+      count: count.get(s.id) ?? 0,
+    }))
+    .filter((s) => s.count > 0)
+    .sort(byCountThenName((s) => s.title))
+    .slice(0, NAMED_LIMIT);
+}
 
 export async function searchSite(
   raw: string,
@@ -43,8 +92,8 @@ export async function searchSite(
   const key = nicknameKey(query);
   const [posts, series, tags, members] = await Promise.all([
     searchFeeds({ q: query, role, excludeAuthorIds: mutedIds }),
-    getSeriesWithCounts(role),
-    getTagsWithCounts(role),
+    matchingSeries(query, role),
+    matchingTags(query, role),
     role === "anon" || !key
       ? Promise.resolve(role === "anon" ? null : [])
       : prisma.user.findMany({
@@ -61,12 +110,8 @@ export async function searchSite(
   return {
     query,
     posts,
-    series: series
-      .filter((s) => includesFolded(s.title, query))
-      .slice(0, NAMED_LIMIT),
-    tags: tags
-      .filter((t) => includesFolded(t.name, query))
-      .slice(0, NAMED_LIMIT),
+    series,
+    tags,
     members,
   };
 }

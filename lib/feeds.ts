@@ -135,13 +135,16 @@ export async function searchFeeds({
   // 하이라이트·스니펫 토큰: FTS면 3자+ 토큰, 2자 폴백이면 검색어 전체, 빈 검색이면 없음.
   const terms = term ? (tokens ?? [term]) : [];
 
-  // FTS 경로: 관련도순 id 후보 → 권한/필터는 Prisma가 적용 → rank순 재정렬 → 슬라이스.
+  // FTS 경로: 관련도순 id 후보 → 권한/필터는 Prisma가 적용 → 정렬 → 슬라이스.
+  // 두 단계로 읽는다 — ① 후보 전체는 정렬에 필요한 필드만, ② 이 페이지 글만 목록 필드(작성자·태그).
+  // 예전엔 후보(최대 500개) 전부를 작성자·태그까지 붙여 읽고 10개만 썼다(실측 13.9ms → 11.5ms).
+  // (걸러서 정렬한 순서를 30초 캐시하는 방법도 재 봤지만, 그동안 숨김 해제·제목 수정이 검색에 늦게 반영돼 버렸다.)
   if (tokens) {
     const rankedIds = await ftsRankedIds(tokens);
     if (rankedIds.length === 0) return { items: [], hasMore: false };
     const rows = await prisma.feed.findMany({
       where: { ...baseWhere, id: { in: rankedIds } },
-      select: FEED_LIST_SELECT, // orderBy 불필요 — 아래서 rank/정렬 적용
+      select: { id: true, viewCount: true, publishedAt: true, createdAt: true },
     });
     if (sort === "popular") {
       rows.sort(
@@ -153,10 +156,20 @@ export async function searchFeeds({
       const order = new Map(rankedIds.map((id, i) => [id, i] as const));
       rows.sort((a, b) => order.get(a.id)! - order.get(b.id)!); // 관련도순(현행)
     }
-    const { items, hasMore } = sliceHasMore(
-      rows.slice(skip, skip + take + 1),
-      take,
+    const orderedIds = rows.map((r) => r.id);
+    const pageIds = orderedIds.slice(skip, skip + take);
+    const full = new Map(
+      (
+        await prisma.feed.findMany({
+          // 가시성 조건을 다시 건다 — 두 조회 사이에 숨겨지거나 비공개가 된 글이 새지 않게
+          where: { ...baseWhere, id: { in: pageIds } },
+          select: FEED_LIST_SELECT,
+        })
+      ).map((f) => [f.id, f] as const),
     );
+    // 두 조회 사이에 지워지거나 가려진 글은 빠진다(이 쪽이 조금 짧아질 뿐 — 다음 쪽 여부는 순서 목록으로)
+    const items = pageIds.flatMap((id) => full.get(id) ?? []);
+    const hasMore = orderedIds.length > skip + take;
     return { items: await withSnippets(items, terms), hasMore };
   }
 

@@ -124,6 +124,26 @@ describe("listMemberPosts / listMemberComments", () => {
     expect(all.find((f) => f.title === "숨겨진 글")?.hiddenAt).not.toBeNull();
   });
 
+  test("글별 댓글 수: 이 페이지 글만 세고(사이트 전체 댓글 집계 없이) 값은 같다", async () => {
+    const { vi } = await import("vitest");
+    const prisma = (await import("@/lib/prisma")).prisma;
+    const posted = await prisma.feed.findFirstOrThrow({
+      where: { authorId: memberId, title: "게시한 글" },
+    });
+    const expected = await prisma.comment.count({
+      where: { feedId: posted.id },
+    });
+    const spy = vi.spyOn(prisma.comment, "groupBy");
+    const all = (await m.listMemberPosts(memberId, 1)).items;
+    expect(all.find((f) => f.id === posted.id)?._count.comments).toBe(expected);
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { feedId: { in: expect.arrayContaining([posted.id]) } },
+      }),
+    );
+    spy.mockRestore();
+  });
+
   test("댓글: 지운 것·숨긴 것 포함(표시용 상태), 달린 글 제목·주소, 남의 댓글 제외", async () => {
     const { items, total } = await m.listMemberComments(memberId, 1);
     expect(total).toBe(3);
