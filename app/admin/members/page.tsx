@@ -20,11 +20,14 @@ export default async function AdminMembersPage({
   const sp = await searchParams;
   const page = parsePage(sp.page);
   const q = (sp.q ?? "").trim();
-  const [members, memberCount, pendingCount] = await Promise.all([
-    listUsersPage(["approved", "blocked"], page, undefined, q),
-    countUsersByStatus(["approved", "blocked"]),
-    countUsersByStatus("pending"),
-  ]);
+  const [members, memberCount, pendingCount, rejectedCount] = await Promise.all(
+    [
+      listUsersPage(["approved", "blocked"], page, undefined, q),
+      countUsersByStatus(["approved", "blocked"]),
+      countUsersByStatus("pending"),
+      countUsersByStatus("rejected"),
+    ],
+  );
 
   return (
     <section>
@@ -33,6 +36,7 @@ export default async function AdminMembersPage({
         active="members"
         pendingCount={pendingCount}
         memberCount={memberCount}
+        rejectedCount={rejectedCount}
       />
 
       {/* 닉네임·이메일 검색(GET — 주소에 남아 페이지 이동에도 유지) */}

@@ -1,6 +1,6 @@
 import { verifySession } from "@/lib/dal";
 import Link from "next/link";
-import { getAdminFeedsPage } from "@/lib/feeds";
+import { getAdminFeedsPage, isAdminFeedStatus } from "@/lib/feeds";
 import { DeleteFeedButton } from "@/app/admin/delete-feed-button";
 import FeedVisibilityControl from "@/app/admin/feed-visibility-control";
 import Pager, { parsePage } from "@/app/ui/pager";
@@ -10,23 +10,25 @@ import {
 } from "@/app/admin/feed-actions";
 import { type Visibility } from "@/lib/visibility";
 import KstTime from "@/app/ui/kst-time";
+import FeedStatusFilter from "@/app/admin/feed-status-filter";
 
 export const metadata = { title: "글 목록 · 관리자" };
 
 export default async function AdminFeedsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; q?: string }>;
+  searchParams: Promise<{ page?: string; q?: string; status?: string }>;
 }) {
   await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
   const sp = await searchParams;
   const page = parsePage(sp.page);
   const q = (sp.q ?? "").trim();
+  const status = isAdminFeedStatus(sp.status) ? sp.status : undefined;
   const {
     items: feeds,
     total,
     pageSize,
-  } = await getAdminFeedsPage(page, undefined, q);
+  } = await getAdminFeedsPage(page, undefined, q, status);
 
   return (
     <section>
@@ -47,6 +49,7 @@ export default async function AdminFeedsPage({
         action="/admin/feeds"
         className="mb-6 flex items-center gap-2"
       >
+        {status && <input type="hidden" name="status" value={status} />}
         <label htmlFor="feed-q" className="sr-only">
           글 검색
         </label>
@@ -74,10 +77,11 @@ export default async function AdminFeedsPage({
           </Link>
         )}
       </form>
+      <FeedStatusFilter current={status} q={q} />
       {feeds.length === 0 ? (
         <p className="text-zinc-500">
-          {q ? (
-            <>‘{q}’ 검색 결과가 없습니다.</>
+          {q || status ? (
+            <>조건에 맞는 글이 없습니다.</>
           ) : (
             <>
               글이 없습니다.{" "}
@@ -161,7 +165,10 @@ export default async function AdminFeedsPage({
         total={total}
         pageSize={pageSize}
         basePath="/admin/feeds"
-        query={q ? `q=${encodeURIComponent(q)}` : ""}
+        query={new URLSearchParams({
+          ...(q && { q }),
+          ...(status && { status }),
+        }).toString()}
       />
     </section>
   );
