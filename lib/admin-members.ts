@@ -86,14 +86,29 @@ export async function listMemberPosts(
         hiddenAt: true,
         publishedAt: true,
         createdAt: true,
-        _count: { select: { comments: true } },
       },
       skip,
       take,
     }),
     prisma.feed.count({ where }),
   ]);
-  return { items, total, pageSize: take };
+  // 글별 댓글 수는 이 페이지 글만 센다 — 관계 개수(_count)는 Prisma가 사이트 전체 댓글을 집계했다.
+  const counts = items.length
+    ? await prisma.comment.groupBy({
+        by: ["feedId"],
+        where: { feedId: { in: items.map((f) => f.id) } },
+        _count: { _all: true },
+      })
+    : [];
+  const byFeed = new Map(counts.map((c) => [c.feedId, c._count._all]));
+  return {
+    items: items.map((f) => ({
+      ...f,
+      _count: { comments: byFeed.get(f.id) ?? 0 },
+    })),
+    total,
+    pageSize: take,
+  };
 }
 
 // 회원의 댓글(삭제·숨김 포함 — 상태 표시) 최신순 + 달린 글.

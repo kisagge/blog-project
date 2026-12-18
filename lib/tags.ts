@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import { createTtlCache } from "@/lib/ttl-cache";
 import { prisma } from "@/lib/prisma";
 import type { ViewerRole } from "@/lib/visibility";
 import { authorScopeWhere, visibleFeedWhere } from "@/lib/feed-access";
@@ -82,6 +83,19 @@ export async function getTagsWithCounts(
     }))
     .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "ko"));
   return opts?.limit ? sorted.slice(0, opts.limit) : sorted;
+}
+
+// 커뮤니티 상단 태그 칩(회원 글 태그 상위 12개). 방문마다 전체 태그를 집계하던 것을 역할별 1분 캐시로 —
+// 칩의 글 수가 잠깐 늦게 바뀌는 정도라 즉시 비우지 않는다(이름 붙은 캐시라 프로세스 전역).
+const communityChips = createTtlCache<
+  Awaited<ReturnType<typeof getTagsWithCounts>>
+>({ name: "community-tag-chips", ttlMs: 60_000, max: 4 });
+export const COMMUNITY_TAG_LIMIT = 12;
+
+export function getCommunityTagChips(role: ViewerRole) {
+  return communityChips.getOrSet(role, () =>
+    getTagsWithCounts(role, { author: "member", limit: COMMUNITY_TAG_LIMIT }),
+  );
 }
 
 // 슬러그 → 태그(표시명). 없으면 null. 태그 전용 라우트 제목용.

@@ -813,3 +813,44 @@ describe("searchFeeds excludeAuthorIds(숨긴 회원)", () => {
     expect(none.items).toHaveLength(3);
   });
 });
+
+describe("FTS 검색 비용", () => {
+  test("후보 전부가 아니라 이 페이지 글만 목록 필드(작성자·태그)로 읽고, 순서·다음 쪽 여부는 그대로", async () => {
+    for (let i = 1; i <= 5; i++)
+      await prisma.feed.create({
+        data: {
+          slug: `fts-cost-${i}`,
+          title: `비용측정단어 ${i}`,
+          content: "본문",
+          status: "published",
+          visibility: "public",
+          publishedAt: new Date(2026, 0, i),
+        },
+      });
+    const { vi } = await import("vitest");
+    const spy = vi.spyOn(prisma.feed, "findMany");
+    const page = await searchFeeds({
+      role: "anon",
+      q: "비용측정단어",
+      sort: "latest",
+      take: 2,
+      skip: 2,
+    });
+    expect(page.items.map((f) => f.slug)).toEqual(["fts-cost-3", "fts-cost-2"]);
+    expect(page.hasMore).toBe(true);
+    // 목록 필드(태그 포함)로 읽은 조회는 이 페이지(+다음 쪽 확인 1건) 크기 이하
+    const listReads = spy.mock.calls
+      .map(
+        (c) =>
+          c[0] as {
+            select?: { feedTags?: unknown };
+            where?: { id?: { in?: string[] } };
+          },
+      )
+      .filter((a) => a?.select?.feedTags);
+    expect(listReads.length).toBeGreaterThan(0);
+    for (const a of listReads)
+      expect(a.where?.id?.in?.length ?? 0).toBeLessThanOrEqual(3);
+    spy.mockRestore();
+  });
+});
