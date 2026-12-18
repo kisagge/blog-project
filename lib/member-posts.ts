@@ -323,6 +323,35 @@ function notifyNewPost(feedId: string) {
   void notifyFollowersNewPost(feedId).catch(swallow("notify:followed-post"));
 }
 
+// 게시 취소: 게시한 글을 다시 임시저장으로(다른 회원에게 안 보임, 댓글·반응은 남는다). 예전엔 내리려면 삭제밖에
+// 없어 댓글까지 사라졌다. 임시저장 개수 한도 안에서만, 확인과 쓰기를 한 트랜잭션·조건부 한 문장으로(가려진 글·남의 글·
+// 이미 초안이면 0행). 다시 게시하면 하루 게시 자리를 새로 쓰고, 팔로워 알림은 다시 가지 않는다(announcedAt).
+export async function unpublishPost(
+  userId: string,
+  id: string,
+): Promise<ValueResult<{ id: string }>> {
+  const res = await prisma.$transaction(async (tx) => {
+    const drafts = await tx.feed.count({
+      where: { authorId: userId, status: "draft" },
+    });
+    if (drafts >= DRAFT_LIMIT) return "full" as const;
+    const { count } = await tx.feed.updateMany({
+      where: { id, authorId: userId, status: "published", hiddenAt: null },
+      data: { status: "draft", publishedAt: null },
+    });
+    return count === 1 ? ("ok" as const) : ("no" as const);
+  });
+  if (res === "ok") return { ok: true, value: { id } };
+  if (res === "full")
+    return {
+      ok: false,
+      error: `임시저장은 최대 ${DRAFT_LIMIT}개까지 가능합니다. 기존 임시저장을 게시하거나 삭제한 뒤 다시 시도해 주세요.`,
+    };
+  const now = await findOwnPost(userId, id);
+  if (now?.hiddenAt) return { ok: false, error: HIDDEN_POST_ERROR };
+  return { ok: false, error: NOT_FOUND };
+}
+
 // 본인 글 삭제(draft·published 공용).
 export async function deleteMyPost(
   userId: string,

@@ -3,7 +3,12 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getMemberSession } from "@/lib/dal";
 import { MemberPostSchema, fieldErrors } from "@/lib/validation";
-import { saveDraft, publishPost, deleteMyPost } from "@/lib/member-posts";
+import {
+  saveDraft,
+  publishPost,
+  deleteMyPost,
+  unpublishPost,
+} from "@/lib/member-posts";
 import { LOGIN_REQUIRED, type FormState } from "@/lib/form-state";
 
 export type PostFormState = FormState;
@@ -52,4 +57,17 @@ export async function deleteMyPostAction(formData: FormData) {
   if (!session) return;
   await deleteMyPost(session.userId, String(formData.get("id") ?? ""));
   revalidatePublished();
+}
+
+// 게시 취소(임시저장으로). 실패하면 이유를 돌려줘 버튼이 안내한다(임시저장 가득·가려진 글 등).
+export async function unpublishPostAction(
+  id: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await getMemberSession();
+  if (!session) return { ok: false, error: LOGIN_REQUIRED };
+  const r = await unpublishPost(session.userId, String(id));
+  if (!r.ok) return { ok: false, error: r.error };
+  revalidatePublished();
+  revalidatePath("/account/posts");
+  return { ok: true };
 }

@@ -405,3 +405,61 @@ describe("게시·저장 경합(확인 후 쓰기)", () => {
     expect(after.title).toBe("초안");
   });
 });
+
+describe("게시 취소(임시저장으로)", () => {
+  const publish = async (uid: string, title: string) => {
+    const r = await m.publishPost(uid, { title, content: "본문" });
+    if (!r.ok) throw new Error(r.error);
+    return prisma.feed.findUniqueOrThrow({ where: { slug: r.value.slug } });
+  };
+
+  test("게시 글 → 임시저장(회원에게 안 보임), 댓글은 남고, 다시 게시할 수 있다", async () => {
+    const u = (await makeUser(prisma)).id;
+    const f = await publish(u, "내렸다 올릴 글");
+    await prisma.comment.create({
+      data: { feedId: f.id, userId: otherId, content: "남을 댓글" },
+    });
+    expect(await m.unpublishPost(u, f.id)).toEqual({
+      ok: true,
+      value: { id: f.id },
+    });
+    const after = await prisma.feed.findUniqueOrThrow({ where: { id: f.id } });
+    expect([after.status, after.publishedAt]).toEqual(["draft", null]);
+    expect(await prisma.comment.count({ where: { feedId: f.id } })).toBe(1);
+    const again = await m.publishPost(u, {
+      id: f.id,
+      title: "내렸다 올릴 글",
+      content: "본문",
+    });
+    expect(again).toMatchObject({ ok: true });
+  });
+
+  test("남의 글·임시저장·신고로 가려진 글은 내릴 수 없음", async () => {
+    const u = (await makeUser(prisma)).id;
+    const f = await publish(u, "남이 못 내림");
+    expect(await m.unpublishPost(otherId, f.id)).toMatchObject({ ok: false });
+    const d = await m.saveDraft(u, { title: "이미 초안", content: "c" });
+    if (!d.ok) throw new Error(d.error);
+    expect(await m.unpublishPost(u, d.value.id)).toMatchObject({ ok: false });
+    await prisma.feed.update({
+      where: { id: f.id },
+      data: { hiddenAt: new Date() },
+    });
+    expect(await m.unpublishPost(u, f.id)).toEqual({
+      ok: false,
+      error: m.HIDDEN_POST_ERROR,
+    });
+  });
+
+  test("임시저장이 가득(최대 개수)이면 내릴 수 없음", async () => {
+    const u = (await makeUser(prisma)).id;
+    const f = await publish(u, "자리 없음");
+    for (let i = 0; i < m.DRAFT_LIMIT; i++)
+      await m.saveDraft(u, { title: `초안${i}`, content: "c" });
+    const r = await m.unpublishPost(u, f.id);
+    expect(r.ok).toBe(false);
+    expect(
+      (await prisma.feed.findUniqueOrThrow({ where: { id: f.id } })).status,
+    ).toBe("published");
+  });
+});
