@@ -173,3 +173,26 @@ describe("다른 모든 기기에서 로그아웃(회원)", () => {
     });
   });
 });
+
+describe("프로필 수정 요청 한도", () => {
+  test("회원당 한도(ACTION_LIMITS.profileUpdate)를 넘으면 저장하지 않고 안내(닉네임을 계속 바꿔 가며 괴롭히기 방지)", async () => {
+    const { ACTION_LIMITS, TOO_MANY_REQUESTS } =
+      await import("@/lib/rate-limit");
+    const u = await makeUser(prisma, { nickname: "한도닉" });
+    as({ id: u.id, nickname: u.nickname });
+    for (let i = 0; i < ACTION_LIMITS.profileUpdate.limit; i++)
+      await A.updateProfileAction(
+        undefined,
+        profileForm({ nickname: `한도닉${i}` }, ""),
+      );
+    expect(
+      await A.updateProfileAction(
+        undefined,
+        profileForm({ nickname: "넘친닉" }, ""),
+      ),
+    ).toEqual({ error: TOO_MANY_REQUESTS });
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: u.id } })).nickname,
+    ).not.toBe("넘친닉");
+  });
+});

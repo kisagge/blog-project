@@ -12,6 +12,7 @@ import {
 import { createMemberSession } from "@/lib/session";
 import { canUseAsAvatar, deleteOwnedUpload } from "@/lib/uploads";
 import { LOGIN_REQUIRED, type FormState } from "@/lib/form-state";
+import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 
 export type AccountState = FormState;
 
@@ -21,6 +22,8 @@ export async function updateProfileAction(
 ): Promise<AccountState> {
   const session = await getMemberSession();
   if (!session) return { error: LOGIN_REQUIRED };
+  if (!allowAction("profileUpdate", session.userId))
+    return { error: TOO_MANY_REQUESTS };
 
   const parsed = ProfileSchema.safeParse({
     nickname: String(formData.get("nickname") ?? ""),

@@ -23,7 +23,12 @@ beforeAll(async () => {
   prisma = db.prisma as Prisma;
   push = await import("@/lib/push");
   const u = await prisma.user.create({
-    data: { email: "a@x.com", nickname: "A", passwordHash: "-" },
+    data: {
+      email: "a@x.com",
+      nickname: "A",
+      passwordHash: "-",
+      status: "approved",
+    },
   });
   userId = u.id;
   await push.saveSubscription(userId, {
@@ -120,7 +125,12 @@ describe("push", () => {
 
   test("회원당 구독은 최근 MAX_SUBSCRIPTIONS개만 유지", async () => {
     const u = await prisma.user.create({
-      data: { email: "many@x.com", nickname: "Many", passwordHash: "-" },
+      data: {
+        email: "many@x.com",
+        nickname: "Many",
+        passwordHash: "-",
+        status: "approved",
+      },
     });
     for (let i = 0; i < push.MAX_SUBSCRIPTIONS + 5; i++) {
       await push.saveSubscription(u.id, {
@@ -140,12 +150,22 @@ describe("push", () => {
 
   test("많은 구독에 보낼 때 동시 요청 수는 PUSH_CONCURRENCY를 넘지 않고, 모두 보냄", async () => {
     const many = await prisma.user.create({
-      data: { email: "nosub@x.com", nickname: "구독없음", passwordHash: "-" },
+      data: {
+        email: "nosub@x.com",
+        nickname: "구독없음",
+        passwordHash: "-",
+        status: "approved",
+      },
     });
     const ids: string[] = [];
     for (let i = 0; i < 25; i++) {
       const u = await prisma.user.create({
-        data: { email: `c${i}@x.com`, nickname: `c${i}`, passwordHash: "-" },
+        data: {
+          email: `c${i}@x.com`,
+          nickname: `c${i}`,
+          passwordHash: "-",
+          status: "approved",
+        },
       });
       ids.push(u.id);
       await push.saveSubscription(u.id, {
@@ -181,9 +201,64 @@ describe("push", () => {
     sendNotification.mockResolvedValue(undefined);
   });
 
+  test("비밀번호 변경·다른 기기 로그아웃(세션 버전 +1)·차단 뒤엔 그 구독으로 보내지 않고 지운다", async () => {
+    const mk = async (email: string) => {
+      const u = await prisma.user.create({
+        data: {
+          email,
+          nickname: email.split("@")[0],
+          passwordHash: "-",
+          status: "approved",
+        },
+      });
+      await push.saveSubscription(u.id, {
+        endpoint: `https://fcm.googleapis.com/fcm/send/${u.id}`,
+        keys: { p256dh: "x", auth: "y" },
+      });
+      return u;
+    };
+    const lost = await mk("lost-phone@x.com");
+    const banned = await mk("banned@x.com");
+    const fine = await mk("fine@x.com");
+    await prisma.user.update({
+      where: { id: lost.id },
+      data: { sessionVersion: { increment: 1 } },
+    });
+    await prisma.user.update({
+      where: { id: banned.id },
+      data: { status: "blocked" },
+    });
+    sendNotification.mockReset();
+    sendNotification.mockResolvedValue(undefined);
+    await push.sendToUsers([lost.id, banned.id, fine.id], {
+      title: "t",
+      body: "회원 전용 글 제목",
+    });
+    expect(sendNotification).toHaveBeenCalledTimes(1);
+    expect(sendNotification.mock.calls[0][0].endpoint).toContain(fine.id);
+    expect(
+      await prisma.pushSubscription.count({
+        where: { userId: { in: [lost.id, banned.id] } },
+      }),
+    ).toBe(0);
+    // 다시 켜면(새 세션 버전으로 구독) 다시 받는다
+    await push.saveSubscription(lost.id, {
+      endpoint: `https://fcm.googleapis.com/fcm/send/${lost.id}-new`,
+      keys: { p256dh: "x", auth: "y" },
+    });
+    sendNotification.mockClear();
+    await push.sendToUser(lost.id, { title: "t", body: "b" });
+    expect(sendNotification).toHaveBeenCalledTimes(1);
+  });
+
   test("removeSubscription: 본인 구독만 삭제", async () => {
     const other = await prisma.user.create({
-      data: { email: "other@x.com", nickname: "O", passwordHash: "-" },
+      data: {
+        email: "other@x.com",
+        nickname: "O",
+        passwordHash: "-",
+        status: "approved",
+      },
     });
     const ep = "https://fcm.googleapis.com/fcm/send/others";
     await push.saveSubscription(other.id, {

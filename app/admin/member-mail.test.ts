@@ -7,9 +7,9 @@ vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/users", () => ({
   approveUser: vi.fn(async () => true),
-  rejectUser: vi.fn(),
-  blockUser: vi.fn(),
-  unblockUser: vi.fn(),
+  rejectUser: vi.fn(async () => true),
+  blockUser: vi.fn(async () => true),
+  unblockUser: vi.fn(async () => true),
 }));
 vi.mock("@/lib/mailer", () => ({ sendSignupResult: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
@@ -65,5 +65,22 @@ describe("가입 결과 메일", () => {
     ).resolves.toBeUndefined();
     expect(approveUser).toHaveBeenCalled();
     err.mockRestore();
+  });
+});
+
+describe("상태가 이미 바뀐 회원(오래 열어 둔 탭)", () => {
+  test("거절·차단·해제가 실제로 바뀌지 않았으면 메일·감사 기록을 남기지 않는다", async () => {
+    const { blockUserAction, unblockUserAction } =
+      await import("@/app/admin/member-actions");
+    const { blockUser, unblockUser } = await import("@/lib/users");
+    const { logAudit } = await import("@/lib/audit");
+    vi.mocked(rejectUser).mockResolvedValueOnce(false);
+    vi.mocked(blockUser).mockResolvedValueOnce(false);
+    vi.mocked(unblockUser).mockResolvedValueOnce(false);
+    await rejectUserAction(formData({ id: "u1", reason: "" }));
+    await blockUserAction(formData({ id: "u1" }));
+    await unblockUserAction(formData({ id: "u1" }));
+    expect(sendSignupResult).not.toHaveBeenCalled();
+    expect(logAudit).not.toHaveBeenCalled();
   });
 });

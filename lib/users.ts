@@ -272,31 +272,41 @@ export async function approveUser(id: string): Promise<boolean> {
   return res.count === 1;
 }
 
-// 거절: 행을 삭제하지 않고 status=rejected로 두고 사유를 기록.
+// 관리자 상태 전환은 지금 상태가 맞을 때만(조건부 한 문장, 바뀌었으면 true). 예전엔 조건 없이 덮어써, 오래 열어 둔 탭에서
+// 누르면 탈퇴한 계정이 "차단 해제"로 approved가 되거나 이미 승인한 회원이 "거절"되기도 했다. 0행이면 호출부는 메일·기록 생략.
+
+// 거절(대기 중인 신청만): 행을 삭제하지 않고 status=rejected로 두고 사유를 기록. 세션 버전도 올린다.
 // 같은 이메일로 재신청하면 createPendingUser가 이 행을 pending으로 되돌린다.
-export async function rejectUser(id: string, reason: string) {
-  await prisma.user.update({
-    where: { id },
+export async function rejectUser(id: string, reason: string): Promise<boolean> {
+  const { count } = await prisma.user.updateMany({
+    where: { id, role: "member", status: "pending" },
     data: {
       status: "rejected",
       rejectionReason: reason.trim() || null,
       rejectedAt: new Date(),
+      sessionVersion: { increment: 1 },
     },
   });
+  return count === 1;
 }
 
-// 차단: 영구 삭제 대신 status=blocked로 두어 로그인·활동을 막는다(되돌리기 가능, 콘텐츠 보존).
+// 차단(승인 회원만): 영구 삭제 대신 status=blocked로 두어 로그인·활동을 막는다(되돌리기 가능, 콘텐츠 보존).
 // 세션 버전을 올려 이미 로그인된 기기도 즉시 로그아웃(해제 후엔 다시 로그인해야 함).
-export async function blockUser(id: string) {
-  await prisma.user.update({
-    where: { id },
+export async function blockUser(id: string): Promise<boolean> {
+  const { count } = await prisma.user.updateMany({
+    where: { id, role: "member", status: "approved" },
     data: { status: "blocked", sessionVersion: { increment: 1 } },
   });
+  return count === 1;
 }
 
-// 차단 해제: 다시 approved로 복구.
-export async function unblockUser(id: string) {
-  await prisma.user.update({ where: { id }, data: { status: "approved" } });
+// 차단 해제(차단 회원만): 다시 approved로 복구.
+export async function unblockUser(id: string): Promise<boolean> {
+  const { count } = await prisma.user.updateMany({
+    where: { id, role: "member", status: "blocked" },
+    data: { status: "approved" },
+  });
+  return count === 1;
 }
 
 // role: "member"로 예약 admin 작성자(role admin)를 회원 목록/카운트에서 제외.

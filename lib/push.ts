@@ -24,14 +24,26 @@ function configure(): boolean {
 type Sub = { endpoint: string; keys: { p256dh: string; auth: string } };
 
 export async function saveSubscription(userId: string, sub: Sub) {
+  // 지금 세션 버전을 함께 남긴다 — 버전이 오르면(비번 변경·다른 기기 로그아웃) 이 구독은 무효(sendToSubs)
+  const owner = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { sessionVersion: true },
+  });
+  const sessionVersion = owner?.sessionVersion ?? 0;
   await prisma.pushSubscription.upsert({
     where: { endpoint: sub.endpoint },
-    update: { userId, p256dh: sub.keys.p256dh, auth: sub.keys.auth },
+    update: {
+      userId,
+      p256dh: sub.keys.p256dh,
+      auth: sub.keys.auth,
+      sessionVersion,
+    },
     create: {
       userId,
       endpoint: sub.endpoint,
       p256dh: sub.keys.p256dh,
       auth: sub.keys.auth,
+      sessionVersion,
     },
   });
   const stale = await prisma.pushSubscription.findMany({
@@ -59,7 +71,18 @@ type StoredSub = {
   endpoint: string;
   p256dh: string;
   auth: string;
+  sessionVersion: number;
+  user: { sessionVersion: number; status: string };
 };
+
+// 발송 대상 구독(받는 회원의 지금 세션 버전·상태와 함께). 예전엔 로그아웃·비밀번호 변경·다른 기기 로그아웃·차단 뒤에도
+// 구독이 남아, 잃어버린 폰·공용 PC에 회원 전용 글 제목·닉네임이 담긴 알림이 계속 떴다.
+function findSubs(where: { userId: string } | { userId: { in: string[] } }) {
+  return prisma.pushSubscription.findMany({
+    where,
+    include: { user: { select: { sessionVersion: true, status: true } } },
+  });
+}
 
 // 동시에 보내는 푸시 요청 수 상한. 예전엔 구독 전부를 한꺼번에 보내(블로그 새 글 알림은 회원 수만큼)
 // 연결·메모리가 한순간에 몰렸다.
@@ -89,26 +112,25 @@ async function sendToSubs(
   subs: StoredSub[],
   payloadOf: (s: StoredSub) => Payload,
 ) {
-  // 검증 도입 전에 저장된 비허용 endpoint는 보내지 않고 정리 대상으로(SSRF 방지).
-  const dead = subs
-    .filter((s) => !isAllowedPushEndpoint(s.endpoint))
-    .map((s) => s.endpoint);
-  await eachLimited(
-    subs.filter((s) => isAllowedPushEndpoint(s.endpoint)),
-    PUSH_CONCURRENCY,
-    async (s) => {
-      try {
-        await sendNotification(
-          { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
-          JSON.stringify(payloadOf(s)),
-          { timeout: PUSH_TIMEOUT_MS },
-        );
-      } catch (e) {
-        const code = (e as { statusCode?: number })?.statusCode;
-        if (code === 404 || code === 410) dead.push(s.endpoint); // 만료/무효 → 일괄 삭제 대상
-      }
-    },
-  );
+  // 보내지 않고 지울 구독: 검증 도입 전에 저장된 비허용 endpoint(SSRF 방지), 구독 뒤 세션 버전이 오른 것
+  // (비밀번호 변경·다른 기기 로그아웃·재설정), 받는 회원이 승인 상태가 아닌 것(차단 등).
+  const usable = (s: StoredSub) =>
+    isAllowedPushEndpoint(s.endpoint) &&
+    s.sessionVersion === s.user.sessionVersion &&
+    s.user.status === "approved";
+  const dead = subs.filter((s) => !usable(s)).map((s) => s.endpoint);
+  await eachLimited(subs.filter(usable), PUSH_CONCURRENCY, async (s) => {
+    try {
+      await sendNotification(
+        { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
+        JSON.stringify(payloadOf(s)),
+        { timeout: PUSH_TIMEOUT_MS },
+      );
+    } catch (e) {
+      const code = (e as { statusCode?: number })?.statusCode;
+      if (code === 404 || code === 410) dead.push(s.endpoint); // 만료/무효 → 일괄 삭제 대상
+    }
+  });
   // 죽은 구독은 건별이 아니라 한 번에 삭제(쿼리 1개).
   if (dead.length > 0) {
     await prisma.pushSubscription
@@ -119,16 +141,14 @@ async function sendToSubs(
 
 export async function sendToUser(userId: string, payload: Payload) {
   if (!configure()) return;
-  const subs = await prisma.pushSubscription.findMany({ where: { userId } });
+  const subs = await findSubs({ userId });
   await sendToSubs(subs, () => payload);
 }
 
 // 여러 회원에게 한 번에(N+1 회피): 구독을 in 한 번에 조회 후 병렬 전송.
 export async function sendToUsers(userIds: string[], payload: Payload) {
   if (!configure() || userIds.length === 0) return;
-  const subs = await prisma.pushSubscription.findMany({
-    where: { userId: { in: userIds } },
-  });
+  const subs = await findSubs({ userId: { in: userIds } });
   await sendToSubs(subs, () => payload);
 }
 
@@ -136,8 +156,6 @@ export async function sendToUsers(userIds: string[], payload: Payload) {
 export async function sendEach(items: { userId: string; payload: Payload }[]) {
   if (!configure() || items.length === 0) return;
   const byUser = new Map(items.map((i) => [i.userId, i.payload]));
-  const subs = await prisma.pushSubscription.findMany({
-    where: { userId: { in: [...byUser.keys()] } },
-  });
+  const subs = await findSubs({ userId: { in: [...byUser.keys()] } });
   await sendToSubs(subs, (s) => byUser.get(s.userId)!);
 }

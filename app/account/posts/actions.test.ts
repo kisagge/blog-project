@@ -76,3 +76,32 @@ describe("unpublishPostAction", () => {
     expect(await unpublishPostAction("p1")).toMatchObject({ ok: false });
   });
 });
+
+describe("글 쓰기·수정·삭제·게시 취소 요청 한도(합산)", () => {
+  test("회원당 한도(ACTION_LIMITS.postWrite)를 넘으면 처리하지 않고 안내", async () => {
+    const { ACTION_LIMITS, TOO_MANY_REQUESTS } =
+      await import("@/lib/rate-limit");
+    const { getMemberSession } = await import("@/lib/dal");
+    const { unpublishPostAction } = await import("@/app/account/posts/actions");
+    const { unpublishPost } = await import("@/lib/member-posts");
+    vi.mocked(getMemberSession).mockResolvedValue({
+      role: "member",
+      userId: "write-limit",
+      nickname: "n",
+    } as never);
+    vi.mocked(unpublishPost).mockClear();
+    for (let i = 0; i < ACTION_LIMITS.postWrite.limit; i++)
+      await unpublishPostAction("p1");
+    expect(await unpublishPostAction("p1")).toEqual({
+      ok: false,
+      error: TOO_MANY_REQUESTS,
+    });
+    expect(
+      await submitPost(
+        undefined,
+        formData({ intent: "draft", title: "t", content: "c", tags: "" }),
+      ),
+    ).toEqual({ error: TOO_MANY_REQUESTS });
+    expect(unpublishPost).toHaveBeenCalledTimes(ACTION_LIMITS.postWrite.limit);
+  });
+});

@@ -38,3 +38,26 @@ describe("updateNotificationPrefsAction", () => {
     });
   });
 });
+
+describe("알림 설정 요청 한도", () => {
+  test("회원당 한도(ACTION_LIMITS.notificationPrefs)를 넘으면 저장하지 않고 안내", async () => {
+    const { ACTION_LIMITS, TOO_MANY_REQUESTS } =
+      await import("@/lib/rate-limit");
+    const { getMemberSession } = await import("@/lib/dal");
+    vi.mocked(getMemberSession).mockResolvedValue({
+      role: "member",
+      userId: "limit-u",
+    } as never);
+    vi.mocked(setNotificationPrefs).mockClear();
+    for (let i = 0; i < ACTION_LIMITS.notificationPrefs.limit; i++)
+      await updateNotificationPrefsAction(undefined, formData({}));
+    expect(
+      await updateNotificationPrefsAction(undefined, formData({})),
+    ).toEqual({
+      error: TOO_MANY_REQUESTS,
+    });
+    expect(setNotificationPrefs).toHaveBeenCalledTimes(
+      ACTION_LIMITS.notificationPrefs.limit,
+    );
+  });
+});

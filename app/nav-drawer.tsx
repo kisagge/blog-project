@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import ThemeToggle from "@/app/theme-toggle";
 import PushToggle from "@/app/push-toggle";
-import { logout } from "@/app/actions/auth";
 import { usePathname } from "next/navigation";
 import { signinHref } from "@/lib/next-path";
+import LogoutButton from "@/app/logout-button";
 
 type NavSession =
   { role: "admin" } | { role: "member"; nickname: string } | null;
@@ -228,19 +228,6 @@ function DrawerLink({
     >
       {children}
     </Link>
-  );
-}
-
-function LogoutButton() {
-  return (
-    <form action={logout}>
-      <button
-        type="submit"
-        className="w-full rounded px-3 py-2 text-left text-zinc-600 hover:bg-black/[.04] dark:text-zinc-300 dark:hover:bg-white/[.06]"
-      >
-        로그아웃
-      </button>
-    </form>
   );
 }
 

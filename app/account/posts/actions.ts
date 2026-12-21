@@ -10,6 +10,7 @@ import {
   unpublishPost,
 } from "@/lib/member-posts";
 import { LOGIN_REQUIRED, type FormState } from "@/lib/form-state";
+import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 
 export type PostFormState = FormState;
 
@@ -26,6 +27,8 @@ export async function submitPost(
 ): Promise<PostFormState> {
   const session = await getMemberSession();
   if (!session) return { error: LOGIN_REQUIRED };
+  if (!allowAction("postWrite", session.userId))
+    return { error: TOO_MANY_REQUESTS };
 
   const intent = String(formData.get("intent") ?? "");
   const idValue = String(formData.get("id") ?? "");
@@ -54,7 +57,7 @@ export async function submitPost(
 
 export async function deleteMyPostAction(formData: FormData) {
   const session = await getMemberSession();
-  if (!session) return;
+  if (!session || !allowAction("postWrite", session.userId)) return;
   await deleteMyPost(session.userId, String(formData.get("id") ?? ""));
   revalidatePublished();
 }
@@ -65,6 +68,8 @@ export async function unpublishPostAction(
 ): Promise<{ ok: boolean; error?: string }> {
   const session = await getMemberSession();
   if (!session) return { ok: false, error: LOGIN_REQUIRED };
+  if (!allowAction("postWrite", session.userId))
+    return { ok: false, error: TOO_MANY_REQUESTS };
   const r = await unpublishPost(session.userId, String(id));
   if (!r.ok) return { ok: false, error: r.error };
   revalidatePublished();

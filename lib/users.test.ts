@@ -674,3 +674,52 @@ describe("거절된 신청 되돌리기", () => {
     expect(await m.restoreRejectedUser(u.id)).toBe(false); // 이미 대기
   });
 });
+
+describe("관리자 상태 전환은 지금 상태가 맞을 때만", () => {
+  const mk = (email: string, status: string, role = "member") =>
+    (async () => {
+      const prisma = (await import("@/lib/prisma")).prisma;
+      return prisma.user.create({
+        data: {
+          email,
+          nickname: email.split("@")[0],
+          passwordHash: "-",
+          status,
+          role,
+          emailVerifiedAt: new Date(),
+        },
+      });
+    })();
+  const statusOf = async (id: string) =>
+    (
+      await (
+        await import("@/lib/prisma")
+      ).prisma.user.findUniqueOrThrow({ where: { id } })
+    ).status;
+
+  test("탈퇴한 계정은 차단 해제로 되살아나지 않고, 승인 회원은 거절되지 않으며, 차단 회원은 다시 차단되지 않는다", async () => {
+    const gone = await mk("gone@x.com", "withdrawn", "withdrawn");
+    expect(await m.unblockUser(gone.id)).toBe(false);
+    expect(await statusOf(gone.id)).toBe("withdrawn");
+    const ok = await mk("already-ok@x.com", "approved");
+    expect(await m.rejectUser(ok.id, "오래된 탭")).toBe(false);
+    expect(await statusOf(ok.id)).toBe("approved");
+    const blocked = await mk("already-blocked@x.com", "blocked");
+    expect(await m.blockUser(blocked.id)).toBe(false);
+  });
+
+  test("맞는 상태면 바뀌고 true — 거절은 세션 버전도 올린다", async () => {
+    const p = await mk("to-reject@x.com", "pending");
+    expect(await m.rejectUser(p.id, "사유")).toBe(true);
+    const prisma = (await import("@/lib/prisma")).prisma;
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: p.id } });
+    expect([after.status, after.sessionVersion]).toEqual([
+      "rejected",
+      p.sessionVersion + 1,
+    ]);
+    const a = await mk("to-block@x.com", "approved");
+    expect(await m.blockUser(a.id)).toBe(true);
+    expect(await m.unblockUser(a.id)).toBe(true);
+    expect(await statusOf(a.id)).toBe("approved");
+  });
+});

@@ -80,6 +80,10 @@ export const ACTION_LIMITS = {
 
   view: { limit: 60, windowMs: 10 * 60_000 }, // IP당 조회 기록(쿠키 없이 반복 호출로 조회수 부풀리기 방지)
   pushSubscribe: { limit: 20, windowMs: 10 * 60_000 }, // 회원 푸시 구독 등록(구독 교체 난타 방지)
+  // 회원 쓰기 경로(회원당) — 닉네임을 계속 바꿔 가며 괴롭히기, 큰 본문 수정 난타(파싱·태그 트랜잭션) 방지
+  profileUpdate: { limit: 10, windowMs: 10 * 60_000 }, // 프로필(닉네임·소개·아바타) 저장
+  postWrite: { limit: 30, windowMs: 10 * 60_000 }, // 글 쓰기·수정·임시저장·삭제·게시 취소 합산
+  notificationPrefs: { limit: 20, windowMs: 10 * 60_000 }, // 알림 설정 저장
 } as const;
 
 // 차감한 1회를 돌려준다 — 시도는 먼저 차감해(동시 요청도 한도를 넘지 못하게) 성공하면 돌려주는 식으로
