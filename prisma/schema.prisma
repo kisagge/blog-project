@@ -194,6 +194,8 @@ model PushSubscription {
   endpoint  String   @unique
   p256dh    String
   auth      String
+  // 구독할 때 회원의 세션 버전 — 비밀번호 변경·다른 기기 로그아웃·재설정(버전 +1) 뒤엔 그 구독으로 보내지 않고 지운다(lib/push)
+  sessionVersion Int @default(0)
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 

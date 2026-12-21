@@ -94,7 +94,7 @@ export async function rejectUserAction(formData: FormData) {
   await verifySession();
   const id = String(formData.get("id") ?? "");
   const reason = String(formData.get("reason") ?? "");
-  await rejectUser(id, reason);
+  if (!(await rejectUser(id, reason))) return; // 이미 처리된 신청(오래 열어 둔 탭) — 메일·기록 없음
   await mailSignupResult(id, "rejected"); // 사유는 신청자에게 보내지 않음(관리자 참고용)
   await logAudit({
     action: "member.reject",
@@ -108,7 +108,7 @@ export async function rejectUserAction(formData: FormData) {
 export async function blockUserAction(formData: FormData) {
   await verifySession();
   const id = String(formData.get("id") ?? "");
-  await blockUser(id);
+  if (!(await blockUser(id))) return;
   await logAudit({
     action: "member.block",
     targetType: "member",
@@ -121,7 +121,7 @@ export async function blockUserAction(formData: FormData) {
 export async function unblockUserAction(formData: FormData) {
   await verifySession();
   const id = String(formData.get("id") ?? "");
-  await unblockUser(id);
+  if (!(await unblockUser(id))) return;
   await logAudit({
     action: "member.unblock",
     targetType: "member",

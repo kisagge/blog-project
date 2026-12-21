@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { getMemberSession } from "@/lib/dal";
 import { setNotificationPrefs } from "@/lib/notifications";
 import { LOGIN_REQUIRED, type FormState } from "@/lib/form-state";
+import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 
 export type NotifPrefsState = FormState;
 
@@ -13,6 +14,8 @@ export async function updateNotificationPrefsAction(
 ): Promise<NotifPrefsState> {
   const session = await getMemberSession();
   if (!session) return { error: LOGIN_REQUIRED };
+  if (!allowAction("notificationPrefs", session.userId))
+    return { error: TOO_MANY_REQUESTS };
   await setNotificationPrefs(session.userId, {
     onReply: formData.get("onReply") === "on",
     onComment: formData.get("onComment") === "on",

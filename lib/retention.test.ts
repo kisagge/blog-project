@@ -93,6 +93,7 @@ beforeAll(async () => {
         passwordHash: "-",
         status: "pending",
         createdAt: daysAgo(d),
+        updatedAt: daysAgo(d),
         emailVerifiedAt: verified ? daysAgo(d) : null,
       },
     });
@@ -201,5 +202,82 @@ describe("startRetentionScheduler", () => {
     m.startRetentionScheduler(run, { firstDelayMs: 1000, intervalMs: 5000 });
     vi.advanceTimersByTime(6000);
     expect(run).toHaveBeenCalledTimes(2); // 지연 1회 + 인터벌 1회(중복 없음)
+  });
+});
+
+describe("미인증 신청 정리 — 다시 신청·거절 이력·지울 수 없는 행", () => {
+  test("오래전 신청이라도 방금 다시 신청했으면 지우지 않고, 거절 이력이 있으면 지우지 않고 거절로 되돌리며, 지울 수 없는 행은 건너뛴다", async () => {
+    const at = (d: number) => new Date(NOW.getTime() - d * 86_400_000);
+    // 거절됐다가 방금(NOW 직전) 다시 신청 — createdAt은 옛날
+    await prisma.user.create({
+      data: {
+        id: "re-applied",
+        email: "re@x.com",
+        nickname: "재신청",
+        passwordHash: "-",
+        status: "pending",
+        createdAt: at(30),
+        updatedAt: at(0.1),
+        rejectionReason: "사유",
+        rejectedAt: at(20),
+      },
+    });
+    // 거절 이력이 있는데 다시 신청한 뒤 인증하지 않고 하루 넘게 지남
+    await prisma.user.create({
+      data: {
+        id: "re-stale",
+        email: "re-stale@x.com",
+        nickname: "재신청방치",
+        passwordHash: "-",
+        status: "pending",
+        createdAt: at(30),
+        updatedAt: at(3),
+        rejectionReason: "옛 사유",
+        rejectedAt: at(20),
+      },
+    });
+    // 지울 수 없는 행(댓글이 걸림) — 다른 정리를 막지 않아야
+    const stuck = await prisma.user.create({
+      data: {
+        id: "stuck",
+        email: "stuck@x.com",
+        nickname: "걸린행",
+        passwordHash: "-",
+        status: "pending",
+        createdAt: at(5),
+        updatedAt: at(5),
+      },
+    });
+    const f = await prisma.feed.create({
+      data: { slug: "stuck-feed", title: "t", content: "c" },
+    });
+    await prisma.comment.create({
+      data: { feedId: f.id, userId: stuck.id, content: "댓글" },
+    });
+    await prisma.user.create({
+      data: {
+        id: "plain-stale",
+        email: "plain@x.com",
+        nickname: "그냥방치",
+        passwordHash: "-",
+        status: "pending",
+        createdAt: at(5),
+        updatedAt: at(5),
+      },
+    });
+    const warn = (await import("vitest")).vi
+      .spyOn(console, "warn")
+      .mockImplementation(() => {});
+    const res = await m.pruneOldRecords(NOW);
+    warn.mockRestore();
+    const row = (id: string) => prisma.user.findUnique({ where: { id } });
+    expect(await row("re-applied")).not.toBeNull();
+    expect(await row("re-stale")).toMatchObject({
+      status: "rejected",
+      rejectionReason: "옛 사유",
+    });
+    expect(await row("stuck")).not.toBeNull();
+    expect(await row("plain-stale")).toBeNull();
+    expect(res.publishQuotas).toBeGreaterThanOrEqual(0); // 같은 단계의 다른 정리도 끝까지
   });
 });

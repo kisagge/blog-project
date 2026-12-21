@@ -34,6 +34,41 @@ export type PruneResult = {
   publishQuotas: number;
 };
 
+// 인증하지 않고 방치된 가입 신청 정리(처리한 행 수). 기준은 처음 신청 시각이 아니라 마지막 신청(덮어쓰기 포함) 시각 —
+// 예전엔 createdAt 기준이라 거절된 행을 다시 신청하면(옛 createdAt 유지) 바로 다음 정리에서 행째 지워져, 남이 그
+// 이메일로 재신청만 해도 거절 이력이 사라졌다. 거절 이력이 있는 행은 지우지 않고 거절로 되돌린다.
+// 지울 수 없는 행(댓글 등이 걸린 행 — FK)은 그 행만 건너뛴다: 한 문장으로 지우면 하나 때문에 이 단계 전체가 실패했다.
+async function pruneUnverifiedSignups(cutoff: Date): Promise<number> {
+  const stale = await prisma.user.findMany({
+    where: {
+      status: "pending",
+      role: "member",
+      emailVerifiedAt: null,
+      updatedAt: { lt: cutoff },
+    },
+    select: { id: true, rejectedAt: true },
+  });
+  let done = 0;
+  for (const u of stale) {
+    try {
+      if (u.rejectedAt)
+        await prisma.user.updateMany({
+          where: { id: u.id, status: "pending", emailVerifiedAt: null },
+          data: { status: "rejected", signupNonce: null },
+        });
+      else await prisma.user.delete({ where: { id: u.id } });
+      done++;
+    } catch (e) {
+      console.warn(
+        "[retention] unverified signup 건너뜀",
+        u.id,
+        e instanceof Error ? e.message : String(e),
+      );
+    }
+  }
+  return done;
+}
+
 export async function pruneOldRecords(
   now: Date = new Date(),
 ): Promise<PruneResult> {
@@ -62,14 +97,9 @@ export async function pruneOldRecords(
   const resetCodes = await prisma.passwordResetCode.deleteMany({
     where: { createdAt: { lt: before(RETENTION_DAYS.resetCodes) } },
   });
-  const unverifiedSignups = await prisma.user.deleteMany({
-    where: {
-      status: "pending",
-      role: "member",
-      emailVerifiedAt: null,
-      createdAt: { lt: before(RETENTION_DAYS.unverifiedSignups) },
-    },
-  });
+  const unverifiedSignups = await pruneUnverifiedSignups(
+    before(RETENTION_DAYS.unverifiedSignups),
+  );
   const signupCodes = await prisma.emailVerificationCode.deleteMany({
     where: { createdAt: { lt: before(RETENTION_DAYS.signupCodes) } },
   });
@@ -83,7 +113,7 @@ export async function pruneOldRecords(
     notifications: notifications.count,
     auditLogs: auditLogs.count,
     resetCodes: resetCodes.count,
-    unverifiedSignups: unverifiedSignups.count,
+    unverifiedSignups,
     signupCodes: signupCodes.count,
     publishQuotas: publishQuotas.count,
   };
