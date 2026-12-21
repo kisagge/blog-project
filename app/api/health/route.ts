@@ -14,7 +14,7 @@ export async function GET() {
   } catch {
     return Response.json({ status: "error", db: "down" }, { status: 503 });
   }
-  const stale = staleBackgroundTasks();
+  const stale = await staleBackgroundTasks();
   return Response.json(
     stale.length
       ? { status: "ok", db: "ok", jobs: "stale", staleJobs: stale }

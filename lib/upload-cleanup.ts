@@ -14,7 +14,7 @@ export const ORPHAN_GRACE_DAYS = 30;
 const NAME_RE = /^[0-9a-f-]{36}\.(?:jpg|png|webp)$/;
 // 이 파일을 참조하는 텍스트가 하나라도 있는지(글 본문·요약, 수정 이력 — 되돌리기에 필요, 아바타, 댓글,
 // 시리즈 설명, 소개). 후보 파일마다 SQL 한 번 — 모든 본문을 메모리에 올리지 않는다.
-async function isReferenced(name: string): Promise<boolean> {
+export async function isReferenced(name: string): Promise<boolean> {
   const needle = `/uploads/${name}`;
   const [row] = await prisma.$queryRaw<{ ref: number | bigint }[]>`
     SELECT (

@@ -6,8 +6,10 @@ import { consumeTotpStep, ensureAdminUser } from "@/lib/admin-user";
 import { safeEqual } from "@/lib/safe-equal";
 import { clientIpKey } from "@/lib/form-guard";
 import { allowAction, refundAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
+import { adminCredentialFingerprint } from "@/lib/admin-credential";
 import {
-  ADMIN_DEVICE,
+  adminDevice,
+  currentAdminDevice,
   isTrustedDevice,
   rememberDevice,
 } from "@/lib/trusted-device";
@@ -29,7 +31,7 @@ export async function login(
   // 전체 한도(여러 IP로 나눠 대입해도 묶음)는 남이 틀린 시도로 채워 관리자를 잠글 수 있어, 전에 로그인한
   // 기기(신뢰 기기 쿠키)는 건너뛴다 — 처음 보는 기기의 분산 대입은 계속 막힌다.
   const ip = await clientIpKey();
-  const trusted = await isTrustedDevice(ADMIN_DEVICE);
+  const trusted = await isTrustedDevice(await currentAdminDevice());
   if (!allowAction("adminLogin", ip)) return { error: TOO_MANY_REQUESTS };
   if (!trusted && !allowAction("adminLoginGlobal", "all")) {
     refundAction("adminLogin", ip); // 전체 한도에 막힌 시도는 이 IP 몫으로 세지 않는다
@@ -60,7 +62,9 @@ export async function login(
     };
   refundAction("adminLogin", ip);
   if (!trusted) refundAction("adminLoginGlobal", "all");
-  await rememberDevice(ADMIN_DEVICE);
+  await rememberDevice(
+    adminDevice(admin.sessionVersion, adminCredentialFingerprint(process.env)),
+  );
   await createAdminSession(admin.sessionVersion);
   redirect("/admin");
 }

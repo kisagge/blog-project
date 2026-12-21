@@ -157,7 +157,19 @@ function anchored(Tag: "h2" | "h3") {
 }
 
 // rehypeEmbeds가 표시한 단독 YouTube 링크 → 파사드 플레이어. 그 외 div(콜아웃 등)는 그대로.
-function MdDiv({ node, children, ...rest }: WithNode<"div">) {
+// thumbnail=false(회원 글)면 썸네일을 외부에서 불러오지 않는다.
+function MdDiv(props: WithNode<"div">) {
+  return <EmbedDiv {...props} thumbnail />;
+}
+function MdDivNoThumb(props: WithNode<"div">) {
+  return <EmbedDiv {...props} thumbnail={false} />;
+}
+function EmbedDiv({
+  node,
+  children,
+  thumbnail,
+  ...rest
+}: WithNode<"div"> & { thumbnail: boolean }) {
   const p = node?.properties;
   if (p?.dataEmbed === "youtube" && typeof p.dataVideoId === "string") {
     const a = node?.children.find(
@@ -169,6 +181,7 @@ function MdDiv({ node, children, ...rest }: WithNode<"div">) {
         start={typeof p.dataStart === "number" ? p.dataStart : undefined}
         title={typeof p.dataTitle === "string" ? p.dataTitle : undefined}
         href={String(a?.properties.href ?? "")}
+        thumbnail={thumbnail}
       />
     );
   }
@@ -214,9 +227,11 @@ const remarkRehypeOptions: Options["remarkRehypeOptions"] = {
 const siteOnlyComponents: Options["components"] = {
   ...components,
   img: MdImgSiteOnly,
+  div: MdDivNoThumb,
 };
 
-// externalImages: "allow"(관리자 글·소개 — 지금처럼) | "link"(회원 글 — 다른 사이트 이미지는 링크로).
+// externalImages: "allow"(관리자 글·소개 — 지금처럼) | "link"(회원 글 — 다른 사이트 이미지는 링크로,
+// 유튜브 썸네일도 외부에서 불러오지 않음).
 export default function MarkdownContent({
   content,
   externalImages = "allow",

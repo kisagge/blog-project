@@ -424,7 +424,9 @@ describe("게시 취소(임시저장으로)", () => {
       value: { id: f.id },
     });
     const after = await prisma.feed.findUniqueOrThrow({ where: { id: f.id } });
-    expect([after.status, after.publishedAt]).toEqual(["draft", null]);
+    // 게시일은 남긴다(한 번 게시된 글 표시 — 다시 게시해도 원래 자리·날짜로)
+    expect(after.status).toBe("draft");
+    expect(after.publishedAt).toEqual(f.publishedAt);
     expect(await prisma.comment.count({ where: { feedId: f.id } })).toBe(1);
     const again = await m.publishPost(u, {
       id: f.id,
@@ -482,5 +484,67 @@ describe("회원 글 이미지는 본인 업로드만", () => {
       error: MEMBER_IMAGE_ERROR,
     });
     expect(await prisma.feed.count({ where: { authorId: u } })).toBe(0);
+  });
+});
+
+describe("게시 취소 뒤 다시 게시 — 수정 표시·순서", () => {
+  test("본문을 바꿔 다시 게시하면 원래 게시일 그대로 + 수정 표시(맨 위로 새 글처럼 올라가지 않음)", async () => {
+    const u = (await makeUser(prisma)).id;
+    const r = await m.publishPost(u, {
+      title: "원래 제목",
+      content: "원래 본문",
+    });
+    if (!r.ok) throw new Error(r.error);
+    const f = await prisma.feed.findUniqueOrThrow({
+      where: { slug: r.value.slug },
+    });
+    await m.unpublishPost(u, f.id);
+    // 임시저장으로 본문을 바꾼 뒤 그대로 게시
+    await m.saveDraft(u, {
+      id: f.id,
+      title: "원래 제목",
+      content: "몰래 바꾼 본문",
+    });
+    await m.publishPost(u, {
+      id: f.id,
+      title: "원래 제목",
+      content: "몰래 바꾼 본문",
+    });
+    const after = await prisma.feed.findUniqueOrThrow({ where: { id: f.id } });
+    expect(after.publishedAt).toEqual(f.publishedAt);
+    expect(after.editedAt).not.toBeNull();
+    expect(after.editedAt!.getTime()).toBeGreaterThan(
+      after.publishedAt!.getTime(),
+    );
+  });
+
+  test("바꾸지 않고 다시 게시하면 수정 표시 없음, 처음 게시하는 임시저장은 지금 시각으로 게시", async () => {
+    const u = (await makeUser(prisma)).id;
+    const r = await m.publishPost(u, {
+      title: "그대로",
+      content: "그대로 본문",
+    });
+    if (!r.ok) throw new Error(r.error);
+    const f = await prisma.feed.findUniqueOrThrow({
+      where: { slug: r.value.slug },
+    });
+    await m.unpublishPost(u, f.id);
+    await m.publishPost(u, {
+      id: f.id,
+      title: "그대로",
+      content: "그대로 본문",
+    });
+    expect(
+      (await prisma.feed.findUniqueOrThrow({ where: { id: f.id } })).editedAt,
+    ).toBeNull();
+    const d = await m.saveDraft(u, { title: "첫 게시", content: "c" });
+    if (!d.ok) throw new Error(d.error);
+    const before = Date.now();
+    await m.publishPost(u, { id: d.value.id, title: "첫 게시", content: "c" });
+    const fresh = await prisma.feed.findUniqueOrThrow({
+      where: { id: d.value.id },
+    });
+    expect(fresh.publishedAt!.getTime()).toBeGreaterThanOrEqual(before - 5);
+    expect(fresh.editedAt).toBeNull();
   });
 });

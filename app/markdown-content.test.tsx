@@ -286,3 +286,21 @@ describe("외부 이미지(회원 글)", () => {
     );
   });
 });
+
+describe("유튜브 임베드(회원 글)", () => {
+  test("externalImages=link면 썸네일을 외부에서 불러오지 않는다(재생을 누르기 전까지 요청 0), 관리자 글은 썸네일", () => {
+    const md = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+    const member = render(
+      <MarkdownContent content={md} externalImages="link" />,
+    );
+    expect(member.container.querySelector("img")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /동영상 재생/ }),
+    ).toBeInTheDocument();
+    member.unmount();
+    const admin = render(<MarkdownContent content={md} />);
+    expect(admin.container.querySelector("img")?.getAttribute("src")).toContain(
+      "i.ytimg.com",
+    );
+  });
+});

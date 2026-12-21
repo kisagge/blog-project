@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { clientIpKey, guardPublicForm } from "@/lib/form-guard";
 import { allowAction, refundAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
-import { emailDevice, isTrustedDevice } from "@/lib/trusted-device";
+import { isTrustedDevice, memberDevice } from "@/lib/trusted-device";
 import {
   ResetEmailSchema,
   ResetCodeSchema,
@@ -31,7 +31,7 @@ async function allowForEmail(
   scope: "resetIssue" | "resetVerifyEmail",
   email: string,
 ): Promise<boolean> {
-  if (await isTrustedDevice(emailDevice(email))) return true;
+  if (await isTrustedDevice(await memberDevice(email))) return true;
   return allowAction(scope, normalizeEmail(email));
 }
 export type ResetState = FormState;

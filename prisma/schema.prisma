@@ -426,3 +426,10 @@ model FeedSlugAlias {
 
   @@index([feedId])
 }
+
+// 앱 내부 주기 작업(하루 주기 등)의 마지막 성공 시각. 메모리에만 두면 배포·재시작마다 초기화돼, 하루 주기 작업이
+// 계속 실패해도 헬스 체크의 jobs: stale이 뜨지 않았다(lib/background-task).
+model JobStatus {
+  name          String   @id
+  lastSuccessAt DateTime
+}

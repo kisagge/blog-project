@@ -4,6 +4,9 @@ import { cookies } from "next/headers";
 import { signJwt, verifyJwt } from "@/lib/jwt";
 import { baseCookieOptions } from "@/lib/cookie-options";
 import { normalizeEmail } from "@/lib/email";
+import { prisma } from "@/lib/prisma";
+import { getAdminSessionVersion } from "@/lib/admin-user";
+import { adminCredentialFingerprint } from "@/lib/admin-credential";
 
 // 신뢰 기기 쿠키: 로그인에 성공한 기기를 기억한다. 계정을 묶는 한도(관리자 전체·회원 이메일당·재설정 이메일당)는
 // 남이 틀린 시도로 채워 주인을 잠글 수 있는데(로그인 잠금 DoS), 이 쿠키가 있는 기기는 그 한도를 건너뛴다.
@@ -14,12 +17,36 @@ const MAX_AGE_S = 180 * 24 * 60 * 60; // 180일
 const MAX_SUBJECTS = 5; // 한 기기에서 쓰는 계정 수 상한(최근 것부터)
 const TYP = "trusted-device"; // 다른 서명 토큰(세션·재설정 쿠키)을 이 쿠키로 바꿔 끼우지 못하게
 
-export const ADMIN_DEVICE = "admin";
-
-// 회원 이메일 → 쿠키에 넣을 값. 쿠키 내용은 읽을 수 있어 이메일 원문 대신 해시.
-export function emailDevice(email: string): string {
+// 쿠키에 넣는 대상은 로그인 당시 세션 버전에 묶는다 — 비밀번호 변경·다른 기기 로그아웃·차단(버전 +1) 뒤엔
+// 예전 쿠키로 계정 한도를 건너뛸 수 없다(예전엔 이메일만 담아 180일 동안 그대로 유효했다).
+// 회원 이메일 + 세션 버전 → 쿠키 값. 쿠키 내용은 읽을 수 있어 이메일 원문 대신 해시.
+export function emailDevice(email: string, sessionVersion: number): string {
   const h = createHash("sha256").update(normalizeEmail(email)).digest("hex");
-  return `e:${h.slice(0, 32)}`;
+  return `e:${h.slice(0, 32)}:${sessionVersion}`;
+}
+
+// 관리자: 세션 버전(모든 기기 로그아웃) + 자격증명 지문(비밀번호·TOTP 시크릿 교체) 앞부분.
+export function adminDevice(
+  sessionVersion: number,
+  fingerprint: string,
+): string {
+  return `admin:${sessionVersion}:${fingerprint.slice(0, 16)}`;
+}
+
+// 지금 이 이메일 계정의 대상(DB의 현재 세션 버전으로). 없는 계정이면 버전 0 — 쿠키와 맞을 일이 없다.
+export async function memberDevice(email: string): Promise<string> {
+  const u = await prisma.user.findUnique({
+    where: { email: normalizeEmail(email) },
+    select: { sessionVersion: true },
+  });
+  return emailDevice(email, u?.sessionVersion ?? 0);
+}
+
+export async function currentAdminDevice(): Promise<string> {
+  return adminDevice(
+    await getAdminSessionVersion(),
+    adminCredentialFingerprint(process.env),
+  );
 }
 
 type Payload = { typ: string; subs: string[] };

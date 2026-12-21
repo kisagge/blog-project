@@ -12,7 +12,7 @@ vi.mock("next/headers", () => ({
 }));
 
 import {
-  ADMIN_DEVICE,
+  adminDevice,
   emailDevice,
   isTrustedDevice,
   rememberDevice,
@@ -26,15 +26,21 @@ beforeEach(() => {
 
 describe("trusted-device", () => {
   test("기억한 대상만 신뢰, 이메일은 대소문자·공백 무시", async () => {
-    expect(await isTrustedDevice(ADMIN_DEVICE)).toBe(false);
-    await rememberDevice(emailDevice(" Kim@Example.com "));
-    expect(await isTrustedDevice(emailDevice("kim@example.com"))).toBe(true);
-    expect(await isTrustedDevice(emailDevice("lee@example.com"))).toBe(false);
-    expect(await isTrustedDevice(ADMIN_DEVICE)).toBe(false);
+    expect(await isTrustedDevice(adminDevice(0, "fingerprint-abc"))).toBe(
+      false,
+    );
+    await rememberDevice(emailDevice(" Kim@Example.com ", 0));
+    expect(await isTrustedDevice(emailDevice("kim@example.com", 0))).toBe(true);
+    expect(await isTrustedDevice(emailDevice("lee@example.com", 0))).toBe(
+      false,
+    );
+    expect(await isTrustedDevice(adminDevice(0, "fingerprint-abc"))).toBe(
+      false,
+    );
   });
 
   test("쿠키에 이메일 원문은 담지 않음", async () => {
-    await rememberDevice(emailDevice("secret-user@example.com"));
+    await rememberDevice(emailDevice("secret-user@example.com", 0));
     const payload = JSON.parse(
       Buffer.from(jar.get("td")!.split(".")[1], "base64url").toString(),
     );
@@ -43,16 +49,23 @@ describe("trusted-device", () => {
 
   test("여러 계정을 기억하되 최근 5개까지", async () => {
     for (let i = 0; i < 7; i++)
-      await rememberDevice(emailDevice(`u${i}@x.com`));
-    expect(await isTrustedDevice(emailDevice("u0@x.com"))).toBe(false);
-    expect(await isTrustedDevice(emailDevice("u6@x.com"))).toBe(true);
-    expect(await isTrustedDevice(emailDevice("u2@x.com"))).toBe(true);
+      await rememberDevice(emailDevice(`u${i}@x.com`, 0));
+    expect(await isTrustedDevice(emailDevice("u0@x.com", 0))).toBe(false);
+    expect(await isTrustedDevice(emailDevice("u6@x.com", 0))).toBe(true);
+    expect(await isTrustedDevice(emailDevice("u2@x.com", 0))).toBe(true);
   });
 
   test("위조·다른 종류의 토큰(세션 등)은 신뢰하지 않음", async () => {
     jar.set("td", "garbage");
-    expect(await isTrustedDevice(ADMIN_DEVICE)).toBe(false);
-    jar.set("td", await signJwt({ subs: [ADMIN_DEVICE] }, 60)); // typ 없음
-    expect(await isTrustedDevice(ADMIN_DEVICE)).toBe(false);
+    expect(await isTrustedDevice(adminDevice(0, "fingerprint-abc"))).toBe(
+      false,
+    );
+    jar.set(
+      "td",
+      await signJwt({ subs: [adminDevice(0, "fingerprint-abc")] }, 60),
+    ); // typ 없음
+    expect(await isTrustedDevice(adminDevice(0, "fingerprint-abc"))).toBe(
+      false,
+    );
   });
 });

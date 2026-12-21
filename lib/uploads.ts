@@ -7,6 +7,7 @@ import {
   uploadNameFromUrl,
   type UploadResult,
 } from "@/lib/save-image";
+import { isReferenced } from "@/lib/upload-cleanup";
 
 // 업로드 소유 기록. URL 형식만으론 누가 올렸는지 알 수 없어, 남의 업로드(다른 회원 아바타·
 // 관리자 본문 이미지)를 아바타로 지정한 뒤 교체하면 그 파일이 지워졌다. 아바타 지정과 교체 시
@@ -104,6 +105,9 @@ export async function deleteOwnedUpload(
 ): Promise<boolean> {
   const name = uploadNameFromUrl(url);
   if (!name) return false;
+  // 아직 어딘가(글 본문·수정 이력·댓글 등)가 쓰는 파일은 지우지 않는다 — 예전에 아바타 파일을 글에 넣어 두었으면
+  // 아바타를 바꿀 때 글 속 그림이 깨졌다. 기록·파일은 그대로 두고, 나중에 아무도 안 쓰면 고아 정리가 지운다.
+  if (await isReferenced(name)) return false;
   const { count } = await prisma.upload.deleteMany({
     where: { name, ownerId, kind },
   });

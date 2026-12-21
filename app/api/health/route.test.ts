@@ -10,7 +10,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/lib/background-task", () => ({
-  staleBackgroundTasks: () => st.stale,
+  staleBackgroundTasks: async () => st.stale,
 }));
 
 import { GET } from "@/app/api/health/route";
