@@ -16,8 +16,10 @@ vi.mock("@/lib/reset-token", () => ({
 }));
 const td = vi.hoisted(() => ({ trusted: false }));
 vi.mock("@/lib/trusted-device", () => ({
-  ADMIN_DEVICE: "admin",
-  emailDevice: (e: string) => `e:${e.trim().toLowerCase()}`,
+  adminDevice: (sv: number) => `admin:${sv}`,
+  currentAdminDevice: async () => "admin:now",
+  emailDevice: (e: string, sv: number) => `e:${e.trim().toLowerCase()}:${sv}`,
+  memberDevice: async (e: string) => `e:${e.trim().toLowerCase()}:now`,
   isTrustedDevice: vi.fn(async () => td.trusted),
   rememberDevice: vi.fn(async () => {}),
 }));

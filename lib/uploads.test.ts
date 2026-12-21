@@ -80,6 +80,22 @@ describe("uploads (소유 기록)", () => {
     expect(existsSync(fileOf(url))).toBe(false);
   });
 
+  test("글 본문이 아직 쓰는 파일은 지우지 않음(예전에 아바타 파일을 글에 넣어 둔 경우 — 아바타를 바꿔도 글 그림 유지)", async () => {
+    const url = urlOf(await m.saveOwnedImage(pngFile(), alice, "avatar"));
+    await prisma.feed.create({
+      data: {
+        slug: "uses-avatar-file",
+        title: "아바타 파일을 쓰는 글",
+        content: `![](${url})`,
+        status: "published",
+        visibility: "members",
+        authorId: alice,
+      },
+    });
+    expect(await m.deleteOwnedUpload(url, alice, "avatar")).toBe(false);
+    expect(existsSync(fileOf(url))).toBe(true);
+  });
+
   test("관리자 업로드(ownerId null)는 회원이 지울 수 없음", async () => {
     const url = urlOf(await m.saveOwnedImage(pngFile(), null, "admin"));
     expect(await m.deleteOwnedUpload(url, alice, "avatar")).toBe(false);

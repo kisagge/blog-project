@@ -13,8 +13,10 @@ vi.mock("@/lib/client-ip", () => ({
 }));
 const td = vi.hoisted(() => ({ trusted: false }));
 vi.mock("@/lib/trusted-device", () => ({
-  ADMIN_DEVICE: "admin",
-  emailDevice: (e: string) => `e:${e.trim().toLowerCase()}`,
+  adminDevice: (sv: number) => `admin:${sv}`,
+  currentAdminDevice: async () => "admin:now",
+  emailDevice: (e: string, sv: number) => `e:${e.trim().toLowerCase()}:${sv}`,
+  memberDevice: async (e: string) => `e:${e.trim().toLowerCase()}:now`,
   isTrustedDevice: vi.fn(async () => td.trusted),
   rememberDevice: vi.fn(async () => {}),
 }));
@@ -184,7 +186,7 @@ describe("관리자 로그인 — 남이 한도를 채워도 잠기지 않게", 
       login(undefined, formData({ password: "correct-horse" })),
     ).rejects.toThrow("NEXT_REDIRECT");
     expect(cas).toHaveBeenCalledTimes(1);
-    expect(isTrustedDevice).toHaveBeenCalledWith("admin");
+    expect(isTrustedDevice).toHaveBeenCalledWith("admin:now");
     td.trusted = false;
   });
 
@@ -197,7 +199,8 @@ describe("관리자 로그인 — 남이 한도를 채워도 잠기지 않게", 
     await expect(
       login(undefined, formData({ password: "correct-horse" })),
     ).rejects.toThrow("NEXT_REDIRECT");
-    expect(rememberDevice).toHaveBeenCalledWith("admin");
+    // 로그인 당시 관리자 세션 버전(ensureAdminUser mock: 4)에 묶어 기억
+    expect(rememberDevice).toHaveBeenCalledWith("admin:4");
     td.trusted = false;
   });
 });

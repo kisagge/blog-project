@@ -35,7 +35,7 @@ export function imageUrls(markdown: string): string[] {
   });
 }
 
-// 회원 글 본문 검사: 모든 이미지가 이 회원의 업로드(Upload.ownerId)면 null, 아니면 안내 문구.
+// 회원 글 본문 검사: 모든 이미지가 이 회원이 글 이미지로 올린 것(Upload.ownerId·kind)이면 null, 아니면 안내 문구.
 export async function checkMemberImages(
   userId: string,
   markdown: string,
@@ -48,7 +48,8 @@ export async function checkMemberImages(
   }
   if (names.size === 0) return null;
   const owned = await prisma.upload.count({
-    where: { name: { in: [...names] }, ownerId: userId },
+    // 글 이미지로 올린 것만(kind "post") — 아바타 파일은 아바타를 바꾸면 지워져 글 속 그림이 깨진다.
+    where: { name: { in: [...names] }, ownerId: userId, kind: "post" },
   });
   return owned === names.size ? null : MEMBER_IMAGE_ERROR;
 }

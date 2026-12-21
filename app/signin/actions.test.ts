@@ -8,8 +8,10 @@ vi.mock("@/lib/users", () => ({ authenticateMember: vi.fn() }));
 vi.mock("@/lib/session", () => ({ createMemberSession: vi.fn() }));
 const td = vi.hoisted(() => ({ trusted: false }));
 vi.mock("@/lib/trusted-device", () => ({
-  ADMIN_DEVICE: "admin",
-  emailDevice: (e: string) => `e:${e.trim().toLowerCase()}`,
+  adminDevice: (sv: number) => `admin:${sv}`,
+  currentAdminDevice: async () => "admin:now",
+  emailDevice: (e: string, sv: number) => `e:${e.trim().toLowerCase()}:${sv}`,
+  memberDevice: async (e: string) => `e:${e.trim().toLowerCase()}:now`,
   isTrustedDevice: vi.fn(async () => td.trusted),
   rememberDevice: vi.fn(async () => {}),
 }));
@@ -155,7 +157,8 @@ describe("회원 로그인 — 남이 이메일 한도를 채워도 잠기지 �
     await expect(
       signin(undefined, formData({ email, password: "right" })),
     ).rejects.toThrow("NEXT_REDIRECT");
-    expect(rememberDevice).toHaveBeenCalledWith(`e:${email}`);
+    // 로그인한 계정의 지금 세션 버전에 묶어 기억
+    expect(rememberDevice).toHaveBeenCalledWith(`e:${email}:0`);
     td.trusted = false;
   });
 

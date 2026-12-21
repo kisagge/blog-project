@@ -157,6 +157,7 @@ function findOwnPost(userId: string, id: string) {
       title: true,
       content: true,
       hiddenAt: true,
+      publishedAt: true, // 임시저장인데 있으면 한 번 게시됐다가 내린 글(게시 취소)
     },
   });
 }
@@ -211,9 +212,13 @@ export async function saveDraft(
         error: PUBLISHED_DRAFT_ERROR,
       };
     // 확인한 상태(내 임시저장·숨김 아님)일 때만 쓴다 — 그사이 숨겨지거나 게시됐으면 0행(확인 후 쓰기 경합).
+    const next = { title: input.title, content: input.content };
+    // 게시했다가 내린 글(게시일이 남은 임시저장)을 고치면 수정 시각 — 다시 게시했을 때 "수정됨"이 보이게.
+    // (예전엔 게시 취소 → 임시저장에서 수정 → 다시 게시로 표시 없이 바꿀 수 있었다.)
+    const edited = row.publishedAt && bodyChanged(row, next);
     const { count } = await prisma.feed.updateMany({
       where: { id: row.id, authorId: userId, status: "draft", hiddenAt: null },
-      data: { title: input.title, content: input.content },
+      data: edited ? { ...next, editedAt: new Date() } : next,
     });
     if (count === 0) {
       const r = await lostRace(userId, row.id);
@@ -277,9 +282,18 @@ export async function publishPost(
   } else {
     let raced = false;
     const res = await withPublishSlot(userId, async () => {
+      // 게시 취소했던 글은 원래 게시일 그대로(새 글처럼 맨 위로 올라가지 않게), 바뀌었으면 수정 시각.
+      // 처음 게시하는 임시저장은 지금 시각이 게시일.
+      const data = row.publishedAt
+        ? {
+            ...next,
+            status: "published",
+            ...(bodyChanged(row, next) && { editedAt: new Date() }),
+          }
+        : { ...next, status: "published", publishedAt: new Date() };
       const { count } = await prisma.feed.updateMany({
         where: { ...live, status: "draft" },
-        data: { ...next, status: "published", publishedAt: new Date() },
+        data,
       });
       // 게시하지 못했으면 던진다 — withPublishSlot이 확보한 자리를 돌려주고 다시 던지면 아래에서 받는다.
       if (count === 0) {
@@ -329,7 +343,7 @@ function notifyNewPost(feedId: string) {
   void notifyFollowersNewPost(feedId).catch(swallow("notify:followed-post"));
 }
 
-// 게시 취소: 게시한 글을 다시 임시저장으로(다른 회원에게 안 보임, 댓글·반응은 남는다). 예전엔 내리려면 삭제밖에
+// 게시 취소: 게시한 글을 다시 임시저장으로(다른 회원에게 안 보임, 댓글·반응은 남는다, 게시일은 유지). 예전엔 내리려면 삭제밖에
 // 없어 댓글까지 사라졌다. 임시저장 개수 한도 안에서만, 확인과 쓰기를 한 트랜잭션·조건부 한 문장으로(가려진 글·남의 글·
 // 이미 초안이면 0행). 다시 게시하면 하루 게시 자리를 새로 쓰고, 팔로워 알림은 다시 가지 않는다(announcedAt).
 export async function unpublishPost(
@@ -343,7 +357,8 @@ export async function unpublishPost(
     if (drafts >= DRAFT_LIMIT) return "full" as const;
     const { count } = await tx.feed.updateMany({
       where: { id, authorId: userId, status: "published", hiddenAt: null },
-      data: { status: "draft", publishedAt: null },
+      // 게시일은 남긴다 — 한 번 게시된 글 표시(다시 게시해도 원래 자리·날짜로, 수정은 수정 표시로).
+      data: { status: "draft" },
     });
     return count === 1 ? ("ok" as const) : ("no" as const);
   });

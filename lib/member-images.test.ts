@@ -13,6 +13,7 @@ let other: string;
 const MINE = "11111111-1111-1111-1111-111111111111.png";
 const THEIRS = "22222222-2222-2222-2222-222222222222.png";
 const ADMIN = "33333333-3333-3333-3333-333333333333.jpg";
+const MY_AVATAR = "55555555-5555-5555-5555-555555555555.png";
 
 beforeAll(async () => {
   const db = await setupTestDb();
@@ -26,6 +27,7 @@ beforeAll(async () => {
       { name: MINE, ownerId: me, kind: "post" },
       { name: THEIRS, ownerId: other, kind: "post" },
       { name: ADMIN, ownerId: null, kind: "admin" },
+      { name: MY_AVATAR, ownerId: me, kind: "avatar" },
     ],
   });
 });
@@ -66,6 +68,8 @@ describe("checkMemberImages", () => {
     ["남의 업로드", `![x](/uploads/${THEIRS})`],
     ["관리자 업로드", `![x](/uploads/${ADMIN})`],
     ["없는 업로드", "![x](/uploads/44444444-4444-4444-4444-444444444444.png)"],
+    // 아바타 파일은 아바타를 바꾸면 지워져 글 속 그림이 깨진다 — 글 이미지는 '이미지 첨부'로 올린 것만
+    ["내 아바타 파일", `![x](/uploads/${MY_AVATAR})`],
     ["참조식 외부 이미지", "![x][r]\n\n[r]: https://evil.example/r.png"],
   ])("거부: %s", async (_, md) => {
     expect(await m.checkMemberImages(me, md)).toBe(m.MEMBER_IMAGE_ERROR);

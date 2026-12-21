@@ -26,12 +26,12 @@ describe("주기 작업 상태", () => {
       { firstDelayMs: 0, intervalMs: 60_000 },
     );
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(staleBackgroundTasks()).toEqual([]); // 아직 기준(최소 10분) 전
+    expect(await staleBackgroundTasks()).toEqual([]); // 아직 기준(최소 10분) 전
     await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(staleBackgroundTasks()).toEqual(["t-fail"]);
+    expect(await staleBackgroundTasks()).toEqual(["t-fail"]);
     fail = false;
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(staleBackgroundTasks()).toEqual([]);
+    expect(await staleBackgroundTasks()).toEqual([]);
     err.mockRestore();
   });
 
@@ -42,8 +42,8 @@ describe("주기 작업 상태", () => {
       intervalMs: 24 * 60 * 60_000,
     });
     await vi.advanceTimersByTimeAsync(30 * 60_000);
-    expect(staleBackgroundTasks()).toEqual([]);
+    expect(await staleBackgroundTasks()).toEqual([]);
     await vi.advanceTimersByTimeAsync(3 * 24 * 60 * 60_000);
-    expect(staleBackgroundTasks()).toEqual([]);
+    expect(await staleBackgroundTasks()).toEqual([]);
   });
 });
