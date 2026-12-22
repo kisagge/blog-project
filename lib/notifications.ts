@@ -554,6 +554,29 @@ export async function notifyContentModeration(args: {
   await createNotification(args.userId, body, url ?? undefined);
 }
 
+// 신고 처리 결과 → 신고한 회원들에게(인앱). 예전엔 신고하고 나면 아무 소식이 없어 처리됐는지 알 수 없었다.
+// 승인 회원에게만(차단·탈퇴 회원 제외). 링크 없음 — 가린 글은 열 수 없고, 기각은 원래 보던 곳이라 굳이 보내지 않는다.
+// 작성자가 누구인지·어떤 조치를 받았는지 등은 알리지 않는다.
+export async function notifyReportersResult(args: {
+  reporterIds: string[];
+  targetType: "comment" | "feed";
+  hidden: boolean;
+}) {
+  if (args.reporterIds.length === 0) return;
+  const recipients = await prisma.user.findMany({
+    where: { id: { in: [...new Set(args.reporterIds)] }, status: "approved" },
+    select: { id: true },
+  });
+  const what = args.targetType === "comment" ? "댓글" : "글";
+  const body = args.hidden
+    ? `신고하신 ${what}이 검토 후 가려졌습니다. 신고해 주셔서 감사합니다.`
+    : `신고하신 ${what}을 검토했지만 운영 원칙 위반으로 보기 어려워 그대로 둡니다.`;
+  await createNotifications(
+    recipients.map((u) => u.id),
+    body,
+  );
+}
+
 // 새 가입 신청 → 관리자에게(승인 대기 목록으로). 인앱 + 웹 푸시.
 export async function notifyAdminSignup(nickname: string) {
   const adminId = (await getAdminUser()).id;
