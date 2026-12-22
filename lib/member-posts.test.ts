@@ -495,8 +495,10 @@ describe("게시 취소 뒤 다시 게시 — 수정 표시·순서", () => {
       content: "원래 본문",
     });
     if (!r.ok) throw new Error(r.error);
-    const f = await prisma.feed.findUniqueOrThrow({
+    // 게시일을 하루 전으로 — 게시와 수정이 같은 밀리초에 끝나면 "수정 시각 > 게시일"이 우연히 같아져 흔들렸다.
+    const f = await prisma.feed.update({
       where: { slug: r.value.slug },
+      data: { publishedAt: new Date(Date.now() - 86_400_000) },
     });
     await m.unpublishPost(u, f.id);
     // 임시저장으로 본문을 바꾼 뒤 그대로 게시

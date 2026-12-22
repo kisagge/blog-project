@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 
 vi.mock("@/lib/turnstile", () => ({ turnstileSiteKey: () => undefined }));
 vi.mock("./actions", () => ({ signin: vi.fn() }));
+vi.mock("@/app/contact-hint", () => ({ default: () => null }));
 
 import SigninPage from "@/app/signin/page";
 

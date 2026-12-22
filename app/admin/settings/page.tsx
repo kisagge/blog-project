@@ -1,5 +1,5 @@
 import { verifySession } from "@/lib/dal";
-import { getPublicEnabled } from "@/lib/site-config";
+import { getContactEmail, getPublicEnabled } from "@/lib/site-config";
 import { getAdminNickname, getAdminNotifyOnComment } from "@/lib/admin-user";
 import { setSitePublic } from "@/app/admin/site-actions";
 import AdminNicknameForm from "./admin-nickname-form";
@@ -8,16 +8,19 @@ import SmtpTestForm from "./smtp-test-form";
 import { smtpStatus } from "@/lib/mailer";
 import { adminPasswordWarnings } from "@/lib/env-check";
 import AdminNotifyForm from "./admin-notify-form";
+import ContactEmailForm from "./contact-email-form";
 
 export const metadata = { title: "설정 · 관리자" };
 
 export default async function AdminSettingsPage() {
   await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
-  const [publicEnabled, adminNickname, notifyOnComment] = await Promise.all([
-    getPublicEnabled(),
-    getAdminNickname(),
-    getAdminNotifyOnComment(),
-  ]);
+  const [publicEnabled, adminNickname, notifyOnComment, contactEmail] =
+    await Promise.all([
+      getPublicEnabled(),
+      getAdminNickname(),
+      getAdminNotifyOnComment(),
+      getContactEmail(),
+    ]);
   const smtp = smtpStatus();
   const passwordWarnings = adminPasswordWarnings(process.env);
 
@@ -66,6 +69,7 @@ export default async function AdminSettingsPage() {
         </form>
       </div>
       <AdminNicknameForm initial={adminNickname} />
+      <ContactEmailForm initial={contactEmail} />
       <section
         aria-labelledby="smtp-heading"
         className="mt-6 rounded-lg border border-black/[.08] p-4 dark:border-white/[.145]"

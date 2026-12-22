@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { verifySession } from "@/lib/dal";
 import type { FormState } from "@/lib/form-state";
-import { setAbout, setPublicEnabled } from "@/lib/site-config";
+import { setAbout, setContactEmail, setPublicEnabled } from "@/lib/site-config";
 import {
   bumpAdminSessionVersion,
   getAdminUser,
@@ -15,7 +15,7 @@ import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 
-// 관리자 사이트 설정 액션: 점검 모드, 관리자 닉네임, 관리자 세션, 메일 발송 테스트, 소개 페이지.
+// 관리자 사이트 설정 액션: 점검 모드, 관리자 닉네임, 관리자 세션, 메일 발송 테스트, 소개 페이지, 문의 이메일.
 
 // 사이트 점검 토글: 공개 사이트(홈+피드)를 비어드민에게 열고/닫는다.
 export async function setSitePublic(formData: FormData) {
@@ -109,6 +109,26 @@ export async function saveAboutAction(
   });
   revalidatePath("/", "layout");
   return { done: true };
+}
+
+// 문의 이메일 저장(관리자). 비우면 문의 화면·메뉴·로그인 화면 안내 링크가 숨겨진다 → 레이아웃까지 재검증.
+export async function setContactEmailAction(
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await verifySession();
+  const email = String(formData.get("email") ?? "");
+  const res = await setContactEmail(email);
+  if (!res.ok) return { errors: { email: [res.error] }, values: { email } };
+  await logAudit({
+    action: "admin.contact",
+    targetType: "site",
+    summary: res.value
+      ? `문의 이메일 설정: ${res.value}`
+      : "문의 이메일 비움(문의 화면 숨김)",
+  });
+  revalidatePath("/", "layout");
+  return { done: true, values: { email: res.value } };
 }
 
 // 관리자 글에 달린 댓글 알림 켜기/끄기(관리자 알림을 받는 계정 행의 notifyOnComment). 예전엔 회원만 설정 화면이

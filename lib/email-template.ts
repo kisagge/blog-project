@@ -147,15 +147,23 @@ ${button(url, "비밀번호 재설정")}
   return { subject: `[${SITE_NAME}] 비밀번호가 변경되었습니다`, text, html };
 }
 
-export function signupRejectedEmail(nickname: string): Mail {
+// contactEmail: 관리자가 설정한 문의 이메일(있으면 안내 — 거절 사유는 보내지 않으니 물어볼 곳이 필요).
+export function signupRejectedEmail(
+  nickname: string,
+  contactEmail?: string,
+): Mail {
   const url = `${SITE_ORIGIN}/signup`;
-  const text = `${nickname}님, 이번 가입 신청은 승인되지 않았습니다.\n\n같은 이메일로 다시 신청할 수 있습니다.\n${url}`;
+  const contactText = contactEmail ? `\n\n문의: ${contactEmail}` : "";
+  const contactHtml = contactEmail
+    ? `\n<p style="${NOTE}">궁금한 점은 <a href="mailto:${escapeHtml(contactEmail)}">${escapeHtml(contactEmail)}</a>로 문의해 주세요.</p>`
+    : "";
+  const text = `${nickname}님, 이번 가입 신청은 승인되지 않았습니다.\n\n같은 이메일로 다시 신청할 수 있습니다.\n${url}${contactText}`;
   const html = layout({
     title: "가입 신청 결과",
     preheader: `${escapeHtml(nickname)}님의 가입 신청 결과를 알려 드립니다.`,
     heading: "가입 신청 결과",
     bodyHtml: `<p style="${P}"><strong style="color:#18181b;">${escapeHtml(nickname)}</strong>님, 이번 가입 신청은 승인되지 않았습니다. 같은 이메일로 다시 신청할 수 있습니다.</p>
-${button(url, "다시 신청하기")}
+${button(url, "다시 신청하기")}${contactHtml}
 <p style="${NOTE}">본인이 신청하지 않았다면 이 메일을 무시하셔도 됩니다.</p>`,
   });
   return { subject: `[${SITE_NAME}] 가입 신청 결과 안내`, text, html };
