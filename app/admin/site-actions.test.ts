@@ -106,3 +106,39 @@ describe("setAdminCommentNotifyAction", () => {
     ).toBe(true);
   });
 });
+
+describe("setContactEmailAction", () => {
+  const fd = (email: string) => {
+    const f = new FormData();
+    f.set("email", email);
+    return f;
+  };
+  test("관리자 확인 후 저장 + 감사 기록 + 레이아웃 재검증, 틀린 형식은 칸 오류", async () => {
+    const { setContactEmailAction } = await import("@/app/admin/site-actions");
+    const { verifySession } = await import("@/lib/dal");
+    const { logAudit } = await import("@/lib/audit");
+    const { revalidatePath } = await import("next/cache");
+    vi.mocked(logAudit).mockClear();
+    await expect(
+      setContactEmailAction(undefined, fd("bad")),
+    ).resolves.toMatchObject({
+      errors: { email: [expect.any(String)] },
+      values: { email: "bad" },
+    });
+    expect(logAudit).not.toHaveBeenCalled();
+    await expect(
+      setContactEmailAction(undefined, fd(" help@example.com ")),
+    ).resolves.toEqual({
+      done: true,
+      values: { email: "help@example.com" },
+    });
+    expect(verifySession).toHaveBeenCalled();
+    expect(logAudit).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "admin.contact" }),
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+    expect(
+      (await prisma.siteConfig.findUnique({ where: { id: 1 } }))?.contactEmail,
+    ).toBe("help@example.com");
+  });
+});

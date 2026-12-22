@@ -3,6 +3,8 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getSession } from "@/lib/dal";
+import { z } from "zod";
+import type { ValueResult } from "@/lib/result";
 
 const SINGLETON_ID = 1;
 
@@ -89,4 +91,37 @@ export async function setAbout(content: string) {
     update: { aboutContent, aboutUpdatedAt },
     create: { id: SINGLETON_ID, aboutContent, aboutUpdatedAt },
   });
+}
+
+// ── 문의 이메일 — 관리자가 설정. 비어 있으면 문의 화면(/contact)·메뉴·로그인 화면 안내 링크를 숨긴다. ──
+// 예전엔 "관리자에게 문의해 주세요" 문구만 있고 연락처가 어디에도 없어, 차단·거절된 회원이 갈 곳이 없었다.
+
+const CONTACT_EMAIL_MAX = 254;
+
+export async function readContactEmail(): Promise<string> {
+  const c = await prisma.siteConfig.findUnique({
+    where: { id: SINGLETON_ID },
+    select: { contactEmail: true },
+  });
+  return c?.contactEmail ?? "";
+}
+export const getContactEmail = cache(readContactEmail);
+
+// 저장: 앞뒤 공백 제거, 비우면 숨김. 형식이 틀리면 저장하지 않는다.
+export async function setContactEmail(
+  input: string,
+): Promise<ValueResult<string>> {
+  const contactEmail = input.trim();
+  if (
+    contactEmail &&
+    (contactEmail.length > CONTACT_EMAIL_MAX ||
+      !z.email().safeParse(contactEmail).success)
+  )
+    return { ok: false, error: "올바른 이메일 주소를 입력해 주세요." };
+  await prisma.siteConfig.upsert({
+    where: { id: SINGLETON_ID },
+    update: { contactEmail },
+    create: { id: SINGLETON_ID, contactEmail },
+  });
+  return { ok: true, value: contactEmail };
 }

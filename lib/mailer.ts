@@ -70,15 +70,17 @@ export async function sendSignupVerificationCode(email: string, code: string) {
 }
 
 // 가입 승인·거절 결과 안내.
+// contactEmail: 거절 메일에 넣을 문의 이메일(관리자 설정, 없으면 생략).
 export async function sendSignupResult(
   email: string,
   nickname: string,
   result: "approved" | "rejected",
+  contactEmail?: string,
 ) {
   const mail =
     result === "approved"
       ? signupApprovedEmail(nickname)
-      : signupRejectedEmail(nickname);
+      : signupRejectedEmail(nickname, contactEmail);
   await send(email, mail, mail.subject);
 }
 

@@ -4,7 +4,9 @@ import { render, screen } from "@testing-library/react";
 vi.mock("@/lib/dal", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/site-config", () => ({
   getPublicEnabled: vi.fn(async () => true),
+  getContactEmail: vi.fn(async () => ""),
 }));
+vi.mock("./contact-email-form", () => ({ default: () => null }));
 vi.mock("@/lib/admin-user", () => ({
   getAdminNickname: vi.fn(async () => "관리자"),
   getAdminNotifyOnComment: vi.fn(async () => true),

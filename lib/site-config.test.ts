@@ -77,3 +77,24 @@ describe("site-config 소개(about)", () => {
     expect(row?.aboutContent).toBe("소개");
   });
 });
+
+describe("문의 이메일", () => {
+  test("저장: 앞뒤 공백 제거, 형식이 틀리면 거부, 비우면 숨김", async () => {
+    const { setContactEmail, readContactEmail } =
+      await import("@/lib/site-config");
+    await expect(readContactEmail()).resolves.toBe("");
+    await expect(setContactEmail("  help@example.com ")).resolves.toEqual({
+      ok: true,
+      value: "help@example.com",
+    });
+    await expect(readContactEmail()).resolves.toBe("help@example.com");
+    const bad = await setContactEmail("not-an-email");
+    expect(bad.ok).toBe(false);
+    await expect(readContactEmail()).resolves.toBe("help@example.com"); // 틀린 값은 저장 안 함
+    await expect(setContactEmail("   ")).resolves.toEqual({
+      ok: true,
+      value: "",
+    });
+    await expect(readContactEmail()).resolves.toBe("");
+  });
+});

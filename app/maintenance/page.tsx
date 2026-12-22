@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getPublicEnabled } from "@/lib/site-config";
+import ContactHint from "@/app/contact-hint";
 
 export const metadata = { title: "점검 중" };
 export const dynamic = "force-dynamic";
@@ -17,6 +18,7 @@ export default async function MaintenancePage() {
         더 나은 서비스를 위해 사이트를 점검하고 있습니다. 잠시 후 다시 방문해
         주세요.
       </p>
+      <ContactHint />
     </main>
   );
 }

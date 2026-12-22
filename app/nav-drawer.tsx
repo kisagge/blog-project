@@ -15,11 +15,13 @@ export default function NavDrawer({
   vapidKey,
   hasAbout = false,
   hasSeries = false,
+  hasContact = false,
 }: {
   session: NavSession;
   vapidKey?: string;
   hasAbout?: boolean; // 소개 본문이 있을 때만 "소개" 링크(빈 페이지로 보내지 않게)
   hasSeries?: boolean; // 볼 수 있는 시리즈가 있을 때만 "시리즈" 링크
+  hasContact?: boolean; // 문의 이메일이 설정됐을 때만 "문의" 링크
 }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname(); // 로그인 링크에 돌아갈 경로로
@@ -150,6 +152,11 @@ export default function NavDrawer({
           {hasAbout && (
             <DrawerLink href="/about" onClick={close}>
               소개
+            </DrawerLink>
+          )}
+          {hasContact && (
+            <DrawerLink href="/contact" onClick={close}>
+              문의
             </DrawerLink>
           )}
           {session?.role === "admin" && (

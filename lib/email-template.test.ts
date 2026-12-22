@@ -89,3 +89,18 @@ describe("signupVerificationEmail", () => {
     expect(m.text).toContain("신청하지 않았다면");
   });
 });
+
+describe("가입 거절 메일의 문의 안내", () => {
+  test("문의 이메일이 있으면 본문(텍스트·HTML)에 함께, 없으면 문의 줄 없음", () => {
+    const m = signupRejectedEmail("새회원", "help@example.com");
+    expect(m.text).toContain("help@example.com");
+    expect(m.html).toContain("mailto:help@example.com");
+    const n = signupRejectedEmail("새회원");
+    expect(n.text).not.toContain("문의");
+  });
+  test("문의 이메일도 HTML 이스케이프", () => {
+    expect(signupRejectedEmail("a", 'x"<b>@example.com').html).not.toContain(
+      "<b>",
+    );
+  });
+});

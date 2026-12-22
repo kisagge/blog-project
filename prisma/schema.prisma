@@ -91,6 +91,7 @@ model SiteConfig {
   publicEnabled Boolean  @default(true)   // false면 비어드민의 공개 사이트 접근 차단(점검 모드)
   aboutContent  String   @default("")     // 소개(/about) 본문 마크다운. ""면 페이지·링크 비노출
   aboutUpdatedAt DateTime?                // 소개 본문 마지막 저장 시각(sitemap lastmod·페이지 표시)
+  contactEmail  String   @default("")     // 문의 이메일(/contact·차단·거절 안내). ""면 문의 화면·링크 비노출
   updatedAt     DateTime @updatedAt
 }
 

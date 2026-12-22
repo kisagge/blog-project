@@ -13,6 +13,7 @@ import { logAudit } from "@/lib/audit";
 import { withdrawMember } from "@/lib/withdrawal";
 import { sendSignupResult, sendSignupResults } from "@/lib/mailer";
 import { swallow } from "@/lib/log";
+import { readContactEmail } from "@/lib/site-config";
 
 // 관리자 회원 액션: 가입 승인·거절, 차단·해제.
 
@@ -33,7 +34,9 @@ async function mailSignupResult(id: string, result: "approved" | "rejected") {
   });
   if (!u) return;
   try {
-    await sendSignupResult(u.email, u.nickname, result);
+    // 거절 메일엔 문의 이메일(설정돼 있으면) — 사유를 보내지 않으니 물어볼 곳이 필요하다.
+    const contact = result === "rejected" ? await readContactEmail() : "";
+    await sendSignupResult(u.email, u.nickname, result, contact || undefined);
   } catch (e) {
     swallow("member:signup-mail")(e);
   }

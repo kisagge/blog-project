@@ -1,6 +1,7 @@
 import SigninForm from "./signin-form";
 import { turnstileSiteKey } from "@/lib/turnstile";
 import { safeNextPath } from "@/lib/next-path";
+import ContactHint from "@/app/contact-hint";
 
 export const metadata = { title: "로그인" };
 
@@ -22,6 +23,7 @@ export default async function SigninPage({
         siteKey={turnstileSiteKey()}
         next={safeNextPath(next) ?? undefined}
       />
+      <ContactHint />
     </main>
   );
 }

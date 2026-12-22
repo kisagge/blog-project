@@ -101,3 +101,15 @@ describe("NavDrawer", () => {
     expect(toggle()).toHaveAttribute("aria-expanded", "false");
   });
 });
+
+describe("문의 링크", () => {
+  test("문의 이메일이 설정됐을 때(hasContact)만", () => {
+    const { rerender } = render(<NavDrawer session={null} />);
+    expect(screen.queryByRole("link", { name: "문의" })).toBeNull();
+    rerender(<NavDrawer session={null} hasContact />);
+    expect(screen.getByRole("link", { name: "문의" })).toHaveAttribute(
+      "href",
+      "/contact",
+    );
+  });
+});

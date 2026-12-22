@@ -12,6 +12,9 @@ vi.mock("@/lib/users", () => ({
   unblockUser: vi.fn(async () => true),
 }));
 vi.mock("@/lib/mailer", () => ({ sendSignupResult: vi.fn() }));
+vi.mock("@/lib/site-config", () => ({
+  readContactEmail: vi.fn(async () => ""),
+}));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     user: {
@@ -38,6 +41,7 @@ describe("가입 결과 메일", () => {
       "a@x.com",
       "신청자",
       "approved",
+      undefined,
     );
   });
 
@@ -54,6 +58,7 @@ describe("가입 결과 메일", () => {
       "a@x.com",
       "신청자",
       "rejected",
+      undefined,
     );
   });
 
@@ -82,5 +87,20 @@ describe("상태가 이미 바뀐 회원(오래 열어 둔 탭)", () => {
     await unblockUserAction(formData({ id: "u1" }));
     expect(sendSignupResult).not.toHaveBeenCalled();
     expect(logAudit).not.toHaveBeenCalled();
+  });
+});
+
+describe("거절 메일의 문의 이메일", () => {
+  test("문의 이메일이 설정돼 있으면 거절 메일에 함께 넘긴다", async () => {
+    const { readContactEmail } = await import("@/lib/site-config");
+    vi.mocked(readContactEmail).mockResolvedValueOnce("help@example.com");
+    vi.mocked(sendSignupResult).mockClear();
+    await rejectUserAction(formData({ id: "u1", reason: "" }));
+    expect(sendSignupResult).toHaveBeenCalledWith(
+      "a@x.com",
+      "신청자",
+      "rejected",
+      "help@example.com",
+    );
   });
 });
