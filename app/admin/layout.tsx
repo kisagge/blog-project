@@ -18,8 +18,8 @@ export default async function AdminLayout({
   ]);
 
   return (
-    <div className="mx-auto w-full max-w-3xl flex-1 px-6 py-8">
-      <div className="mb-8 flex items-center justify-between border-b border-black/[.08] pb-4 dark:border-white/[.145]">
+    <div className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
+      <div className="mb-8 flex items-start justify-between gap-4 border-b border-black/[.08] pb-4 dark:border-white/[.145]">
         <AdminNav
           pendingReports={pendingReports}
           pendingMembers={pendingMembers}
@@ -27,7 +27,7 @@ export default async function AdminLayout({
         <form action={logout}>
           <button
             type="submit"
-            className="text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+            className="text-sm whitespace-nowrap text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
           >
             로그아웃
           </button>

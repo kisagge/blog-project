@@ -77,11 +77,20 @@ jobs:
           UPLOADS="uploads-${NAME#prod-}"; UPLOADS="${UPLOADS%.db.gz}.tar.gz"
           if $SSH "cd $DEPLOY_DIR/data && if [ -d uploads ]; then tar -czf - uploads; else tar -czf - --files-from /dev/null; fi" > "$UPLOADS" \
             && tar -tzf "$UPLOADS" > uploads.list; then  # 목록이 읽혀야(손상·잘림 아님) 보관
-            echo "업로드 파일 $(grep -vc '/$' uploads.list || true)개"
+            # 크기 기록·경고: 매일 전체를 묶어 보관(90일)하므로 커지면 아티팩트 저장 한도에 닿는다 — 커지는 걸 미리 보이게.
+            files=$(grep -vc '/$' uploads.list || true)
+            mb=$(( $(wc -c < "$UPLOADS") / 1048576 ))
+            echo "업로드 파일 ${files}개, 묶음 ${mb}MB"
+            echo "- 업로드 이미지 묶음: 파일 ${files}개, ${mb}MB" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$mb" -ge "${UPLOADS_WARN_MB:-1024}" ]; then
+              echo "::warning::업로드 이미지 묶음이 ${mb}MB — 아티팩트 저장 한도·보관 방식을 점검하세요(docs/deploy/lightsail.md 7-1)"
+            fi
             age -r "$AGE_RECIPIENT" -o "$UPLOADS.age" "$UPLOADS"
             echo "UPLOADS=$UPLOADS" >> "$GITHUB_ENV"
           else
-            echo "::warning::업로드 이미지 묶기 실패 — DB 사본만 보관"
+            # DB 사본은 그대로 보관하되, 잡은 마지막에 실패로 끝내 장애 이슈가 열리게(예전엔 경고만 남아 아무도 몰랐다).
+            echo "::error::업로드 이미지 묶기 실패 — DB 사본만 보관하고 잡은 실패로 끝냄"
+            echo "UPLOADS_FAILED=1" >> "$GITHUB_ENV"
           fi
           rm -f "$NAME" "$UPLOADS" uploads.list ~/.ssh/backup_key  # 평문·키는 runner에 남기지 않음
           echo "NAME=$NAME" >> "$GITHUB_ENV"
@@ -104,6 +113,12 @@ jobs:
           path: ${{ env.UPLOADS }}.age
           retention-days: 90
           if-no-files-found: error
+
+      - name: 업로드 이미지 백업 실패면 잡 실패
+        if: env.UPLOADS_FAILED == '1'
+        run: |
+          echo "::error::업로드 이미지 백업 실패(DB 사본은 보관됨) — 실행 로그의 '최신 백업 가져오기' 단계를 확인하세요"
+          exit 1
 
   # 장애 알림: 백업이 실패하면 GitHub 장애 이슈(라벨 incident)를 열고, 이후 백업이 성공하면 닫는다.
   notify:

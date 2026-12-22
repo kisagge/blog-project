@@ -11,7 +11,7 @@ import {
 } from "@/lib/users";
 import { logAudit } from "@/lib/audit";
 import { withdrawMember } from "@/lib/withdrawal";
-import { sendSignupResult } from "@/lib/mailer";
+import { sendSignupResult, sendSignupResults } from "@/lib/mailer";
 import { swallow } from "@/lib/log";
 
 // 관리자 회원 액션: 가입 승인·거절, 차단·해제.
@@ -39,10 +39,9 @@ async function mailSignupResult(id: string, result: "approved" | "rejected") {
   }
 }
 
-// 한 명 승인 + 결과 메일·감사 기록. 이메일 인증 전·이미 처리된 신청은 승인하지 않는다(false).
+// 한 명 승인 + 감사 기록(메일은 호출부가). 이메일 인증 전·이미 처리된 신청은 승인하지 않는다(false).
 async function approveOne(id: string): Promise<boolean> {
   if (!(await approveUser(id))) return false;
-  await mailSignupResult(id, "approved");
   await logAudit({
     action: "member.approve",
     targetType: "member",
@@ -54,7 +53,8 @@ async function approveOne(id: string): Promise<boolean> {
 
 export async function approveUserAction(formData: FormData) {
   await verifySession();
-  await approveOne(String(formData.get("id") ?? ""));
+  const id = String(formData.get("id") ?? "");
+  if (await approveOne(id)) await mailSignupResult(id, "approved");
   revalidatePath("/admin", "layout"); // 회원 관리 탭(대기/회원) 모두 갱신
 }
 
@@ -72,8 +72,31 @@ export async function approveUsersAction(formData: FormData) {
         .filter(Boolean),
     ),
   ].slice(0, BULK_APPROVE_MAX);
-  for (const id of ids) await approveOne(id);
+  const approved: string[] = [];
+  for (const id of ids) if (await approveOne(id)) approved.push(id);
   revalidatePath("/admin", "layout");
+  // 결과 메일은 응답을 기다리게 하지 않고 뒤에서(연결 몇 개로 묶어). 예전엔 한 명씩 새 연결로 보내 100명이면 504.
+  // 메일 실패는 승인을 되돌리지 않는다(best-effort).
+  if (approved.length > 0)
+    void mailApproved(approved).catch(swallow("member:signup-mail"));
+}
+
+async function mailApproved(ids: string[]) {
+  const users = await prisma.user.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, email: true, nickname: true },
+  });
+  const order = new Map(ids.map((id, i) => [id, i]));
+  users.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  const { failed } = await sendSignupResults(
+    users.map((u) => ({
+      email: u.email,
+      nickname: u.nickname,
+      result: "approved" as const,
+    })),
+  );
+  if (failed > 0)
+    console.warn(`[member] 일괄 승인 메일 ${failed}/${users.length}통 실패`);
 }
 
 // 거절된 신청을 다시 승인 대기로(거절 탭). 실수로 거절한 신청을 찾아 되돌릴 수 있게.

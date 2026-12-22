@@ -61,7 +61,7 @@ if [ "$ok" = 1 ]; then
       echo "[site-check] 예약 작업 멈춤: $jobs"
       incident open scheduler "예약 작업 멈춤" "$now 점검: 앱 내부 예약 작업이 기준 시간 동안 한 번도 성공하지 못했습니다: **${jobs}**.
 
-확인: 서버에서 \`cd /srv/byjang && docker compose logs --since 48h web | grep -E 'scheduler|retention'\`
+확인: 서버에서 \`cd /srv/byjang && docker compose logs --since 48h web | grep -E 'scheduler|retention'\` (배포 전 로그는 \`zcat logs/web-*.log.gz | grep -E 'scheduler|retention'\`)
 (publish-due=예약 발행·새 글 알림, retention=보존 정리. 컨테이너를 재시작하면 상태가 초기화되지만 원인은 로그에서.)"
       ;;
     *)

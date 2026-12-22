@@ -182,7 +182,7 @@ curl -sI --http2 https://your-domain.com -o /dev/null -w '%{http_version}\n'   #
 
 ## 7. 운영
 
-- **로그**: `docker compose logs -f web`
+- **로그**: `docker compose logs -f web` — 지금 컨테이너의 로그만(배포로 컨테이너가 다시 만들어지면 docker 로그도 지워진다). 배포·자동 롤백 직전 컨테이너의 로그는 `/srv/byjang/logs/web-<시각>-deploy|failed.log.gz`에 **최근 20개**(`DEPLOY_LOG_KEEP`)를 남긴다 — 예: `zcat logs/web-*.log.gz | grep -E 'scheduler|retention'`.
 - **자동 배포 흐름**: `main` push → Deploy 워크플로가 SSH로 [`scripts/deploy-remote.sh`](../../scripts/deploy-remote.sh)를 서버에서 실행한다. ① 이번 커밋 이미지 `:<sha>` pull ② 실행 중 컨테이너에서 **배포 전 DB 백업**(`backups/prod-*.db.gz`, 실패 시 배포 중단) ③ 그 이미지를 로컬 `:latest`로 지정 ④ `docker compose up -d`(엔트리포인트가 `migrate deploy`) ⑤ healthcheck가 `healthy`가 될 때까지 최대 3분 대기(실패 시 최근 로그 80줄 출력 후 **자동 롤백** — 아래) ⑥ 기동 로그(마이그레이션 출력) 40줄 기록. 끝으로 러너가 `https://<도메인>/api/health`를 확인한다.
   - 배포는 동시에 하나만(`concurrency: production-deploy`). 연속 머지로 이전 커밋 배포가 늦게 돌면, 그 뒤에 코드 변경 커밋이 있을 때는 건너뛴다(그 커밋의 배포가 담당). 뒤 커밋이 문서뿐이면 그대로 배포.
   - 서버 `compose.yaml`은 계속 `:latest`를 가리키면 된다(배포가 로컬 `:latest`를 커밋 이미지로 바꾼다 — 레지스트리 `:latest`를 끌어오지 않아 동시 빌드 경합이 없다).
@@ -194,7 +194,7 @@ curl -sI --http2 https://your-domain.com -o /dev/null -w '%{http_version}\n'   #
   - **롤백도 실패**(`::error::롤백도 실패`)하거나 첫 배포라 이전 이미지가 없으면 자동 복구 없이 멈춘다 → 아래 수동 롤백. 배포 전 백업을 못 만든 경우(컨테이너가 꺼져 있었음)는 이미지만 되돌린다.
 - **수동 롤백**: 위 수동 업데이트를 이전 커밋 sha로 실행(배포 전 백업도 함께 남음). 스키마를 되돌려야 하면 배포 직전 백업(`data/backups/prod-<시각>.db.gz`)으로 7-1 복원 절차의 서버 교체 단계를 따른다.
 - **마이그레이션 작성 원칙**: 롤백은 "DB를 배포 전으로 되돌리거나, 마이그레이션이 없었으면 그대로"라서, 새 마이그레이션은 **추가 위주**(열·테이블 추가)로 쓰고 열 삭제·이름 변경은 코드가 더 이상 쓰지 않게 된 다음 배포로 미룬다(옛 코드가 새 스키마에서도 돌게).
-- **DB 백업**: 매일 04:00 KST `DB Backup` 워크플로가 서버 로컬 백업(`/srv/byjang/data/backups`, 14일 회전)을 만들고, **암호화한 사본을 GitHub 아티팩트로 90일 보관**(오프사이트 — 아래 7-1). 업로드 이미지(`data/uploads`)도 같은 공개키로 암호화한 묶음을 별도 아티팩트(`uploads-backup-…`)로 함께 보관. 즉석 수동 백업: `cp /srv/byjang/data/prod.db /srv/byjang/data/prod.db.$(date +%F)`.
+- **DB 백업**: 매일 04:00 KST `DB Backup` 워크플로가 서버 로컬 백업(`/srv/byjang/data/backups`, 14일 회전)을 만들고, **암호화한 사본을 GitHub 아티팩트로 90일 보관**(오프사이트 — 아래 7-1). 업로드 이미지(`data/uploads`)도 같은 공개키로 암호화한 묶음을 별도 아티팩트(`uploads-backup-…`)로 함께 보관. 즉석 수동 백업: `cd /srv/byjang && docker compose exec -T web sh scripts/backup-db.sh` — 온라인 `.backup`이라 쓰기 중에도 안전(`cp`로 DB 파일만 복사하면 WAL에 남은 최근 기록이 빠질 수 있음). 배포 직전에도 자동으로 `predeploy-<시각>.db.gz`를 만들고 **최근 10개만** 남긴다(하루 백업 `prod-*`과 따로 — 오프사이트 사본은 `prod-*`만). 업로드 묶음 크기는 백업 실행의 작업 요약에 남고, 1GB(`UPLOADS_WARN_MB`)를 넘으면 경고, 묶기에 실패하면 잡이 실패해 `[장애:backup]` 이슈가 열린다.
 - **보존 정리**: 앱이 하루 1회(배포 후 10분 뒤 첫 실행) 오래된 조회 기록(180일)·알림(읽음 90일·안 읽음 1년)·감사 로그(1년)·재설정 코드(1일)를 지운다. 확인: `docker compose logs web | grep retention` → `[retention] views=… notifications=… auditLogs=… resetCodes=… orphanUploads=…`. 기간은 `lib/retention.ts`의 `RETENTION_DAYS`. 같은 실행에서 **어디에서도 참조하지 않고 30일 지난 업로드 파일**(작성 취소·본문에서 뺀 이미지)도 지운다(`lib/upload-cleanup.ts`).
 - **기존 업로드 1회 정리**: 보존 정리가 처음 돌 때(배포 10분 뒤) 이미 올라간 사진의 위치·기기 정보를 지우고 업로드 크기 기록을 채운다. 결과는 관리자 **감사 로그**에 "기존 업로드 정리: …"로 남고, 끝나면 `data/uploads/.metadata-sweep-done`이 생겨 다시 돌지 않는다. 다시 돌리려면 이 파일을 지우면 된다. 해석하지 못한 파일은 손대지 않고 이름을 감사 로그에 남긴다.
 

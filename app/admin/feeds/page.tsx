@@ -96,8 +96,9 @@ export default async function AdminFeedsPage({
           {feeds.map((feed) => (
             <li
               key={feed.id}
-              className="flex items-center justify-between gap-3 py-3"
+              className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
             >
+              {/* 좁은 화면에선 제목 줄 아래로 버튼 줄 — 한 줄이면 버튼(초안은 5개)이 제목 칸을 0px까지 밀어냈다. */}
               <div className="min-w-0">
                 <p className="truncate font-medium">{feed.title}</p>
                 <p className="truncate text-sm text-zinc-500">/{feed.slug}</p>
@@ -112,7 +113,7 @@ export default async function AdminFeedsPage({
                     </p>
                   ))}
               </div>
-              <div className="flex shrink-0 items-center gap-2 text-sm">
+              <div className="flex flex-wrap items-center gap-2 text-sm sm:shrink-0">
                 {feed.status === "draft" && feed.scheduledAt && (
                   <form action={cancelScheduleAction}>
                     <input type="hidden" name="id" value={feed.id} />

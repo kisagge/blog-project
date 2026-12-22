@@ -2,6 +2,7 @@
 # 운영 서버 배포 — Deploy 워크플로가 SSH로 이 파일 내용을 서버에서 실행한다(appleboy/ssh-action script_path).
 # env: DEPLOY_SHA(필수, 배포할 커밋), DEPLOY_DIR(기본 /srv/byjang), DEPLOY_IMAGE(기본 ghcr.io/kisagge/blog-project)
 #      DEPLOY_HEALTH_TRIES·DEPLOY_HEALTH_INTERVAL(헬스 대기 횟수·간격초, 기본 36×5s=3분)
+#      DEPLOY_LOG_KEEP(배포 때 보관하는 이전 컨테이너 로그 개수, 기본 20)
 #
 # 서버의 compose.yaml은 :latest를 가리키는 손으로 복사한 파일이라 배포가 갱신하지 않는다.
 # 레지스트리 :latest를 끌어오면(compose pull) 동시 머지 시 다른 실행이 올린 이미지가 섞일 수 있어,
@@ -17,6 +18,7 @@ SHA="${DEPLOY_SHA:?DEPLOY_SHA가 필요합니다}"
 IMAGE="${DEPLOY_IMAGE:-ghcr.io/kisagge/blog-project}"
 TRIES="${DEPLOY_HEALTH_TRIES:-36}"
 INTERVAL="${DEPLOY_HEALTH_INTERVAL:-5}"
+LOG_KEEP="${DEPLOY_LOG_KEEP:-20}"
 cd "${DEPLOY_DIR:-/srv/byjang}"
 
 # 배포 잠금: 자동 복구(autoheal.sh, cron 1분)가 배포 중 컨테이너를 재시작하지 않게. 성공·실패(롤백 포함) 모두 끝나면 지운다.
@@ -87,14 +89,33 @@ docker pull "$IMAGE:$SHA"
 BACKUP=""
 if [ -n "$(docker compose ps --status running -q web)" ]; then
   echo "== pre-deploy backup =="
-  backup_out=$(docker compose exec -T web sh scripts/backup-db.sh)
+  # predeploy-* 이름·최근 10개만(하루 백업 prod-*과 따로 — 오프사이트 사본은 prod-*만 가져간다)
+  backup_out=$(docker compose exec -T -e BACKUP_PREFIX=predeploy -e BACKUP_KEEP_COUNT=10 web sh scripts/backup-db.sh)
   echo "$backup_out"
   BACKUP=$(printf '%s\n' "$backup_out" | sed -n 's/^\[backup\] \([^ ]*\).*/\1/p' | tail -n1)
 else
   echo "::warning::web 컨테이너가 실행 중이 아니라 배포 전 백업을 건너뜀"
 fi
 
+# 지금 컨테이너의 로그를 파일로 남긴다(logs/web-<시각>-<label>.log.gz, 최근 LOG_KEEP개). 새 이미지로 `up -d`하면
+# 컨테이너가 다시 만들어지며 docker 로그(json-file)도 함께 지워져, 배포가 잦으면 장애 이슈의 "최근 48시간 로그 확인"을
+# 따를 수 없었다. 로그 보관이 실패해도 배포는 계속한다.
+save_logs() {
+  mkdir -p logs || return 0
+  f="logs/web-$(date +%Y%m%d-%H%M%S)-$1.log.gz"
+  if docker compose logs --no-color --timestamps web 2>&1 | gzip > "$f"; then
+    echo "== 이전 컨테이너 로그 보관: $f =="
+  else
+    echo "::warning::이전 컨테이너 로그를 남기지 못함"
+  fi
+  ls -1 logs/web-*.log.gz 2>/dev/null | sort -r | tail -n +"$((LOG_KEEP + 1))" | while IFS= read -r old; do
+    rm -f "$old"
+  done
+}
+
 docker tag "$IMAGE:$SHA" "$IMAGE:latest"
+
+[ -n "$PREV" ] && save_logs deploy
 
 echo "== up =="
 docker compose up -d
@@ -133,6 +154,7 @@ rollback() {
     exit 1
   fi
   echo "== 롤백: 이전 이미지 $PREV =="
+  save_logs failed # 실패한 새 버전의 로그(롤백 재기동으로 지워지기 전에)
   docker compose stop web || true
   docker tag "$PREV" "$IMAGE:latest"
   if [ -n "$BACKUP" ]; then

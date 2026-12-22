@@ -114,7 +114,10 @@ export default async function StatsPage() {
                   <th scope="col" className="py-2 pr-3 text-right font-medium">
                     완독률
                   </th>
-                  <th scope="col" className="py-2 text-right font-medium">
+                  <th
+                    scope="col"
+                    className="py-2 text-right font-medium whitespace-nowrap"
+                  >
                     평균 읽은 시간
                   </th>
                 </tr>
@@ -124,7 +127,7 @@ export default async function StatsPage() {
                   <tr key={r.slug}>
                     <th
                       scope="row"
-                      className="max-w-0 py-2 pr-3 text-left font-normal"
+                      className="max-w-0 min-w-32 py-2 pr-3 text-left font-normal"
                     >
                       <Link
                         href={`/feed/${r.slug}`}
