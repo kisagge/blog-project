@@ -14,7 +14,10 @@ import { setupTestDb } from "@/lib/test-db";
 vi.mock("@/lib/dal", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/mailer", () => ({ sendSignupResult: vi.fn() }));
+vi.mock("@/lib/mailer", () => ({
+  sendSignupResult: vi.fn(),
+  sendSignupResults: vi.fn(async () => {}),
+}));
 
 type Prisma = (typeof import("@/lib/prisma"))["prisma"];
 let prisma: Prisma;
@@ -44,7 +47,7 @@ const pending = (email: string, verified = true) =>
   });
 
 describe("가입 신청 일괄 승인", () => {
-  test("선택한 신청을 한 번에 승인 — 사람마다 승인 메일·감사 기록, 인증 전·이미 처리된 신청은 건너뜀", async () => {
+  test("선택한 신청을 한 번에 승인 — 승인된 사람에게 메일(한 번에 묶어)·사람마다 감사 기록, 인증 전·이미 처리된 신청은 건너뜀", async () => {
     const a = await pending("bulk-a@x.com");
     const b = await pending("bulk-b@x.com");
     const c = await pending("bulk-c@x.com", false); // 이메일 인증 전
@@ -58,9 +61,19 @@ describe("가입 신청 일괄 승인", () => {
       await status(b.id),
       await status(c.id),
     ]).toEqual(["approved", "approved", "pending"]);
-    const { sendSignupResult } = await import("@/lib/mailer");
+    const { sendSignupResult, sendSignupResults } =
+      await import("@/lib/mailer");
     const { logAudit } = await import("@/lib/audit");
-    expect(sendSignupResult).toHaveBeenCalledTimes(2);
+    expect(sendSignupResult).not.toHaveBeenCalled(); // 한 명씩 보내지 않음
+    expect(sendSignupResults).toHaveBeenCalledTimes(1);
+    expect(
+      vi
+        .mocked(sendSignupResults)
+        .mock.calls[0][0].map((m) => [m.email, m.result]),
+    ).toEqual([
+      ["bulk-a@x.com", "approved"],
+      ["bulk-b@x.com", "approved"],
+    ]);
     expect(logAudit).toHaveBeenCalledTimes(2);
   });
 
@@ -99,5 +112,38 @@ describe("거절된 신청 되돌리기", () => {
     expect(logAudit).toHaveBeenCalledWith(
       expect.objectContaining({ action: "member.restore", targetId: u.id }),
     );
+  });
+});
+
+describe("일괄 승인 메일은 응답을 붙잡지 않음", () => {
+  test("메일 서버가 느려도(끝나지 않아도) 승인 처리는 바로 끝나고, 메일 실패는 승인을 되돌리지 않음", async () => {
+    const { sendSignupResults } = await import("@/lib/mailer");
+    vi.mocked(sendSignupResults).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    const a = await pending("slow-mail@x.com");
+    const f = new FormData();
+    f.append("ids", a.id);
+    await expect(
+      Promise.race([
+        A.approveUsersAction(f).then(() => "끝남"),
+        new Promise((r) => setTimeout(() => r("매달림"), 1000)),
+      ]),
+    ).resolves.toBe("끝남");
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: a.id } })).status,
+    ).toBe("approved");
+
+    vi.mocked(sendSignupResults).mockRejectedValueOnce(new Error("smtp down"));
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    const b = await pending("fail-mail@x.com");
+    const g = new FormData();
+    g.append("ids", b.id);
+    await A.approveUsersAction(g);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: b.id } })).status,
+    ).toBe("approved");
+    warn.mockRestore();
   });
 });

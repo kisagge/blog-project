@@ -25,3 +25,13 @@ describe("AdminNav 배지", () => {
     expect(screen.getByRole("link", { name: "회원" })).toBeInTheDocument();
   });
 });
+
+describe("좁은 화면(휴대폰)", () => {
+  test("메뉴는 줄을 바꿔 감싸고, 각 항목은 글자 단위로 쪼개지지 않음(375px에서 한 글자씩 세로로 쌓였음)", () => {
+    render(<AdminNav />);
+    const nav = screen.getByRole("navigation", { name: "관리자 메뉴" });
+    expect(nav).toHaveClass("flex-wrap");
+    for (const a of screen.getAllByRole("link"))
+      expect(a).toHaveClass("whitespace-nowrap");
+  });
+});

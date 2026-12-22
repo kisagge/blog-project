@@ -1,22 +1,29 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // vi.hoisted: 팩토리가 import보다 위로 호이스팅되므로 mock 함수도 함께 호이스팅해야 TDZ 회피.
-const { sendMail, createTransport } = vi.hoisted(() => {
+const { sendMail, close, createTransport } = vi.hoisted(() => {
   const sendMail = vi.fn();
-  return { sendMail, createTransport: vi.fn(() => ({ sendMail })) };
+  const close = vi.fn();
+  return {
+    sendMail,
+    close,
+    createTransport: vi.fn((_opts?: unknown) => ({ sendMail, close })),
+  };
 });
 vi.mock("nodemailer", () => ({ default: { createTransport } }));
 
 import {
   sendPasswordResetCode,
   sendSignupResult,
+  sendSignupResults,
   sendTestMail,
   smtpStatus,
 } from "@/lib/mailer";
 
 const hadHost = process.env.SMTP_HOST;
 beforeEach(() => {
-  sendMail.mockClear();
+  sendMail.mockReset();
+  close.mockClear();
   createTransport.mockClear();
 });
 afterEach(() => {
@@ -188,5 +195,42 @@ describe("외부 호출 타임아웃", () => {
       ]
     )[0];
     expect(opts.socketTimeout).toBeLessThanOrEqual(30_000);
+  });
+});
+
+describe("sendSignupResults(일괄 승인)", () => {
+  test("연결 하나(pool)로 모두 보내고 끝나면 닫음 — 한 통 실패가 나머지를 막지 않음", async () => {
+    process.env.SMTP_HOST = "smtp.example.com";
+    sendMail.mockImplementation(async (m: { to: string }) => {
+      if (m.to === "b@x.com") throw new Error("mailbox full");
+    });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await sendSignupResults(
+      ["a@x.com", "b@x.com", "c@x.com"].map((email) => ({
+        email,
+        nickname: "닉",
+        result: "approved" as const,
+      })),
+    );
+    err.mockRestore();
+    expect(createTransport).toHaveBeenCalledTimes(1);
+    expect(createTransport.mock.calls[0][0]).toMatchObject({ pool: true });
+    expect(sendMail.mock.calls.map((c) => c[0].to).sort()).toEqual([
+      "a@x.com",
+      "b@x.com",
+      "c@x.com",
+    ]);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(res).toEqual({ sent: 2, failed: 1 });
+  });
+
+  test("SMTP 미설정 → 콘솔 폴백, 연결 없음", async () => {
+    delete process.env.SMTP_HOST;
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await sendSignupResults([
+      { email: "a@x.com", nickname: "닉", result: "approved" },
+    ]);
+    expect(createTransport).not.toHaveBeenCalled();
+    log.mockRestore();
   });
 });

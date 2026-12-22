@@ -8,6 +8,9 @@ ignoredBuiltDependencies:
 # typescript-eslint가 minimatch 11+를 요구하게 되면 제거.
 overrides:
   "@typescript-eslint/typescript-estree>minimatch": ^11.0.5
+  # mysql2 <=3.24.6 SQL 주입(GHSA-f763-mv98-7rv9, NO_BACKSLASH_ESCAPES 모드). prisma 7.10.1이 3.24.4로 고정 —
+  # 우리는 SQLite만 써서 런타임에 불리지 않지만 감사(CI)를 통과하도록 같은 3.x의 패치 버전으로. prisma가 3.25+를 받으면 제거.
+  "prisma>mysql2": 3.25.0
   # rehype-katex 7.0.1·micromark-extension-math(remark-math)가 katex ^0.16을 고정 → 0.16 계열 저심각 권고
   # (trust 우회) 해소 + 화면 CSS와 렌더 버전 일치를 위해 트리 전체를 직접 의존성과 같은 버전으로(mermaid 포함).
   # 두 패키지는 공개 API(renderToString)만 사용, 0.17/0.18 breaking은 내부 API·CSS 클래스. 0.19 breaking은

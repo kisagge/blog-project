@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -13,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 const SCRIPT = join(process.cwd(), "scripts", "deploy-remote.sh");
 const IMAGE = "ghcr.io/kisagge/blog-project";
@@ -35,7 +37,8 @@ case "$*" in
   "compose ps -q web") echo cid123; exit 0 ;;
   "compose ps -aq web") [ "\${FAKE_NO_PREV:-0}" = 1 ] || echo cid123; exit 0 ;;
   "inspect --format {{.Image}} cid123") echo sha256:prev; exit 0 ;;
-  "compose exec -T web sh scripts/backup-db.sh") [ "\${FAKE_BACKUP_FAIL:-0}" = 1 ] && exit 1; echo "[backup] /data/backups/prod-20261202-000000.db.gz (12K)"; exit 0 ;;
+  "compose exec -T -e BACKUP_PREFIX=predeploy -e BACKUP_KEEP_COUNT=10 web sh scripts/backup-db.sh") [ "\${FAKE_BACKUP_FAIL:-0}" = 1 ] && exit 1; echo "[backup] /data/backups/predeploy-20261202-000000.db.gz (12K)"; exit 0 ;;
+  "compose logs --no-color --timestamps web") echo "2026-12-22T00:00:00Z [retention] views=1"; exit 0 ;;
   "compose run --rm --no-deps -T --entrypoint sh web -s -- "*)
     case "\${FAKE_DB:-same}" in
       fail) exit 1 ;;
@@ -106,7 +109,9 @@ describe("deploy-remote.sh", () => {
     });
     expect(r.status).toBe(0);
     const pull = indexOf(`pull ${IMAGE}:${SHA}`);
-    const backup = indexOf("compose exec -T web sh scripts/backup-db.sh");
+    const backup = indexOf(
+      "compose exec -T -e BACKUP_PREFIX=predeploy -e BACKUP_KEEP_COUNT=10 web sh scripts/backup-db.sh",
+    );
     const tag = indexOf(`tag ${IMAGE}:${SHA} ${IMAGE}:latest`);
     const up = indexOf("compose up -d");
     expect([pull, backup, tag, up].every((i) => i >= 0)).toBe(true);
@@ -132,7 +137,11 @@ describe("deploy-remote.sh", () => {
   test("컨테이너가 꺼져 있으면 백업 없이 경고 후 배포", () => {
     const r = deploy({ DEPLOY_SHA: SHA, FAKE_RUNNING: "0" });
     expect(r.status).toBe(0);
-    expect(indexOf("compose exec -T web sh scripts/backup-db.sh")).toBe(-1);
+    expect(
+      indexOf(
+        "compose exec -T -e BACKUP_PREFIX=predeploy -e BACKUP_KEEP_COUNT=10 web sh scripts/backup-db.sh",
+      ),
+    ).toBe(-1);
     expect(r.stdout).toContain("::warning::");
     expect(indexOf("compose up -d")).toBeGreaterThanOrEqual(0);
   });
@@ -199,7 +208,7 @@ describe("deploy-remote.sh", () => {
   });
 
   describe("자동 롤백", () => {
-    const BACKUP = "/data/backups/prod-20261202-000000.db.gz";
+    const BACKUP = "/data/backups/predeploy-20261202-000000.db.gz";
     const RUN_DB = `compose run --rm --no-deps -T --entrypoint sh web -s -- ${BACKUP}`;
 
     test("정상 배포면 롤백 단계 없음", () => {
@@ -427,5 +436,58 @@ describe("자동 복구(autoheal) 설치·배포 잠금", () => {
     });
     expect(fail.status).not.toBe(0);
     expect(existsSync(join(dir, ".deploying"))).toBe(false);
+  });
+});
+
+describe("배포 때 이전 컨테이너 로그 보관(재생성되면 docker 로그가 함께 지워져서)", () => {
+  const saved = () =>
+    existsSync(join(dir, "logs"))
+      ? readdirSync(join(dir, "logs")).filter((f) =>
+          /^web-.*\.log\.gz$/.test(f),
+        )
+      : [];
+
+  test("새 컨테이너를 띄우기 전에 지금 로그를 logs/web-<시각>.log.gz로 남기고, 오래된 것은 개수 제한으로 지움", () => {
+    mkdirSync(join(dir, "logs"));
+    for (let i = 0; i < 25; i++)
+      writeFileSync(
+        join(
+          dir,
+          "logs",
+          `web-20261101-0000${String(i).padStart(2, "0")}-deploy.log.gz`,
+        ),
+        "x",
+      );
+    const r = deploy({
+      DEPLOY_SHA: SHA,
+      FAKE_RUNNING: "1",
+      FAKE_HEALTH: "healthy",
+    });
+    expect(r.status).toBe(0);
+    expect(indexOf("compose logs --no-color --timestamps web")).toBeLessThan(
+      indexOf("compose up -d"),
+    );
+    const files = saved();
+    expect(files).toHaveLength(20); // DEPLOY_LOG_KEEP 기본 20
+    const newest = files.sort().at(-1)!;
+    expect(newest).not.toMatch(/^web-20261101/);
+    expect(
+      gunzipSync(readFileSync(join(dir, "logs", newest))).toString(),
+    ).toContain("[retention] views=1");
+  });
+
+  test("첫 배포(이전 컨테이너 없음)는 남길 로그가 없음", () => {
+    deploy({ DEPLOY_SHA: SHA, FAKE_NO_PREV: "1", FAKE_HEALTH: "healthy" });
+    expect(indexOf("compose logs --no-color --timestamps web")).toBe(-1);
+  });
+
+  test("롤백할 때도 실패한 새 컨테이너의 로그를 먼저 남긴다", () => {
+    const r = deploy({
+      DEPLOY_SHA: SHA,
+      FAKE_RUNNING: "1",
+      FAKE_HEALTH: "unhealthy",
+    });
+    expect(r.status).not.toBe(0);
+    expect(saved().some((f) => f.endsWith("-failed.log.gz"))).toBe(true);
   });
 });

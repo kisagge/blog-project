@@ -103,3 +103,46 @@ describe("backup-db.sh", () => {
     },
   );
 });
+
+describe("배포 전 백업(BACKUP_PREFIX·BACKUP_KEEP_COUNT)", () => {
+  run(
+    "이름을 따로 붙이고 최근 N개만 남김 — 하루 백업(prod-*)은 개수 제한과 무관",
+    () => {
+      for (let i = 0; i < 5; i++)
+        writeFileSync(join(backups, `predeploy-20261201-00000${i}.db.gz`), "x");
+      writeFileSync(join(backups, "prod-20261130-000000.db.gz"), "x");
+      const out = execFileSync("sh", [SCRIPT], {
+        env: {
+          ...process.env,
+          DATABASE_FILE: db,
+          BACKUP_DIR: backups,
+          BACKUP_PREFIX: "predeploy",
+          BACKUP_KEEP_COUNT: "3",
+        },
+      }).toString();
+      expect(out).toMatch(/^\[backup\] .*\/predeploy-\d{8}-\d{6}\.db\.gz /m);
+      const pre = readdirSync(backups)
+        .filter((f) => f.startsWith("predeploy-"))
+        .sort();
+      expect(pre).toHaveLength(3);
+      expect(pre).not.toContain("predeploy-20261201-000000.db.gz"); // 가장 오래된 것부터 삭제
+      expect(existsSync(join(backups, "prod-20261130-000000.db.gz"))).toBe(
+        true,
+      );
+    },
+  );
+
+  run("이상한 이름(경로 문자 등)은 거부", () => {
+    expect(() =>
+      execFileSync("sh", [SCRIPT], {
+        stdio: "pipe",
+        env: {
+          ...process.env,
+          DATABASE_FILE: db,
+          BACKUP_DIR: backups,
+          BACKUP_PREFIX: "../x",
+        },
+      }),
+    ).toThrow();
+  });
+});

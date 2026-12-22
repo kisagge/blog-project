@@ -39,7 +39,11 @@ export default function AdminNav({
   };
 
   return (
-    <nav aria-label="관리자 메뉴" className="flex gap-4 text-sm">
+    // 좁은 화면(휴대폰)에선 줄을 바꿔 감싼다 — 예전엔 한 줄에 우겨넣어 375px에서 항목이 한 글자씩 세로로 쌓였다.
+    <nav
+      aria-label="관리자 메뉴"
+      className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 text-sm"
+    >
       {TABS.map((tab) => {
         const active =
           tab.href === "/admin"
@@ -53,8 +57,8 @@ export default function AdminNav({
             aria-current={active ? "page" : undefined}
             className={
               active
-                ? "font-semibold"
-                : "text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
+                ? "font-semibold whitespace-nowrap"
+                : "whitespace-nowrap text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-zinc-50"
             }
           >
             {tab.label}
