@@ -230,14 +230,32 @@ const siteOnlyComponents: Options["components"] = {
   div: MdDivNoThumb,
 };
 
+// 신고로 가린 회원 글(관리자만 봄): 업로드 이미지가 공개 폴더 밖으로 옮겨져 있으니(lib/hidden-uploads) 관리자 전용 주소로.
+function MdImgHidden(props: Parameters<typeof MdImg>[0]) {
+  const url = typeof props.src === "string" ? props.src : "";
+  if (!UPLOAD_URL_RE.test(url)) return <MdImgSiteOnly {...props} />;
+  return (
+    <MdImg
+      {...props}
+      src={url.replace(/^\/uploads\//, "/admin/hidden-uploads/")}
+    />
+  );
+}
+const hiddenComponents: Options["components"] = {
+  ...siteOnlyComponents,
+  img: MdImgHidden,
+};
+
 // externalImages: "allow"(관리자 글·소개 — 지금처럼) | "link"(회원 글 — 다른 사이트 이미지는 링크로,
 // 유튜브 썸네일도 외부에서 불러오지 않음).
 export default function MarkdownContent({
   content,
   externalImages = "allow",
+  uploads = "public",
 }: {
   content: string;
   externalImages?: "allow" | "link";
+  uploads?: "public" | "hidden"; // "hidden": 신고로 가린 회원 글 — 업로드 이미지를 관리자 전용 주소로
 }) {
   return (
     <div className="md-content flex flex-col gap-4 leading-7 [&_.task-list-item]:list-none [&_a]:underline [&_code]:rounded [&_code]:bg-zinc-100 [&_code]:px-1 dark:[&_code]:bg-zinc-800 [&_h1]:scroll-mt-24 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:scroll-mt-24 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:scroll-mt-24 [&_h3]:text-lg [&_h3]:font-semibold [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded [&_li]:ml-5 [&_ol]:list-decimal [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:w-full [&_td]:border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc">
@@ -255,7 +273,13 @@ export default function MarkdownContent({
           rehypeEmbeds,
           rehypeMarkLinkedImages,
         ]}
-        components={externalImages === "link" ? siteOnlyComponents : components}
+        components={
+          uploads === "hidden"
+            ? hiddenComponents
+            : externalImages === "link"
+              ? siteOnlyComponents
+              : components
+        }
       >
         {content}
       </ReactMarkdown>

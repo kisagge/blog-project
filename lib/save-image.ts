@@ -15,6 +15,15 @@ export function uploadPath(name: string): string {
   return join(/* turbopackIgnore: true */ UPLOAD_DIR, name);
 }
 
+// 신고로 가린 회원 글의 이미지를 옮겨 두는 곳(lib/hidden-uploads) — 업로드 폴더 옆(<UPLOAD_DIR>-hidden).
+// nginx는 업로드 폴더만 내주므로(location /uploads/) 여기 파일은 주소를 알아도 열리지 않는다.
+export function hiddenUploadPath(name: string): string {
+  return join(
+    /* turbopackIgnore: true */ `${UPLOAD_DIR.replace(/\/+$/, "")}-hidden`,
+    name,
+  );
+}
+
 export type UploadResult = { url: string } | { error: string };
 
 // 버퍼 헤더(매직바이트)로 실제 이미지 타입을 판별. 클라이언트 MIME 위장을 차단하기 위한 서버측 검증.

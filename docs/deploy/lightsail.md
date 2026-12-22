@@ -226,7 +226,7 @@ gunzip prod.db.gz && sqlite3 prod.db 'PRAGMA integrity_check;'   # → ok
 # 업로드 이미지(같은 실행의 uploads-backup-… 아티팩트)
 age -d -i ~/byjang-backup-key.txt -o uploads.tar.gz restore/uploads-*/uploads-*.tar.gz.age
 tar -tzf uploads.tar.gz | head                                    # uploads/<uuid>.png …
-# 서버 교체: tar -xzf uploads.tar.gz -C /srv/byjang/data   (→ /srv/byjang/data/uploads/)
+# 서버 교체: tar -xzf uploads.tar.gz -C /srv/byjang/data   (→ /srv/byjang/data/uploads/, 가린 글 이미지는 uploads-hidden/)
 ```
 
 - **매일 자동 무결성 점검**: `DB Backup` 워크플로가 최신 백업을 암호화하기 전에 `scripts/verify-backup.sh`로 압축을 풀어 `PRAGMA integrity_check`(=ok)·필수 테이블(User·Feed·Comment·_prisma_migrations)·실패한 마이그레이션 기록 없음까지 확인한다. 실패하면 백업 잡이 실패해 `[장애:backup]` 이슈가 열린다. 결과 요약(마이그레이션 수·회원·글·댓글 수)은 실행의 작업 요약(Summary)에 남는다.

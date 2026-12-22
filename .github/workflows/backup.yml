@@ -75,7 +75,8 @@ jobs:
           # 서버에서 tar로 묶어 스트리밍 → 목록 검사 → 같은 공개키로 암호화. 폴더가 없으면 빈 묶음.
           # 묶기가 실패해도(권한 등) DB 사본은 보관되도록 경고만 남긴다.
           UPLOADS="uploads-${NAME#prod-}"; UPLOADS="${UPLOADS%.db.gz}.tar.gz"
-          if $SSH "cd $DEPLOY_DIR/data && if [ -d uploads ]; then tar -czf - uploads; else tar -czf - --files-from /dev/null; fi" > "$UPLOADS" \
+          # uploads-hidden: 신고로 가린 회원 글의 이미지(공개 폴더 밖으로 옮겨 둔 것 — 숨김 해제 때 되돌린다)
+          if $SSH "cd $DEPLOY_DIR/data && set -- && for d in uploads uploads-hidden; do [ -d \$d ] && set -- \"\$@\" \$d; done; if [ \$# -gt 0 ]; then tar -czf - \"\$@\"; else tar -czf - --files-from /dev/null; fi" > "$UPLOADS" \
             && tar -tzf "$UPLOADS" > uploads.list; then  # 목록이 읽혀야(손상·잘림 아님) 보관
             # 크기 기록·경고: 매일 전체를 묶어 보관(90일)하므로 커지면 아티팩트 저장 한도에 닿는다 — 커지는 걸 미리 보이게.
             files=$(grep -vc '/$' uploads.list || true)

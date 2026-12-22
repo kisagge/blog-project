@@ -2,6 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/app/generated/prisma/client";
 import type { ReportReason, ReportTargetType } from "@/lib/report-reasons";
+import { hideFeedImages, restoreFeedImages } from "@/lib/hidden-uploads";
+import { swallow } from "@/lib/log";
 
 type CreateInput = {
   reporterId: string;
@@ -312,6 +314,9 @@ export async function hideTarget(
       data: { status: "resolved", resolvedAt: now },
     }),
   ]);
+  // 회원 글 이미지를 공개 폴더 밖으로(주소만 알면 계속 열리던 것). 실패해도 숨김은 유지 — 하루 정리 작업이 다시 옮긴다.
+  if (targetType === "feed")
+    await hideFeedImages(targetId).catch(swallow("reports:hide-images"));
   return target;
 }
 
@@ -323,6 +328,8 @@ export async function unhideTarget(
   const target = await findReportTarget(targetType, targetId);
   if (!target) return null;
   await setTargetHidden(targetType, targetId, null);
+  if (targetType === "feed")
+    await restoreFeedImages(targetId).catch(swallow("reports:restore-images"));
   return target;
 }
 
