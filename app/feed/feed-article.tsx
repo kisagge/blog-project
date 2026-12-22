@@ -22,6 +22,7 @@ export default function FeedArticle({
     editedAt?: Date | null; // 게시 후 본문 수정 시각(날짜가 바뀐 수정만 표시)
     content: string;
     viewCount?: number;
+    hiddenAt?: Date | null; // 신고로 가린 글(관리자만 봄) — 이미지는 관리자 전용 주소로(lib/hidden-uploads)
   };
   authorName?: string;
   authorId?: string | null; // 회원 글이면 작성자 id(프로필 링크). 관리자 글은 null/undefined.
@@ -79,6 +80,7 @@ export default function FeedArticle({
       <MarkdownContent
         content={feed.content}
         externalImages={authorId ? "link" : "allow"}
+        uploads={authorId && feed.hiddenAt ? "hidden" : "public"}
       />
       {printUrl && (
         <p className="mt-10 hidden text-xs text-zinc-500 print:block">

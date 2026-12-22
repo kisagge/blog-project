@@ -304,3 +304,22 @@ describe("유튜브 임베드(회원 글)", () => {
     );
   });
 });
+
+describe("가린 글(관리자만 봄)의 이미지", () => {
+  test('uploads="hidden"이면 업로드 이미지를 관리자 전용 주소로(공개 폴더에서 옮겨졌으므로)', () => {
+    const { container } = render(
+      <MarkdownContent
+        content={
+          "![a](/uploads/00000000-0000-4000-9000-000000000001.png?w=4&h=3)"
+        }
+        externalImages="link"
+        uploads="hidden"
+      />,
+    );
+    const img = container.querySelector("img")!;
+    expect(img.getAttribute("src")).toBe(
+      "/admin/hidden-uploads/00000000-0000-4000-9000-000000000001.png?w=4&h=3",
+    );
+    expect(img).toHaveAttribute("width", "4");
+  });
+});
