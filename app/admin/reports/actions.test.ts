@@ -6,11 +6,14 @@ vi.mock("@/lib/dal", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }));
 vi.mock("@/lib/events", () => ({ publishReports: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/notifications", () => ({ notifyContentModeration: vi.fn() }));
+vi.mock("@/lib/notifications", () => ({
+  notifyContentModeration: vi.fn(),
+  notifyReportersResult: vi.fn(),
+}));
 vi.mock("@/lib/reports", () => ({
   hideTarget: vi.fn(),
   unhideTarget: vi.fn(),
-  dismissReports: vi.fn(),
+  dismissReports: vi.fn(async () => [] as string[]),
   countPendingReportTargets: vi.fn(async () => 0),
   findReportTarget: vi.fn(),
 }));
@@ -38,7 +41,7 @@ beforeEach(() => vi.clearAllMocks());
 
 describe("신고 처리 액션", () => {
   test("숨김: DB의 글 주소로 화면 갱신 + 작성자에게 알림", async () => {
-    vi.mocked(hideTarget).mockResolvedValue(info());
+    vi.mocked(hideTarget).mockResolvedValue({ ...info(), reporterIds: [] });
     await hideTargetAction("comment", "c1");
     expect(revalidatePath).toHaveBeenCalledWith("/feed/real-slug");
     expect(notifyContentModeration).toHaveBeenCalledWith({
@@ -61,7 +64,10 @@ describe("신고 처리 액션", () => {
   });
 
   test("작성자가 회원이 아니면(관리자·탈퇴) 알리지 않음, 없는 대상·잘못된 종류는 무시", async () => {
-    vi.mocked(hideTarget).mockResolvedValue(info({ authorId: null }));
+    vi.mocked(hideTarget).mockResolvedValue({
+      ...info({ authorId: null }),
+      reporterIds: [],
+    });
     await hideTargetAction("comment", "c1");
     vi.mocked(hideTarget).mockResolvedValue(null);
     await hideTargetAction("comment", "nope");
@@ -75,5 +81,52 @@ describe("신고 처리 액션", () => {
     await dismissReportsAction("comment", "c1");
     expect(notifyContentModeration).not.toHaveBeenCalled();
     expect(revalidatePath).toHaveBeenCalledWith("/feed/real-slug");
+  });
+});
+
+describe("신고자에게 처리 결과", () => {
+  test("숨김·기각하면 이번에 처리한 신고의 신고자에게 결과 알림, 처리한 신고가 없으면 보내지 않음", async () => {
+    const { notifyReportersResult } = await import("@/lib/notifications");
+    const { dismissReports } = await import("@/lib/reports");
+    vi.mocked(hideTarget).mockResolvedValueOnce({
+      ...info(),
+      reporterIds: ["r1", "r2"],
+    });
+    await hideTargetAction("comment", "c1");
+    expect(notifyReportersResult).toHaveBeenLastCalledWith({
+      reporterIds: ["r1", "r2"],
+      targetType: "comment",
+      hidden: true,
+    });
+    vi.mocked(findReportTarget).mockResolvedValueOnce(
+      info({ targetType: "feed", targetId: "f1" }),
+    );
+    vi.mocked(dismissReports).mockResolvedValueOnce(["r3"]);
+    await dismissReportsAction("feed", "f1");
+    expect(notifyReportersResult).toHaveBeenLastCalledWith({
+      reporterIds: ["r3"],
+      targetType: "feed",
+      hidden: false,
+    });
+    vi.mocked(notifyReportersResult).mockClear();
+    vi.mocked(hideTarget).mockResolvedValueOnce({ ...info(), reporterIds: [] });
+    await hideTargetAction("comment", "c1");
+    vi.mocked(dismissReports).mockResolvedValueOnce([]);
+    await dismissReportsAction("comment", "c1");
+    expect(notifyReportersResult).not.toHaveBeenCalled();
+  });
+
+  test("결과 알림이 실패해도 처리(숨김)는 그대로 끝난다", async () => {
+    const { notifyReportersResult } = await import("@/lib/notifications");
+    vi.mocked(notifyReportersResult).mockRejectedValueOnce(
+      new Error("db busy"),
+    );
+    vi.mocked(hideTarget).mockResolvedValueOnce({
+      ...info(),
+      reporterIds: ["r1"],
+    });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(hideTargetAction("comment", "c1")).resolves.toBeUndefined();
+    err.mockRestore();
   });
 });

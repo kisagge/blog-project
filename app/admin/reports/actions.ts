@@ -9,9 +9,13 @@ import {
   findReportTarget,
   type ReportTarget,
 } from "@/lib/reports";
-import { notifyContentModeration } from "@/lib/notifications";
+import {
+  notifyContentModeration,
+  notifyReportersResult,
+} from "@/lib/notifications";
 import { publishReports } from "@/lib/events";
 import { logAudit } from "@/lib/audit";
+import { swallow } from "@/lib/log";
 
 type ReportTargetType = "comment" | "feed";
 
@@ -29,6 +33,20 @@ function revalidate(slug: string) {
 // pending 대상 수를 관리자 라이브 배지로 전파.
 async function broadcastReportCount() {
   publishReports(await countPendingReportTargets());
+}
+
+// 처리 결과를 이번에 처리한 신고의 신고자들에게. 알림 실패는 처리(숨김·기각)를 되돌리지 않는다.
+async function notifyReporters(
+  reporterIds: string[],
+  targetType: ReportTargetType,
+  hidden: boolean,
+) {
+  if (reporterIds.length === 0) return;
+  try {
+    await notifyReportersResult({ reporterIds, targetType, hidden });
+  } catch (e) {
+    swallow("notify:report-result")(e);
+  }
 }
 
 // 숨김·해제 결과를 회원 작성자에게(관리자·탈퇴 회원 콘텐츠는 authorId null → 생략).
@@ -60,6 +78,7 @@ export async function hideTargetAction(targetType: string, targetId: string) {
   revalidate(target.slug);
   await broadcastReportCount();
   await notifyAuthor(target, true);
+  await notifyReporters(target.reporterIds, targetType, true);
 }
 
 // 숨김 해제(복구) + 작성자 알림. pending 수는 불변(신고는 이미 resolved).
@@ -86,7 +105,7 @@ export async function dismissReportsAction(
   await verifySession();
   if (!isTargetType(targetType)) return;
   const target = await findReportTarget(targetType, targetId);
-  await dismissReports(targetType, targetId);
+  const reporterIds = await dismissReports(targetType, targetId);
   await logAudit({
     action: "report.dismiss",
     targetType: "report",
@@ -95,4 +114,5 @@ export async function dismissReportsAction(
   });
   if (target) revalidate(target.slug);
   await broadcastReportCount();
+  await notifyReporters(reporterIds, targetType, false);
 }

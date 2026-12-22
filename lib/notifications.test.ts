@@ -865,3 +865,58 @@ describe("멘션 매칭(각 @ 위치에서 가장 긴 닉네임)", () => {
     expect(await notified(many.map((u) => u.id))).toHaveLength(m.MAX_MENTIONS);
   });
 });
+
+describe("notifyReportersResult(신고 처리 결과를 신고자에게)", () => {
+  test("가림·기각 안내를 승인 회원 신고자에게만(차단·탈퇴 회원 제외), 링크 없음", async () => {
+    const ok1 = await prisma.user.create({
+      data: {
+        email: "rr1@x.com",
+        nickname: "신고1",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const ok2 = await prisma.user.create({
+      data: {
+        email: "rr2@x.com",
+        nickname: "신고2",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const blocked = await prisma.user.create({
+      data: {
+        email: "rr3@x.com",
+        nickname: "신고3",
+        passwordHash: "-",
+        status: "blocked",
+      },
+    });
+    await m.notifyReportersResult({
+      reporterIds: [ok1.id, blocked.id],
+      targetType: "comment",
+      hidden: true,
+    });
+    await m.notifyReportersResult({
+      reporterIds: [ok2.id],
+      targetType: "feed",
+      hidden: false,
+    });
+    const one = (await m.listNotificationsPage(ok1.id, 1)).items;
+    expect(one.map((n) => [n.body, n.url])).toEqual([
+      ["신고하신 댓글이 검토 후 가려졌습니다. 신고해 주셔서 감사합니다.", null],
+    ]);
+    const two = (await m.listNotificationsPage(ok2.id, 1)).items;
+    expect(two.map((n) => n.body)).toEqual([
+      "신고하신 글을 검토했지만 운영 원칙 위반으로 보기 어려워 그대로 둡니다.",
+    ]);
+    expect((await m.listNotificationsPage(blocked.id, 1)).items).toEqual([]);
+    await expect(
+      m.notifyReportersResult({
+        reporterIds: [],
+        targetType: "feed",
+        hidden: true,
+      }),
+    ).resolves.toBeUndefined();
+  });
+});

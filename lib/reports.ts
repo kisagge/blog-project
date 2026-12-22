@@ -299,25 +299,52 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
   return items;
 }
 
-// 대상을 숨김 처리하고 해당 대상의 pending 신고를 resolved로.
+// 대상의 대기 신고를 처리 상태로 바꾸고 그 신고자들을 돌려준다(결과 알림 대상). 읽기와 바꾸기를 한 트랜잭션에서 —
+// 두 번 누르거나 오래 열어 둔 탭이어도 이미 처리된 신고의 신고자에게 다시 알리지 않게.
+async function closePending(
+  tx: Prisma.TransactionClient,
+  targetType: ReportTargetType,
+  targetId: string,
+  status: "resolved" | "dismissed",
+  now: Date,
+): Promise<string[]> {
+  const pending = await tx.report.findMany({
+    where: { targetType, targetId, status: "pending" },
+    select: { id: true, reporterId: true },
+  });
+  if (pending.length === 0) return [];
+  await tx.report.updateMany({
+    where: { id: { in: pending.map((r) => r.id) }, status: "pending" },
+    data: { status, resolvedAt: now },
+  });
+  return pending.map((r) => r.reporterId);
+}
+
+// 대상을 숨김 처리하고 해당 대상의 pending 신고를 resolved로. reporterIds: 이번에 처리한 신고의 신고자.
 export async function hideTarget(
   targetType: ReportTargetType,
   targetId: string,
-): Promise<ReportTarget | null> {
+): Promise<(ReportTarget & { reporterIds: string[] }) | null> {
   const target = await findReportTarget(targetType, targetId);
   if (!target) return null;
   const now = new Date();
-  await prisma.$transaction([
-    setTargetHidden(targetType, targetId, now),
-    prisma.report.updateMany({
-      where: { targetType, targetId, status: "pending" },
-      data: { status: "resolved", resolvedAt: now },
-    }),
-  ]);
+  const reporterIds = await prisma.$transaction(async (tx) => {
+    if (targetType === "comment")
+      await tx.comment.update({
+        where: { id: targetId },
+        data: { hiddenAt: now },
+      });
+    else
+      await tx.feed.update({
+        where: { id: targetId },
+        data: { hiddenAt: now },
+      });
+    return closePending(tx, targetType, targetId, "resolved", now);
+  });
   // 회원 글 이미지를 공개 폴더 밖으로(주소만 알면 계속 열리던 것). 실패해도 숨김은 유지 — 하루 정리 작업이 다시 옮긴다.
   if (targetType === "feed")
     await hideFeedImages(targetId).catch(swallow("reports:hide-images"));
-  return target;
+  return { ...target, reporterIds };
 }
 
 // 숨김 해제(되돌리기). 신고 상태는 유지(이미 resolved).
@@ -333,15 +360,14 @@ export async function unhideTarget(
   return target;
 }
 
-// 신고 기각(숨김 없이 pending → dismissed).
+// 신고 기각(숨김 없이 pending → dismissed). 이번에 기각한 신고의 신고자를 돌려준다(결과 알림 대상).
 export async function dismissReports(
   targetType: ReportTargetType,
   targetId: string,
-): Promise<void> {
-  await prisma.report.updateMany({
-    where: { targetType, targetId, status: "pending" },
-    data: { status: "dismissed", resolvedAt: new Date() },
-  });
+): Promise<string[]> {
+  return prisma.$transaction((tx) =>
+    closePending(tx, targetType, targetId, "dismissed", new Date()),
+  );
 }
 
 // 대상이 지워졌을 때 그 대상의 대기 신고를 닫는다(기각 처리). 예전엔 남아서 관리자 배지가 영원히 틀렸다.

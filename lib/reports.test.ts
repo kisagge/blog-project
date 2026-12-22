@@ -267,3 +267,40 @@ describe("hideTarget/unhideTarget — 대상 정보 반환(작성자 알림·화
     expect(await m.unhideTarget("comment", "no-such-id")).toBeNull();
   });
 });
+
+describe("처리한 신고의 신고자(결과 알림 대상)", () => {
+  test("숨김·기각은 이번에 처리한(대기→처리) 신고의 신고자만 돌려준다 — 다시 눌러도 빈 목록", async () => {
+    const owner = (await makeUser(prisma)).id;
+    const r1 = (await makeUser(prisma)).id;
+    const r2 = (await makeUser(prisma)).id;
+    const feed = await makeFeed(prisma, { slug: "rr-host", title: "RR" });
+    const c = await prisma.comment.create({
+      data: { feedId: feed.id, userId: owner, content: "신고될 댓글" },
+    });
+    for (const reporterId of [r1, r2])
+      await m.createReport({
+        reporterId,
+        targetType: "comment",
+        targetId: c.id,
+        reason: "spam",
+      });
+    const hidden = await m.hideTarget("comment", c.id);
+    expect(new Set(hidden?.reporterIds)).toEqual(new Set([r1, r2]));
+    expect((await m.hideTarget("comment", c.id))?.reporterIds).toEqual([]);
+
+    const f2 = await makeFeed(prisma, {
+      slug: "rr-feed",
+      title: "RR2",
+      authorId: owner,
+      status: "published",
+    });
+    await m.createReport({
+      reporterId: r1,
+      targetType: "feed",
+      targetId: f2.id,
+      reason: "etc",
+    });
+    expect(await m.dismissReports("feed", f2.id)).toEqual([r1]);
+    expect(await m.dismissReports("feed", f2.id)).toEqual([]);
+  });
+});
