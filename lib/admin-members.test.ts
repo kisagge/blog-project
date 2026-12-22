@@ -158,3 +158,42 @@ describe("listMemberPosts / listMemberComments", () => {
     ).not.toBeNull();
   });
 });
+
+describe("listRecentComments(관리자 — 사이트 전체 최근 댓글)", () => {
+  test("모든 회원의 댓글을 최신순으로(숨김·삭제 표시 포함), 작성자·글과 함께, 페이지 단위", async () => {
+    const a = await makeUser(prisma, { nickname: "최근A" });
+    const b = await makeUser(prisma, { nickname: "최근B" });
+    const f = await makeFeed(prisma, {
+      slug: "recent-c",
+      title: "최근 댓글 글",
+    });
+    const t0 = Date.now() + 60_000; // 다른 테스트의 댓글보다 뒤
+    const c1 = await prisma.comment.create({
+      data: {
+        feedId: f.id,
+        userId: a.id,
+        content: "첫째",
+        createdAt: new Date(t0),
+      },
+    });
+    const c2 = await prisma.comment.create({
+      data: {
+        feedId: f.id,
+        userId: b.id,
+        content: "둘째",
+        createdAt: new Date(t0 + 1000),
+        hiddenAt: new Date(),
+      },
+    });
+    const { items, total, pageSize } = await m.listRecentComments(1);
+    expect(items.slice(0, 2).map((c) => c.id)).toEqual([c2.id, c1.id]);
+    expect(items[0]).toMatchObject({
+      content: "둘째",
+      user: { id: b.id, nickname: "최근B", role: "member" },
+      feed: { slug: "recent-c", title: "최근 댓글 글" },
+    });
+    expect(items[0].hiddenAt).not.toBeNull();
+    expect(total).toBeGreaterThanOrEqual(2);
+    expect(pageSize).toBeGreaterThan(0);
+  });
+});

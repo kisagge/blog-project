@@ -8,6 +8,7 @@ const TABS = [
   { href: "/admin", label: "대시보드" },
   { href: "/admin/stats", label: "통계" },
   { href: "/admin/feeds", label: "글" },
+  { href: "/admin/comments", label: "댓글" },
   { href: "/admin/series", label: "시리즈" },
   { href: "/admin/tags", label: "태그" },
   { href: "/admin/about", label: "소개" },

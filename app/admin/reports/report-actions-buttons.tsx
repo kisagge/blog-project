@@ -4,10 +4,12 @@ import {
   hideTargetAction,
   unhideTargetAction,
   dismissReportsAction,
+  resetProfileAction,
 } from "./actions";
+import type { ReportTargetType } from "@/lib/report-reasons";
 
 type Props = {
-  targetType: "comment" | "feed";
+  targetType: ReportTargetType;
   targetId: string;
   kind: "pending" | "hidden";
 };
@@ -24,6 +26,31 @@ export default function ReportActionButtons({
   kind,
 }: Props) {
   const what = targetType === "comment" ? "댓글" : "글";
+
+  // 프로필: 가릴 수 없어(닉네임이 모든 글·댓글에 보인다) 초기화하거나 기각한다.
+  if (targetType === "user") {
+    return (
+      <>
+        <ConfirmDialog
+          triggerLabel="프로필 초기화"
+          triggerClassName={DANGER_OUTLINE}
+          title="프로필을 초기화할까요?"
+          desc="사진·소개를 지우고 닉네임을 임시 이름(회원 + 숫자·문자)으로 바꿉니다. 신고는 처리됨으로 바뀌고, 회원은 내 정보에서 다시 설정할 수 있습니다. 계속 문제가 되면 회원 상세에서 차단하세요."
+          confirmLabel="초기화"
+          confirmClassName="bg-red-600"
+          onConfirm={() => resetProfileAction(targetId)}
+        />
+        <ConfirmDialog
+          triggerLabel="기각"
+          triggerClassName={OUTLINE}
+          title="신고를 기각할까요?"
+          desc="프로필은 그대로 두고 신고만 기각 처리합니다."
+          confirmLabel="기각"
+          onConfirm={() => dismissReportsAction(targetType, targetId)}
+        />
+      </>
+    );
+  }
 
   if (kind === "hidden") {
     return (

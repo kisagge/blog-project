@@ -9,6 +9,10 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/notifications", () => ({
   notifyContentModeration: vi.fn(),
   notifyReportersResult: vi.fn(),
+  notifyProfileReset: vi.fn(),
+}));
+vi.mock("@/lib/uploads", () => ({
+  deleteOwnedUpload: vi.fn(async () => true),
 }));
 vi.mock("@/lib/reports", () => ({
   hideTarget: vi.fn(),
@@ -16,6 +20,7 @@ vi.mock("@/lib/reports", () => ({
   dismissReports: vi.fn(async () => [] as string[]),
   countPendingReportTargets: vi.fn(async () => 0),
   findReportTarget: vi.fn(),
+  resetReportedProfile: vi.fn(),
 }));
 
 import {
@@ -128,5 +133,51 @@ describe("신고자에게 처리 결과", () => {
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(hideTargetAction("comment", "c1")).resolves.toBeUndefined();
     err.mockRestore();
+  });
+});
+
+describe("프로필 신고 처리", () => {
+  test("프로필 초기화: 감사 기록 + 옛 아바타 파일 정리 + 회원·신고자 알림", async () => {
+    const { resetProfileAction } = await import("@/app/admin/reports/actions");
+    const { resetReportedProfile } = await import("@/lib/reports");
+    const { notifyProfileReset, notifyReportersResult } =
+      await import("@/lib/notifications");
+    const { deleteOwnedUpload } = await import("@/lib/uploads");
+    const { logAudit } = await import("@/lib/audit");
+    vi.mocked(resetReportedProfile).mockResolvedValueOnce({
+      reporterIds: ["r1"],
+      oldAvatarUrl: "/uploads/a.png",
+      oldNickname: "나쁜닉",
+    });
+    await resetProfileAction("u9");
+    expect(logAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "report.profile-reset",
+        targetId: "u9",
+      }),
+    );
+    expect(deleteOwnedUpload).toHaveBeenCalledWith(
+      "/uploads/a.png",
+      "u9",
+      "avatar",
+    );
+    expect(notifyProfileReset).toHaveBeenCalledWith("u9");
+    expect(notifyReportersResult).toHaveBeenCalledWith({
+      reporterIds: ["r1"],
+      targetType: "user",
+      hidden: true,
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/u/u9");
+  });
+
+  test("없는 회원이면 아무것도 하지 않음, 프로필은 숨김 대상이 아님", async () => {
+    const { resetProfileAction } = await import("@/app/admin/reports/actions");
+    const { resetReportedProfile } = await import("@/lib/reports");
+    const { logAudit } = await import("@/lib/audit");
+    vi.mocked(resetReportedProfile).mockResolvedValueOnce(null);
+    await resetProfileAction("nope");
+    expect(logAudit).not.toHaveBeenCalled();
+    await hideTargetAction("user", "u9");
+    expect(hideTarget).not.toHaveBeenCalled();
   });
 });

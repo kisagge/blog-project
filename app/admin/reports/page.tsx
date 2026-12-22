@@ -4,7 +4,8 @@ import { listReportQueue, countHiddenTargets } from "@/lib/reports";
 import { REPORT_REASONS } from "@/lib/report-reasons";
 import ReportActionButtons from "./report-actions-buttons";
 import ReportTabs from "./report-tabs";
-import { targetHref } from "./helpers";
+import { TARGET_LABEL, targetHref } from "./helpers";
+import Avatar from "@/app/avatar";
 import KstTime from "@/app/ui/kst-time";
 import AuthorName from "@/app/ui/author-name";
 
@@ -37,16 +38,39 @@ export default async function AdminReportsPage() {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs text-zinc-500">
-                    {q.targetType === "comment" ? "댓글" : "글"} · 신고{" "}
-                    {q.reportCount}건 · 최초{" "}
+                    {TARGET_LABEL[q.targetType]} · 신고 {q.reportCount}건 · 최초{" "}
                     <KstTime value={q.firstReportedAt} withTime />
                   </p>
-                  <Link
-                    href={targetHref(q.targetType, q.slug, q.targetId)}
-                    className="mt-1 block truncate text-sm font-medium hover:underline"
-                  >
-                    {q.preview || "(내용 없음)"}
-                  </Link>
+                  {q.targetType === "user" ? (
+                    // 프로필: 지금 사진·닉네임·소개(신고 대상 자체)
+                    <div className="mt-1 flex items-start gap-2">
+                      <Avatar
+                        src={q.avatarUrl ?? null}
+                        nickname={q.preview}
+                        size={32}
+                      />
+                      <div className="min-w-0">
+                        <Link
+                          href={targetHref(q.targetType, q.slug, q.targetId)}
+                          className="block truncate text-sm font-medium hover:underline"
+                        >
+                          {q.preview}
+                        </Link>
+                        {q.bio && (
+                          <p className="mt-0.5 line-clamp-3 text-xs whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+                            {q.bio}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <Link
+                      href={targetHref(q.targetType, q.slug, q.targetId)}
+                      className="mt-1 block truncate text-sm font-medium hover:underline"
+                    >
+                      {q.preview || "(내용 없음)"}
+                    </Link>
+                  )}
                   {q.editedSinceReport && q.reportedText && (
                     // 신고 뒤 작성자가 고쳤다 — 지금 내용만 보고 기각하지 않게 신고 당시 내용을 함께 보여 준다.
                     <div
@@ -62,10 +86,16 @@ export default async function AdminReportsPage() {
                       </p>
                     </div>
                   )}
-                  <p className="mt-1 text-xs text-zinc-500">
-                    작성자{" "}
-                    <AuthorName id={q.authorId} name={q.authorNickname} link />
-                  </p>
+                  {q.targetType !== "user" && (
+                    <p className="mt-1 text-xs text-zinc-500">
+                      작성자{" "}
+                      <AuthorName
+                        id={q.authorId}
+                        name={q.authorNickname}
+                        link
+                      />
+                    </p>
+                  )}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {q.reasons.map((r) => (
                       <span

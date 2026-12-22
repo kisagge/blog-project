@@ -94,3 +94,19 @@ describe("신고 대상 검증(서버 액션 인자는 임의 값일 수 있음)
     expect(cr).not.toHaveBeenCalled();
   });
 });
+
+describe("프로필 신고", () => {
+  test("회원 프로필(user)도 신고할 수 있다 — 대상 검사는 createReport가", async () => {
+    gca.mockResolvedValue({ userId: "u1", nickname: "n", role: "member" });
+    cr.mockResolvedValue({ ok: true, created: true, firstForTarget: false });
+    expect(
+      await submitReportAction(
+        { targetType: "user", targetId: "u2" },
+        formData({ reason: "abuse" }),
+      ),
+    ).toEqual({ ok: true });
+    expect(cr).toHaveBeenCalledWith(
+      expect.objectContaining({ targetType: "user", targetId: "u2" }),
+    );
+  });
+});

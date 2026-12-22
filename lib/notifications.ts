@@ -557,9 +557,10 @@ export async function notifyContentModeration(args: {
 // 신고 처리 결과 → 신고한 회원들에게(인앱). 예전엔 신고하고 나면 아무 소식이 없어 처리됐는지 알 수 없었다.
 // 승인 회원에게만(차단·탈퇴 회원 제외). 링크 없음 — 가린 글은 열 수 없고, 기각은 원래 보던 곳이라 굳이 보내지 않는다.
 // 작성자가 누구인지·어떤 조치를 받았는지 등은 알리지 않는다.
+// hidden: 가림(프로필은 초기화) / false: 기각.
 export async function notifyReportersResult(args: {
   reporterIds: string[];
-  targetType: "comment" | "feed";
+  targetType: "comment" | "feed" | "user";
   hidden: boolean;
 }) {
   if (args.reporterIds.length === 0) return;
@@ -567,13 +568,23 @@ export async function notifyReportersResult(args: {
     where: { id: { in: [...new Set(args.reporterIds)] }, status: "approved" },
     select: { id: true },
   });
-  const what = args.targetType === "comment" ? "댓글" : "글";
+  const what = { comment: "댓글", feed: "글", user: "프로필" }[args.targetType];
+  const done = args.targetType === "user" ? "초기화되었습니다" : "가려졌습니다";
   const body = args.hidden
-    ? `신고하신 ${what}이 검토 후 가려졌습니다. 신고해 주셔서 감사합니다.`
+    ? `신고하신 ${what}이 검토 후 ${done}. 신고해 주셔서 감사합니다.`
     : `신고하신 ${what}을 검토했지만 운영 원칙 위반으로 보기 어려워 그대로 둡니다.`;
   await createNotifications(
     recipients.map((u) => u.id),
     body,
+  );
+}
+
+// 신고된 프로필을 관리자가 초기화했을 때 그 회원에게(내 정보로 — 다시 설정할 수 있게).
+export async function notifyProfileReset(userId: string) {
+  await createNotification(
+    userId,
+    "회원님의 프로필(닉네임·소개·사진)이 신고 검토 후 초기화되었습니다. 내 정보에서 다시 설정할 수 있습니다.",
+    "/account",
   );
 }
 
@@ -593,10 +604,10 @@ export async function notifyAdminSignup(nickname: string) {
 }
 
 export async function notifyAdminReport(args: {
-  targetType: "comment" | "feed";
+  targetType: "comment" | "feed" | "user";
 }) {
   const adminId = (await getAdminUser()).id;
-  const what = args.targetType === "comment" ? "댓글" : "글";
+  const what = { comment: "댓글", feed: "글", user: "프로필" }[args.targetType];
   await notifyGrouped(adminId, {
     key: "report",
     actorId: crypto.randomUUID(), // 신고자는 알리지 않음 — 건수만

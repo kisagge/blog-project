@@ -304,3 +304,133 @@ describe("처리한 신고의 신고자(결과 알림 대상)", () => {
     expect(await m.dismissReports("feed", f2.id)).toEqual([]);
   });
 });
+
+describe("프로필 신고(닉네임·소개·사진)", () => {
+  test("승인 회원 프로필만 신고 가능 — 본인·관리자 계정·탈퇴 회원은 거부, 신고 당시 프로필을 남김", async () => {
+    const target = await makeUser(prisma, {
+      nickname: "나쁜닉",
+      bio: "광고 소개",
+    });
+    const r1 = (await makeUser(prisma)).id;
+    expect(
+      await m.createReport({
+        reporterId: r1,
+        targetType: "user",
+        targetId: target.id,
+        reason: "abuse",
+      }),
+    ).toMatchObject({ ok: true, created: true, firstForTarget: true });
+    const row = await prisma.report.findFirstOrThrow({
+      where: { targetType: "user", targetId: target.id },
+    });
+    expect(row.snapshot).toContain("나쁜닉");
+    expect(row.snapshot).toContain("광고 소개");
+    expect(
+      await m.createReport({
+        reporterId: target.id,
+        targetType: "user",
+        targetId: target.id,
+        reason: "spam",
+      }),
+    ).toEqual({ ok: false, error: "본인 프로필은 신고할 수 없습니다." });
+    const gone = await makeUser(prisma, {
+      status: "withdrawn",
+      role: "withdrawn",
+    });
+    expect(
+      (
+        await m.createReport({
+          reporterId: r1,
+          targetType: "user",
+          targetId: gone.id,
+          reason: "spam",
+        })
+      ).ok,
+    ).toBe(false);
+  });
+
+  test("신고 큐에 프로필 항목(닉네임·소개), 신고 뒤 바꾸면 '신고 후 수정됨'", async () => {
+    const target = await makeUser(prisma, {
+      nickname: "큐프로필",
+      bio: "소개글",
+    });
+    const r1 = (await makeUser(prisma)).id;
+    await m.createReport({
+      reporterId: r1,
+      targetType: "user",
+      targetId: target.id,
+      reason: "spam",
+    });
+    let item = (await m.listReportQueue()).find(
+      (q) => q.targetId === target.id,
+    );
+    expect(item).toMatchObject({
+      targetType: "user",
+      preview: "큐프로필",
+      authorId: target.id,
+      editedSinceReport: false,
+    });
+    await prisma.user.update({
+      where: { id: target.id },
+      data: { bio: "몰래 바꾼 소개" },
+    });
+    item = (await m.listReportQueue()).find((q) => q.targetId === target.id);
+    expect(item?.editedSinceReport).toBe(true);
+    expect(item?.reportedText).toContain("소개글");
+  });
+
+  test("프로필 초기화: 사진·소개 지우고 임시 닉네임, 대기 신고는 처리, 이번에 처리한 신고자 반환", async () => {
+    const target = await makeUser(prisma, {
+      nickname: "초기화될닉",
+      bio: "나쁜 소개",
+      avatarUrl: "/uploads/00000000-0000-4000-8000-00000000abcd.png",
+    });
+    const r1 = (await makeUser(prisma)).id;
+    await m.createReport({
+      reporterId: r1,
+      targetType: "user",
+      targetId: target.id,
+      reason: "abuse",
+    });
+    const res = await m.resetReportedProfile(target.id);
+    expect(res).toMatchObject({
+      reporterIds: [r1],
+      oldAvatarUrl: target.avatarUrl,
+    });
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+    expect(u.avatarUrl).toBeNull();
+    expect(u.bio).toBeNull();
+    expect(u.nickname).toMatch(/^회원[0-9a-f]{8}$/);
+    expect(u.nicknameKey).toBe(u.nickname.toLowerCase());
+    expect(
+      await prisma.report.count({
+        where: { targetType: "user", targetId: target.id, status: "pending" },
+      }),
+    ).toBe(0);
+    expect((await m.resetReportedProfile(target.id))?.reporterIds).toEqual([]); // 다시 눌러도 중복 없음
+    expect(await m.resetReportedProfile("없는id")).toBeNull();
+  });
+
+  test("탈퇴한 회원의 프로필 신고는 처리할 수 없는 대상 — 배지에서 빠지고 정리 작업이 닫음", async () => {
+    const target = await makeUser(prisma);
+    const r1 = (await makeUser(prisma)).id;
+    await m.createReport({
+      reporterId: r1,
+      targetType: "user",
+      targetId: target.id,
+      reason: "spam",
+    });
+    const before = await m.countPendingReportTargets();
+    await prisma.user.update({
+      where: { id: target.id },
+      data: { status: "withdrawn", role: "withdrawn" },
+    });
+    expect(await m.countPendingReportTargets()).toBe(before - 1);
+    await m.closeOrphanReports();
+    expect(
+      await prisma.report.count({
+        where: { targetType: "user", targetId: target.id, status: "pending" },
+      }),
+    ).toBe(0);
+  });
+});
