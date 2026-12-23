@@ -7,6 +7,7 @@ import { swallow } from "@/lib/log";
 import { visibleFeedWhere } from "@/lib/feed-access";
 import { pageWindow, sliceHasMore } from "@/lib/pagination";
 import type { Result } from "@/lib/result";
+import { blockBetween } from "@/lib/blocks";
 
 export type FollowResult = Result;
 
@@ -24,6 +25,16 @@ export async function followUser(
     select: { role: true, status: true, nickname: true },
   });
   if (!target || target.role !== "member" || target.status !== "approved")
+    return { ok: false, error: "팔로우할 수 없는 대상입니다." };
+  // 차단 사이(어느 방향이든)엔 팔로우 불가 — 차단당한 쪽엔 일반 문구.
+  const block = await blockBetween(followerId, followingId);
+  if (block === "by-me")
+    return {
+      ok: false,
+      error:
+        "차단한 회원은 팔로우할 수 없습니다. 차단을 해제하면 다시 할 수 있습니다.",
+    };
+  if (block === "by-them")
     return { ok: false, error: "팔로우할 수 없는 대상입니다." };
 
   const existing = await prisma.follow.findUnique({

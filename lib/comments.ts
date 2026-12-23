@@ -6,6 +6,7 @@ import { getReactionSummaries } from "@/lib/comment-reactions";
 import type { ReactionSummary } from "@/lib/reactions";
 import { visibleFeedWhere } from "@/lib/feed-access";
 import { closeReportsFor } from "@/lib/reports";
+import { blockBetween } from "@/lib/blocks";
 
 type AddInput = {
   feedId: string;
@@ -28,19 +29,38 @@ function parseCommentContent(
   return { ok: true, content: parsed.data.content };
 }
 
+const BLOCKED_BY_ME =
+  "차단한 회원과는 댓글을 주고받을 수 없습니다. 차단을 해제하면 다시 할 수 있습니다.";
+
 export async function addComment(input: AddInput): Promise<AddResult> {
   const parsed = parseCommentContent(input.content);
   if (!parsed.ok) return parsed;
 
+  // 차단 사이(lib/blocks)엔 상대 글에 댓글·상대 댓글에 답글 불가. 막힌 쪽엔 일반 문구, 차단한 쪽엔 해제 안내.
+  const feed = await prisma.feed.findUnique({
+    where: { id: input.feedId },
+    select: { authorId: true },
+  });
+  if (feed?.authorId) {
+    const block = await blockBetween(input.userId, feed.authorId);
+    if (block === "by-me") return { ok: false, error: BLOCKED_BY_ME };
+    if (block === "by-them")
+      return { ok: false, error: "이 글에는 댓글을 달 수 없습니다." };
+  }
+
   if (input.parentId) {
     const parent = await prisma.comment.findUnique({
       where: { id: input.parentId },
-      select: { feedId: true, parentId: true },
+      select: { feedId: true, parentId: true, userId: true },
     });
     if (!parent || parent.feedId !== input.feedId)
       return { ok: false, error: "원댓글을 찾을 수 없습니다." };
     if (parent.parentId)
       return { ok: false, error: "대댓글에는 답글을 달 수 없습니다." };
+    const block = await blockBetween(input.userId, parent.userId);
+    if (block === "by-me") return { ok: false, error: BLOCKED_BY_ME };
+    if (block === "by-them")
+      return { ok: false, error: "이 댓글에는 답글을 달 수 없습니다." };
   }
 
   const c = await prisma.comment.create({

@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import type { Result } from "@/lib/result";
+import { getBlockedIds } from "@/lib/blocks";
 
 // 회원 숨기기(뮤트) — 일방향·비공개. 숨긴 회원의 댓글은 접히고(앱 화면), 회원 글 목록에서 빠지고,
 // 그 회원이 일으킨 알림이 오지 않는다. 직접 프로필을 열면 그대로 보인다.
@@ -41,13 +42,17 @@ export async function isMuted(
   return m !== null;
 }
 
-// 내가 숨긴 회원 id들 — 같은 요청 안(목록·댓글) 중복 조회를 1회로.
+// 내 화면에서 뺄 회원 id들 — 숨긴 회원 + 차단한 회원(lib/blocks). 같은 요청 안(목록·댓글) 중복 조회를 1회로.
+// 숨기기 버튼 상태(isMuted)·숨긴 회원 목록은 숨기기만 본다.
 export const getMutedIds = cache(async (muterId: string): Promise<string[]> => {
-  const rows = await prisma.mute.findMany({
-    where: { muterId },
-    select: { mutedId: true },
-  });
-  return rows.map((r) => r.mutedId);
+  const [rows, blocked] = await Promise.all([
+    prisma.mute.findMany({
+      where: { muterId },
+      select: { mutedId: true },
+    }),
+    getBlockedIds(muterId),
+  ]);
+  return [...new Set([...rows.map((r) => r.mutedId), ...blocked])];
 });
 
 // 숨긴 회원 목록(내 계정 화면) — 최근 숨긴 순.

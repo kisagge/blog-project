@@ -8,6 +8,7 @@ import { publishUnread } from "@/lib/events";
 import { commentPermalink } from "@/lib/share";
 import { pageWindow } from "@/lib/pagination";
 import { isMuted, mutedAmong } from "@/lib/mutes";
+import { blockBetween, blockedAmong } from "@/lib/blocks";
 import { isUniqueViolation } from "@/lib/prisma-errors";
 import { swallow } from "@/lib/log";
 
@@ -60,6 +61,21 @@ export async function setNotificationPrefs(
       notifyOnSitePost: prefs.onSitePost,
     },
   });
+}
+
+// 받는 사람이 보낸 사람의 알림을 받지 않는지: 숨김(받는 쪽이) 또는 차단 관계(어느 방향이든).
+async function silenced(recipientId: string, fromUserId: string) {
+  return (
+    (await isMuted(recipientId, fromUserId)) ||
+    (await blockBetween(recipientId, fromUserId)) !== null
+  );
+}
+async function silencedAmong(recipientIds: string[], fromUserId: string) {
+  const [muted, blocked] = await Promise.all([
+    mutedAmong(recipientIds, fromUserId),
+    blockedAmong(recipientIds, fromUserId),
+  ]);
+  return new Set([...muted, ...blocked]);
 }
 
 export async function createNotification(
@@ -258,7 +274,7 @@ export async function notifyCommentReply(args: {
   });
   if (!parent || parent.userId === args.fromUserId) return;
   if (!parent.user.notifyOnReply) return; // 수신자가 답글 알림을 끔
-  if (await isMuted(parent.userId, args.fromUserId)) return; // 수신자가 보낸 회원을 숨김
+  if (await silenced(parent.userId, args.fromUserId)) return; // 수신자가 보낸 회원을 숨김
   const name = args.fromNickname;
   await notifyGrouped(parent.userId, {
     key: `reply:${args.parentId}`,
@@ -286,7 +302,7 @@ export async function notifyFollow(args: {
     select: { notifyOnFollow: true },
   });
   if (!target || !target.notifyOnFollow) return;
-  if (await isMuted(args.followingId, args.fromUserId)) return;
+  if (await silenced(args.followingId, args.fromUserId)) return;
   const name = args.fromNickname;
   const single = `${name}님이 회원님을 팔로우했습니다.`;
   await notifyGrouped(args.followingId, {
@@ -337,7 +353,7 @@ export async function notifyFollowersNewPost(feedId: string) {
     },
     select: { followerId: true },
   });
-  const muted = await mutedAmong(
+  const muted = await silencedAmong(
     follows.map((f) => f.followerId),
     feed.authorId,
   );
@@ -441,7 +457,7 @@ export async function notifyFeedComment(args: {
     select: { notifyOnComment: true },
   });
   if (!owner?.notifyOnComment) return;
-  if (await isMuted(ownerId, args.fromUserId)) return;
+  if (await silenced(ownerId, args.fromUserId)) return;
   const name = args.fromNickname;
   const title = feed?.title ?? "글";
   await notifyGrouped(ownerId, {
@@ -509,7 +525,7 @@ export async function notifyCommentMention(args: {
     .filter((mb) => mb.id !== args.fromUserId && mb.notifyOnMention)
     .slice(0, MAX_MENTIONS)
     .map((mb) => mb.id);
-  const muted = await mutedAmong(targets, args.fromUserId);
+  const muted = await silencedAmong(targets, args.fromUserId);
   targets = targets.filter((id) => !muted.has(id));
   // 묶음 갱신은 받는 사람마다(최대 MAX_MENTIONS명), 푸시는 구독 조회 한 번으로 각자의 문구를.
   const pushes = [];

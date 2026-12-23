@@ -33,6 +33,12 @@ vi.mock("@/app/u/follow-button", () => ({
 vi.mock("@/app/u/mute-button", () => ({
   default: () => <button>숨기기</button>,
 }));
+vi.mock("@/app/u/block-button", () => ({
+  default: ({ initialBlocked }: { initialBlocked: boolean }) => (
+    <button>{initialBlocked ? "차단 해제" : "차단"}</button>
+  ),
+}));
+vi.mock("@/lib/blocks", () => ({ isBlocked: vi.fn(async () => false) }));
 vi.mock("@/app/report/report-button", () => ({
   default: ({ targetType }: { targetType: string }) => (
     <button>신고({targetType})</button>
@@ -79,5 +85,16 @@ describe("프로필 신고 버튼", () => {
     unmount();
     render(await MemberProfilePage(props("me")));
     expect(screen.queryByRole("button", { name: /신고/ })).toBeNull();
+  });
+});
+
+describe("프로필 차단 버튼", () => {
+  test("다른 회원 프로필엔 차단 버튼, 내 프로필엔 없음", async () => {
+    viewer.id = "me";
+    const { unmount } = render(await MemberProfilePage(props("other")));
+    expect(screen.getByRole("button", { name: "차단" })).toBeInTheDocument();
+    unmount();
+    render(await MemberProfilePage(props("me")));
+    expect(screen.queryByRole("button", { name: "차단" })).toBeNull();
   });
 });

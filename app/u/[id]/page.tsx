@@ -15,6 +15,8 @@ import { commentPermalink } from "@/lib/share";
 import KstTime from "@/app/ui/kst-time";
 import MemberPostList from "./member-post-list";
 import ReportButton from "@/app/report/report-button";
+import BlockButton from "@/app/u/block-button";
+import { isBlocked } from "@/lib/blocks";
 
 export const dynamic = "force-dynamic";
 
@@ -64,13 +66,14 @@ export default async function MemberProfilePage({
   const session = await getMemberSession();
   const viewerId = session?.userId;
   const isOwn = viewerId === id;
-  const [posts, comments, counts, viewerFollows, viewerMuted] =
+  const [posts, comments, counts, viewerFollows, viewerMuted, viewerBlocked] =
     await Promise.all([
       listMemberPosts(id),
       getCommentsByUser(id, 20),
       getFollowCounts(id),
       viewerId && !isOwn ? isFollowing(viewerId, id) : Promise.resolve(false),
       viewerId && !isOwn ? isMuted(viewerId, id) : Promise.resolve(false),
+      viewerId && !isOwn ? isBlocked(viewerId, id) : Promise.resolve(false),
     ]);
 
   return (
@@ -110,6 +113,11 @@ export default async function MemberProfilePage({
                 targetId={id}
                 nickname={profile.nickname}
                 initialMuted={viewerMuted}
+              />
+              <BlockButton
+                targetId={id}
+                nickname={profile.nickname}
+                initialBlocked={viewerBlocked}
               />
               {/* 닉네임·소개·사진이 문제일 때 — 관리자가 프로필을 초기화하거나 기각 */}
               <span className="self-center text-sm text-zinc-500">
