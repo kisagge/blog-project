@@ -136,6 +136,8 @@ model User {
   followers  Follow[] @relation("following") // 나를 팔로우하는 관계
   mutes      Mute[]   @relation("muter") // 내가 숨긴 회원
   mutedBy    Mute[]   @relation("muted") // 나를 숨긴 회원
+  blocks     Block[]  @relation("blocker") // 내가 차단한 회원
+  blockedBy  Block[]  @relation("blocked") // 나를 차단한 회원
 
   @@index([nickname]) // 멘션 후보 조회(lib/mention-candidates)
 }
@@ -166,6 +168,20 @@ model Mute {
 
   @@unique([muterId, mutedId])
   @@index([mutedId])
+}
+
+// 회원 차단 — 숨기기(내 화면에서 안 보임)에 더해 두 사람 사이의 댓글·답글·팔로우·알림을 막는다(lib/blocks).
+// 한쪽 방향으로 기록하지만 주고받기는 어느 쪽이 차단했든 막힌다. 상대에게 알리지 않는다.
+model Block {
+  id        String   @id @default(uuid())
+  blockerId String   // 차단한 회원
+  blockedId String   // 차단된 회원
+  createdAt DateTime @default(now())
+  blocker   User     @relation("blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
 }
 
 // 인앱 알림(회원별). 답글 등 이벤트 시 생성, readAt로 읽음 관리.

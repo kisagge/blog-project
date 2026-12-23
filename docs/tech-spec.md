@@ -127,6 +127,8 @@ Prisma 7이 내장 쿼리 엔진을 제거함에 따라 `@prisma/adapter-better-
 - **댓글 이모지 리액션**: ♥ 좋아요와 **공존**하는 별도 모델(`CommentReaction` `(comment, user, emoji)` 유니크)로 고정 5종(👍 😂 😮 😢 🎉) 반응을 댓글·대댓글에 단다. 좋아요 토글과 **동형** — `$transaction`으로 토글+카운트 원자화, SSE `reaction` 이벤트로 카운트 라이브 전파(본인 `reacted`는 컴포넌트 낙관 상태가 소유 → 타인 반응이 내 토글을 덮어쓰지 않음). 집계는 `getReactionSummaries`가 `groupBy(commentId,emoji)` 1회로 묶어 노드에 부착(좋아요 `likedIds`와 동형, count>0만). 이모지 상수·라벨은 클라이언트 공용 모듈로 분리(`lib/reactions.ts`, DB 함수는 server-only). 칩은 `aria-pressed`, 추가 picker는 `aria-haspopup`/`aria-expanded`+`menuitemcheckbox`(Esc·바깥클릭 닫기·포커스 복귀). 클릭은 낙관 토글+500ms 디바운스(짝수 연타 no-op)이며, **액션 실패 시(글로벌 IP 429 등) 낙관 상태를 롤백**(인플라이트 중 재토글은 레이스 가드로 최신 의도 보존, follow 버튼과 동일 패턴).
 - **글 이모지 리액션**: 같은 5종 세트를 **글(피드 포스트)** 본문에도 적용(`FeedReaction` `(feed, user, emoji)` 유니크 — `CommentReaction`과 동형, `lib/reactions.ts` 상수 그대로 재사용). 댓글 리액션은 트리 노드에 부착돼 `comment-section`의 SSE 병합으로 갱신되지만, 글 리액션은 **좋아요 버튼처럼 leaf 컴포넌트가 피드 SSE를 직접 구독**(`feedReaction` 이벤트로 카운트 갱신, 재접속 시 `getFeedReactionSummaryAction`로 재동기화 — 단, 인플라이트 토글이 있으면 낙관 상태를 보존). 좋아요/북마크 줄 아래에 배치하며 글 SSE 연결 1개를 공유한다.
 
+- **회원 차단**: 숨기기(내 화면에서 안 보임)만으로는 상대가 여전히 내 글에 댓글·내 댓글에 답글을 달고, 멘션하고, 팔로우할 수 있었다 → `Block`(마이그레이션 `20261223000000_block`, 한쪽 방향 기록) + `lib/blocks`. 두 사람 사이(어느 쪽이 차단했든)엔 상대 글에 댓글·상대 댓글에 답글(`addComment`)·팔로우(`followUser`)가 막히고, 답글·멘션·댓글·팔로우 알림이 가지 않는다(`notifications`의 `silenced`/`silencedAmong` = 숨김 + 차단 양방향). 차단하는 순간 서로의 팔로우를 푼다(한 트랜잭션). 내 화면에서 상대 콘텐츠를 빼는 건 `getMutedIds`가 차단도 합쳐 세서 숨기기가 적용되던 모든 곳(댓글 접힘·글 목록·검색·인기 글·태그)이 그대로 따른다 — 숨기기 버튼 상태(`isMuted`)와 숨긴 회원 목록은 숨기기만. 막힌 쪽엔 일반 문구("이 글에는 댓글을 달 수 없습니다", "팔로우할 수 없는 대상입니다"), 차단한 쪽엔 해제 안내. 상대에게 알리지 않는다. 프로필 "차단"(서로의 팔로우가 풀리니 확인 창), 내 계정 "숨김·차단" 탭에 차단 목록·해제, 요청 한도 `block`(20/10분). 함께: 팔로우 버튼이 실패하면 말없이 되돌아가던 것을 이유 표시(`role="alert"`)로.
+
 ### 4.7 PWA + 웹 푸시 + 인앱 알림
 
 설치형 PWA와 알림을 함께 구축.
@@ -210,7 +212,7 @@ Prisma 7이 내장 쿼리 엔진을 제거함에 따라 `@prisma/adapter-better-
 
 ### 4.11 테스트 전략
 
-DB 로직은 prisma 호출을 mock하면 동어반복이 되므로, **임시 SQLite에 실제 쿼리를 돌려** 검증하는 통합 테스트 헬퍼(`lib/test-db.ts`)를 만들어(스키마는 Vitest `globalSetup`이 **실제 마이그레이션**(`prisma migrate deploy`)으로 템플릿 DB를 1회 만들고 파일마다 복사 — 예전엔 DDL을 손으로 옮겨 적어 어긋날 위험이 있었고, 전환 전 두 스키마의 테이블·컬럼·인덱스·FK·트리거 일치를 비교 검증) 페이지네이션·검색·접근 제어·승인 흐름·댓글 깊이·좋아요·알림·속도 제한·신고까지 커버. 인증 계층도 가드: **JWT 위조 거부**(다른 시크릿·변조 토큰), **세션/리셋 쿠키**(`next/headers` 모킹), **DAL 인가**(역할·승인·`verifySession` 리다이렉트 — `React cache()`는 시나리오별 `resetModules`+재import로 우회), **인증 서버액션**(signin·signup·forgot-password 3단계 — 의존성 모킹, `redirect()`의 `NEXT_REDIRECT` throw 단언). **핵심 클라이언트 컴포넌트는 RTL(jsdom)**로도 검증 — 댓글 트리 병합 순수 로직(`merge`: 생성·수정·삭제·좋아요·dedup), 댓글 항목(작성자 링크·수정/삭제 권한·편집 흐름), 공유 바(클립보드·기기공유·X 인텐트), 내비 드로어(역할별 메뉴·`aria-expanded`·`inert`·Esc), 댓글 섹션 SSE 배선(가짜 이벤트 emit → 트리 갱신). 서버 액션·EventSource·toast는 `vi.mock`/주입으로 격리. 전체 **17 → 1693 테스트**로 확장.
+DB 로직은 prisma 호출을 mock하면 동어반복이 되므로, **임시 SQLite에 실제 쿼리를 돌려** 검증하는 통합 테스트 헬퍼(`lib/test-db.ts`)를 만들어(스키마는 Vitest `globalSetup`이 **실제 마이그레이션**(`prisma migrate deploy`)으로 템플릿 DB를 1회 만들고 파일마다 복사 — 예전엔 DDL을 손으로 옮겨 적어 어긋날 위험이 있었고, 전환 전 두 스키마의 테이블·컬럼·인덱스·FK·트리거 일치를 비교 검증) 페이지네이션·검색·접근 제어·승인 흐름·댓글 깊이·좋아요·알림·속도 제한·신고까지 커버. 인증 계층도 가드: **JWT 위조 거부**(다른 시크릿·변조 토큰), **세션/리셋 쿠키**(`next/headers` 모킹), **DAL 인가**(역할·승인·`verifySession` 리다이렉트 — `React cache()`는 시나리오별 `resetModules`+재import로 우회), **인증 서버액션**(signin·signup·forgot-password 3단계 — 의존성 모킹, `redirect()`의 `NEXT_REDIRECT` throw 단언). **핵심 클라이언트 컴포넌트는 RTL(jsdom)**로도 검증 — 댓글 트리 병합 순수 로직(`merge`: 생성·수정·삭제·좋아요·dedup), 댓글 항목(작성자 링크·수정/삭제 권한·편집 흐름), 공유 바(클립보드·기기공유·X 인텐트), 내비 드로어(역할별 메뉴·`aria-expanded`·`inert`·Esc), 댓글 섹션 SSE 배선(가짜 이벤트 emit → 트리 갱신). 서버 액션·EventSource·toast는 `vi.mock`/주입으로 격리. 전체 **17 → 1706 테스트**로 확장.
 
 ### 4.12 콘텐츠 신고·모더레이션
 
@@ -409,5 +411,5 @@ DB 로직은 prisma 호출을 mock하면 동어반복이 되므로, **임시 SQL
 - 운영 장애(디스크 고갈·OOM) 원인 규명 및 해소 → 배포 성공률·안정성 확보
 - Prisma 7 드라이버 어댑터 도입으로 런타임 엔진 바이너리 제거
 - 단일 관리자 → 가입·승인 회원 + 댓글·좋아요·알림·신고·모더레이션·PWA로 커뮤니티 기능 확장(역할 유니온 세션·공용 접근 제어)
-- 통합 테스트 도입(17 → 1693), CI에서 타입체크·린트·테스트·이미지 빌드 게이트
+- 통합 테스트 도입(17 → 1706), CI에서 타입체크·린트·테스트·이미지 빌드 게이트
 - 기능 단위 PR + 자동 배포 + pre-1.0 semver 버전 관리로 변경 이력 정리
