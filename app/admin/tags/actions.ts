@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { verifySession } from "@/lib/dal";
 import { logAudit } from "@/lib/audit";
-import { rssCache } from "@/lib/rss";
+import { clearPublicCaches } from "@/lib/public-cache";
 import type { FormState } from "@/lib/form-state";
 import {
   deleteTag,
@@ -19,7 +19,7 @@ function revalidateTags() {
   revalidatePath("/community");
   revalidatePath("/sitemap.xml");
   revalidatePath("/admin/tags");
-  rssCache.clear();
+  clearPublicCaches(); // RSS·sitemap·태그 글 수
 }
 
 export async function renameTagAction(

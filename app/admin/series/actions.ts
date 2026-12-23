@@ -3,7 +3,7 @@ import { swallow } from "@/lib/log";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { verifySession } from "@/lib/dal";
-import { rssCache } from "@/lib/rss";
+import { clearPublicCaches } from "@/lib/public-cache";
 import { SeriesSchema, fieldErrors } from "@/lib/validation";
 import {
   createSeries,
@@ -22,7 +22,7 @@ function revalidateSeries() {
   revalidatePath("/admin/series");
   revalidatePath("/series", "layout");
   revalidatePath("/feed", "layout"); // 글 상세 시리즈 박스
-  rssCache.clear(); // 시리즈 RSS
+  clearPublicCaches(); // 시리즈 RSS·sitemap
 }
 
 function toInput(formData: FormData) {

@@ -85,6 +85,17 @@ export async function getTagsWithCounts(
   return opts?.limit ? sorted.slice(0, opts.limit) : sorted;
 }
 
+// 태그 글 수(역할별) 캐시 — 태그 화면(/feed/tags)·검색이 함께 쓴다. 예전엔 태그 화면이 방문마다 전체를 다시 셌다
+// (검색만 캐시). 관리자 글 저장·삭제·태그 변경·예약 발행 때 clearPublicCaches()로 바로 비우고, 회원 글 변동은
+// 1분 안에 반영(이름 붙은 캐시라 프로세스 전역 — 비우는 쪽과 읽는 쪽이 같은 캐시).
+export const tagCountsCache = createTtlCache<
+  Awaited<ReturnType<typeof getTagsWithCounts>>
+>({ name: "tag-counts", ttlMs: 60_000, max: 4 });
+
+export function getCachedTagsWithCounts(role: ViewerRole) {
+  return tagCountsCache.getOrSet(role, () => getTagsWithCounts(role));
+}
+
 // 커뮤니티 상단 태그 칩(회원 글 태그 상위 12개). 방문마다 전체 태그를 집계하던 것을 역할별 1분 캐시로 —
 // 칩의 글 수가 잠깐 늦게 바뀌는 정도라 즉시 비우지 않는다(이름 붙은 캐시라 프로세스 전역).
 const communityChips = createTtlCache<

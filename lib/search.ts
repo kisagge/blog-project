@@ -2,8 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { MAX_SEARCH_QUERY, searchFeeds } from "@/lib/feeds";
 import { visibleFeedWhere } from "@/lib/feed-access";
-import { getTagsWithCounts } from "@/lib/tags";
-import { createTtlCache } from "@/lib/ttl-cache";
+import { getCachedTagsWithCounts } from "@/lib/tags";
 import { nicknameKey } from "@/lib/nickname";
 import type { ViewerRole } from "@/lib/visibility";
 
@@ -44,11 +43,8 @@ const byCountThenName =
 // 거르되, 집계는 역할별 1분 캐시 — 검색할 때마다 다시 세지 않게(글 수가 잠깐 늦을 뿐).
 // (이름이 맞는 태그 id로 먼저 좁히면 오히려 느렸다: tagId IN이 붙으면 SQLite가 글을 먼저 읽고 글마다 태그 수만큼
 // 조회해, 글 2만·태그 후보 100개에서 18ms → 345ms. 실측으로 확인해 전체 집계 + 캐시로.)
-const tagCounts = createTtlCache<Awaited<ReturnType<typeof getTagsWithCounts>>>(
-  { name: "search-tag-counts", ttlMs: 60_000, max: 4 },
-);
 async function matchingTags(query: string, role: ViewerRole) {
-  const all = await tagCounts.getOrSet(role, () => getTagsWithCounts(role));
+  const all = await getCachedTagsWithCounts(role); // 태그 화면과 같은 캐시(lib/tags)
   const q = query.toLocaleLowerCase("ko");
   return all
     .filter((t) => t.name.toLocaleLowerCase("ko").includes(q))
