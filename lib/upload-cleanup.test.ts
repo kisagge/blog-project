@@ -83,3 +83,41 @@ describe("pruneOrphanUploads", () => {
     });
   });
 });
+
+describe("고아 정리 비용 — 파일 수만큼 본문 전체를 다시 훑지 않음", () => {
+  test("후보 파일이 많아도 본문은 한 번만 읽고(파일마다 참조 검사 쿼리 없음) 결과는 같다", async () => {
+    const vi = (await import("vitest")).vi;
+    const u = await makeUser(prisma);
+    const f = await makeFeed(prisma, { content: "참조 없음" });
+    const names: string[] = [];
+    for (let i = 100; i < 160; i++) names.push(file(n(i), 60));
+    // 몇 개는 참조: 댓글(평문 주소)·글 본문(쿼리 포함 주소)
+    await makeComment(prisma, f.id, u.id, {
+      content: `보세요 /uploads/${n(100)}`,
+    });
+    await prisma.feed.update({
+      where: { id: f.id },
+      data: {
+        content: `![](/uploads/${n(101)}?w=1&h=1) 그리고 https://x.test/uploads/${n(102)}`,
+      },
+    });
+    const raw = vi.spyOn(prisma, "$queryRaw");
+    const r = await m.pruneOrphanUploads(NOW);
+    expect(raw).not.toHaveBeenCalled();
+    raw.mockRestore();
+    expect(r.deleted).toBe(57);
+    for (const i of [100, 101, 102]) expect(exists(n(i))).toBe(true);
+    expect(exists(n(103))).toBe(false);
+  });
+
+  test("후보가 없으면(전부 최근 파일) DB를 읽지 않음", async () => {
+    const vi = (await import("vitest")).vi;
+    const fresh = mkdtempSync(join(tmpdir(), "uploads-fresh-"));
+    writeFileSync(join(fresh, n(200)), "x"); // 방금 만든 파일 하나뿐
+    const spy = vi.spyOn(prisma.feed, "findMany");
+    await m.pruneOrphanUploads(NOW, fresh);
+    rmSync(fresh, { recursive: true, force: true });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+});

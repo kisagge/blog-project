@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { rssCache } from "@/lib/rss";
+import { clearPublicCaches } from "@/lib/public-cache";
 import { kstWallClockToUtc } from "@/lib/kst";
 import { startBackgroundTask, stopBackgroundTask } from "@/lib/background-task";
 import { announceSitePosts } from "@/lib/notifications";
@@ -12,7 +12,7 @@ export async function publishDueFeeds(now: Date = new Date()): Promise<number> {
     where: { status: "draft", scheduledAt: { lte: now } },
     data: { status: "published", publishedAt: now, scheduledAt: null },
   });
-  if (res.count > 0) rssCache.clear(); // 새로 발행된 글을 RSS에 바로 반영
+  if (res.count > 0) clearPublicCaches(); // 새로 발행된 글을 RSS·sitemap·태그 글 수에 바로 반영
   // 예약 발행된 글 + 앞서 알림 생성에 실패해 아직 알리지 못한 글을 회원에게(글마다 한 번).
   await announceSitePosts();
   return res.count;

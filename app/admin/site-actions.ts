@@ -14,6 +14,7 @@ import { sendTestMail } from "@/lib/mailer";
 import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { clearPublicCaches } from "@/lib/public-cache";
 
 // 관리자 사이트 설정 액션: 점검 모드, 관리자 닉네임, 관리자 세션, 메일 발송 테스트, 소개 페이지, 문의 이메일.
 
@@ -108,6 +109,7 @@ export async function saveAboutAction(
       : "소개 페이지 비움(비공개)",
   });
   revalidatePath("/", "layout");
+  clearPublicCaches(); // sitemap(소개 페이지 유무·수정 시각)
   return { done: true };
 }
 

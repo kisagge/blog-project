@@ -5,13 +5,19 @@ import { getPublicTagSlugs } from "@/lib/tags";
 import { feedLastModified } from "@/lib/feed-dates";
 import { getPublicEnabled, readAboutRaw } from "@/lib/site-config";
 import { visibleFeedWhere } from "@/lib/feed-access";
+import { sitemapCache } from "@/lib/public-cache";
 
 // DB를 조회하므로 요청 시 생성(빌드 타임 prerender 방지).
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  // 점검 중엔 색인할 공개 페이지가 없다(모두 /maintenance로 리다이렉트) — 빈 목록.
+  // 점검 중엔 색인할 공개 페이지가 없다(모두 /maintenance로 리다이렉트) — 빈 목록(캐시와 무관하게 먼저).
   if (!(await getPublicEnabled())) return [];
+  // 결과는 메모리 캐시(lib/public-cache) — 글이 바뀌는 곳에서 clearPublicCaches()로 바로 비운다.
+  return sitemapCache.getOrSet("all", buildSitemap);
+}
+
+async function buildSitemap(): Promise<MetadataRoute.Sitemap> {
   // 비로그인도 볼 수 있는 전체공개 콘텐츠만 색인 대상(회원공개·비공개 제외).
   const [feeds, dfs, publicSeries, tagSlugs, about] = await Promise.all([
     prisma.feed.findMany({

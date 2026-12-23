@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 vi.mock("@/lib/dal", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("@/lib/rss", () => ({ rssCache: { clear: vi.fn() } }));
+vi.mock("@/lib/public-cache", () => ({ clearPublicCaches: vi.fn() }));
 vi.mock("@/lib/admin-tags", () => ({
   renameTag: vi.fn(async () => ({ ok: true })),
   mergeTag: vi.fn(async () => ({
@@ -27,7 +27,7 @@ import {
 import { verifySession } from "@/lib/dal";
 import { logAudit } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
-import { rssCache } from "@/lib/rss";
+import { clearPublicCaches } from "@/lib/public-cache";
 import { mergeTag, renameTag } from "@/lib/admin-tags";
 import { formData } from "@/test/helpers";
 
@@ -48,7 +48,7 @@ describe("태그 관리 액션", () => {
       }),
     );
     expect(revalidatePath).toHaveBeenCalledWith("/feed", "layout");
-    expect(rssCache.clear).toHaveBeenCalled();
+    expect(clearPublicCaches).toHaveBeenCalled();
   });
 
   test("실패는 필드 오류로(감사 로그·갱신 없음)", async () => {

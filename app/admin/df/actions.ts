@@ -9,11 +9,13 @@ import {
   setFeaturedVisibility,
 } from "@/lib/df-characters";
 import { isVisibility, type Visibility } from "@/lib/visibility";
+import { clearPublicCaches } from "@/lib/public-cache";
 
 // 관리 화면 + 공개 /df(목록·상세는 /df 아래).
 function revalidateDf() {
   revalidatePath("/admin/df");
   revalidatePath("/df");
+  clearPublicCaches(); // sitemap(공개 캐릭터 목록)
 }
 
 export type DfSearchState =
