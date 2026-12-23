@@ -35,3 +35,13 @@ describe("좁은 화면(휴대폰)", () => {
       expect(a).toHaveClass("whitespace-nowrap");
   });
 });
+
+describe("최근 댓글 탭", () => {
+  test("관리자 메뉴에 '댓글'(/admin/comments)", () => {
+    render(<AdminNav />);
+    expect(screen.getByRole("link", { name: "댓글" })).toHaveAttribute(
+      "href",
+      "/admin/comments",
+    );
+  });
+});

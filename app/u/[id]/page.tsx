@@ -14,6 +14,7 @@ import { guardPublicAccess } from "@/lib/site-config";
 import { commentPermalink } from "@/lib/share";
 import KstTime from "@/app/ui/kst-time";
 import MemberPostList from "./member-post-list";
+import ReportButton from "@/app/report/report-button";
 
 export const dynamic = "force-dynamic";
 
@@ -110,6 +111,10 @@ export default async function MemberProfilePage({
                 nickname={profile.nickname}
                 initialMuted={viewerMuted}
               />
+              {/* 닉네임·소개·사진이 문제일 때 — 관리자가 프로필을 초기화하거나 기각 */}
+              <span className="self-center text-sm text-zinc-500">
+                <ReportButton targetType="user" targetId={id} />
+              </span>
             </div>
           )}
           {profile.bio && (

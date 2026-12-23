@@ -9,8 +9,11 @@ import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { swallow } from "@/lib/log";
 import { getViewerRole } from "@/lib/dal";
 import { getReadableCommentFeed, getReadableFeed } from "@/lib/feed-access";
+import type { ReportTargetType } from "@/lib/report-reasons";
 
 async function canReportTarget(targetType: unknown, targetId: string) {
+  // 프로필: 회원이면 볼 수 있다(프로필 화면은 회원 전용) — 대상이 승인 회원인지는 createReport가 확인.
+  if (targetType === "user") return true;
   if (targetType !== "comment" && targetType !== "feed") return false;
   const role = await getViewerRole();
   const readable =
@@ -22,7 +25,7 @@ async function canReportTarget(targetType: unknown, targetId: string) {
 
 // 신고 제출. 승인 회원/관리자만(차단·비로그인 거부). 본인·중복·관리자 콘텐츠는 createReport에서 방어.
 export async function submitReportAction(
-  args: { targetType: "comment" | "feed"; targetId: string },
+  args: { targetType: ReportTargetType; targetId: string },
   formData: FormData,
 ): Promise<{ ok: true } | { error: string }> {
   const actor = await getCommentActor();

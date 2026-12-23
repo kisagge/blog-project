@@ -920,3 +920,46 @@ describe("notifyReportersResult(신고 처리 결과를 신고자에게)", () =>
     ).resolves.toBeUndefined();
   });
 });
+
+describe("프로필 신고 결과", () => {
+  test("신고자 문구(프로필) + 초기화된 회원에게 안내(내 정보로)", async () => {
+    const rep = await prisma.user.create({
+      data: {
+        email: "pr1@x.com",
+        nickname: "프신고",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const owner = await prisma.user.create({
+      data: {
+        email: "pr2@x.com",
+        nickname: "프주인",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    await m.notifyReportersResult({
+      reporterIds: [rep.id],
+      targetType: "user",
+      hidden: true,
+    });
+    await m.notifyProfileReset(owner.id);
+    expect(
+      (await m.listNotificationsPage(rep.id, 1)).items.map((n) => n.body),
+    ).toEqual([
+      "신고하신 프로필이 검토 후 초기화되었습니다. 신고해 주셔서 감사합니다.",
+    ]);
+    expect(
+      (await m.listNotificationsPage(owner.id, 1)).items.map((n) => [
+        n.body,
+        n.url,
+      ]),
+    ).toEqual([
+      [
+        "회원님의 프로필(닉네임·소개·사진)이 신고 검토 후 초기화되었습니다. 내 정보에서 다시 설정할 수 있습니다.",
+        "/account",
+      ],
+    ]);
+  });
+});

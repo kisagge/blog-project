@@ -138,3 +138,30 @@ export async function listMemberComments(
   ]);
   return { items, total, pageSize: take };
 }
+
+// 사이트 전체 최근 댓글(관리자 — /admin/comments). 신고를 기다리지 않고 새 댓글을 훑어 문제를 찾고 바로 숨기게.
+// 숨김·작성자 삭제 댓글도 표시(상태 배지). 예전엔 회원 상세에서 회원별로만 볼 수 있었다.
+export async function listRecentComments(
+  page: number,
+  pageSize = ADMIN_PAGE_SIZE,
+) {
+  const { skip, take } = pageWindow(page, pageSize);
+  const [items, total] = await Promise.all([
+    prisma.comment.findMany({
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        content: true,
+        createdAt: true,
+        hiddenAt: true,
+        deletedAt: true,
+        user: { select: { id: true, nickname: true, role: true } },
+        feed: { select: { slug: true, title: true } },
+      },
+      skip,
+      take,
+    }),
+    prisma.comment.count(),
+  ]);
+  return { items, total, pageSize: take };
+}

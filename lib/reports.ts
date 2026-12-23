@@ -4,6 +4,7 @@ import type { Prisma } from "@/app/generated/prisma/client";
 import type { ReportReason, ReportTargetType } from "@/lib/report-reasons";
 import { hideFeedImages, restoreFeedImages } from "@/lib/hidden-uploads";
 import { swallow } from "@/lib/log";
+import { nicknameKey } from "@/lib/nickname";
 
 type CreateInput = {
   reporterId: string;
@@ -23,6 +24,22 @@ export function reportSnapshot(
 ): string {
   const text = "title" in t ? `${t.title}\n\n${t.content}` : t.content;
   return text.slice(0, SNAPSHOT_MAX);
+}
+
+// 프로필 신고 당시 모습(닉네임·소개·사진 주소) — 신고 뒤 바꿔도 관리자가 원래 프로필을 본다.
+export function profileSnapshot(u: {
+  nickname: string;
+  bio: string | null;
+  avatarUrl: string | null;
+}): string {
+  return [
+    `닉네임: ${u.nickname}`,
+    u.bio ? `소개: ${u.bio}` : null,
+    u.avatarUrl ? `사진: ${u.avatarUrl}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, SNAPSHOT_MAX);
 }
 
 // 신고 적재. 대상 존재·본인 아님·미숨김·회원 콘텐츠 확인 후 적재(신고 당시 내용 함께).
@@ -54,7 +71,7 @@ export async function createReport(input: CreateInput): Promise<CreateResult> {
     ownerId = c.userId;
     hidden = c.hiddenAt !== null;
     snapshot = reportSnapshot(c);
-  } else {
+  } else if (targetType === "feed") {
     const f = await prisma.feed.findUnique({
       where: { id: targetId },
       select: { authorId: true, hiddenAt: true, title: true, content: true },
@@ -65,6 +82,18 @@ export async function createReport(input: CreateInput): Promise<CreateResult> {
     ownerId = f.authorId;
     hidden = f.hiddenAt !== null;
     snapshot = reportSnapshot(f);
+  } else {
+    // 프로필: 승인 회원만(관리자 시스템 계정·탈퇴·대기 회원은 대상 아님).
+    const u = await prisma.user.findFirst({
+      where: { id: targetId, role: "member", status: "approved" },
+      select: { id: true, nickname: true, bio: true, avatarUrl: true },
+    });
+    if (!u) return { ok: false, error: "대상을 찾을 수 없습니다." };
+    if (u.id === reporterId)
+      return { ok: false, error: "본인 프로필은 신고할 수 없습니다." };
+    ownerId = u.id;
+    hidden = false;
+    snapshot = profileSnapshot(u);
   }
 
   if (ownerId === reporterId)
@@ -112,8 +141,10 @@ export async function createReport(input: CreateInput): Promise<CreateResult> {
 export type ReportQueueItem = {
   targetType: ReportTargetType;
   targetId: string;
-  preview: string; // 댓글 내용 / 글 제목
-  slug: string; // 연결할 /feed/[slug]
+  preview: string; // 댓글 내용 / 글 제목 / 프로필 닉네임
+  slug: string; // 연결할 /feed/[slug](프로필은 "")
+  bio?: string | null; // 프로필 신고: 지금 소개
+  avatarUrl?: string | null; // 프로필 신고: 지금 사진
   authorNickname: string;
   authorId: string | null;
   reportCount: number;
@@ -147,6 +178,15 @@ type CommentTarget = Prisma.CommentGetPayload<{
   select: typeof COMMENT_TARGET_SELECT;
 }>;
 type FeedTarget = Prisma.FeedGetPayload<{ select: typeof FEED_TARGET_SELECT }>;
+const USER_TARGET_SELECT = {
+  id: true,
+  nickname: true,
+  bio: true,
+  avatarUrl: true,
+} as const;
+type UserTarget = Prisma.UserGetPayload<{ select: typeof USER_TARGET_SELECT }>;
+// 신고할 수 있는 프로필 = 탈퇴하지 않은 회원(탈퇴하면 처리할 수 없는 대상 — 배지·정리 작업에서 빠진다).
+const REPORTABLE_USER = { role: "member", status: { not: "withdrawn" } };
 
 // 관리자 화면에 보일 대상 요약(미리보기·링크·작성자). 큐·숨김 목록 공용.
 function commentTarget(c: CommentTarget) {
@@ -171,8 +211,24 @@ function feedTarget(f: FeedTarget) {
   };
 }
 
+// 프로필 대상. slug 없음(글이 아님 — 링크는 admin/reports/helpers.targetHref).
+function userTarget(u: UserTarget) {
+  return {
+    targetType: "user" as const,
+    targetId: u.id,
+    preview: u.nickname,
+    slug: "",
+    authorNickname: u.nickname,
+    authorId: u.id as string | null,
+    bio: u.bio,
+    avatarUrl: u.avatarUrl,
+  };
+}
+
 export type ReportTarget =
-  ReturnType<typeof commentTarget> | ReturnType<typeof feedTarget>;
+  | ReturnType<typeof commentTarget>
+  | ReturnType<typeof feedTarget>
+  | ReturnType<typeof userTarget>;
 
 // 신고 대상 1건의 요약(글 slug·회원 작성자 id는 DB 값). 없으면 null.
 // 숨김 처리 후 화면 갱신·작성자 알림이 클라이언트가 보낸 값을 쓰지 않게 한다.
@@ -187,6 +243,13 @@ export async function findReportTarget(
     });
     return c ? commentTarget(c) : null;
   }
+  if (targetType === "user") {
+    const u = await prisma.user.findFirst({
+      where: { id: targetId, ...REPORTABLE_USER },
+      select: USER_TARGET_SELECT,
+    });
+    return u ? userTarget(u) : null;
+  }
   const f = await prisma.feed.findUnique({
     where: { id: targetId },
     select: FEED_TARGET_SELECT,
@@ -194,9 +257,12 @@ export async function findReportTarget(
   return f ? feedTarget(f) : null;
 }
 
+// 가릴 수 있는 대상(댓글·글). 프로필은 가리지 않고 초기화한다(resetReportedProfile).
+export type HideableTargetType = Exclude<ReportTargetType, "user">;
+
 // 대상 숨김 시각 설정/해제(PrismaPromise 반환 — $transaction 안에서도 사용).
 function setTargetHidden(
-  targetType: ReportTargetType,
+  targetType: HideableTargetType,
   targetId: string,
   hiddenAt: Date | null,
 ) {
@@ -255,8 +321,11 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
   const feedIds = [...byKey.values()]
     .filter((a) => a.targetType === "feed")
     .map((a) => a.targetId);
+  const userIds = [...byKey.values()]
+    .filter((a) => a.targetType === "user")
+    .map((a) => a.targetId);
 
-  const [comments, feeds] = await Promise.all([
+  const [comments, feeds, users] = await Promise.all([
     commentIds.length
       ? prisma.comment.findMany({
           where: { id: { in: commentIds } },
@@ -269,25 +338,39 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
           select: FEED_TARGET_SELECT,
         })
       : [],
+    userIds.length
+      ? prisma.user.findMany({
+          where: { id: { in: userIds }, ...REPORTABLE_USER },
+          select: USER_TARGET_SELECT,
+        })
+      : [],
   ]);
   const commentMap = new Map(comments.map((c) => [c.id, c]));
   const feedMap = new Map(feeds.map((f) => [f.id, f]));
+  const userMap = new Map(users.map((u) => [u.id, u]));
 
   const items: ReportQueueItem[] = [];
   for (const a of byKey.values()) {
     const c = a.targetType === "comment" ? commentMap.get(a.targetId) : null;
     const f = a.targetType === "feed" ? feedMap.get(a.targetId) : null;
-    const target = c ? commentTarget(c) : f ? feedTarget(f) : null;
-    if (!target) continue; // 대상이 사라짐(하드 삭제 등)
+    const u = a.targetType === "user" ? userMap.get(a.targetId) : null;
+    const target = c
+      ? commentTarget(c)
+      : f
+        ? feedTarget(f)
+        : u
+          ? userTarget(u)
+          : null;
+    if (!target) continue; // 대상이 사라짐(하드 삭제·탈퇴 등)
+    const current = u ? profileSnapshot(u) : reportSnapshot((c ?? f)!);
     items.push({
       ...target,
       reportCount: a.count,
       reasons: [...a.reasons],
       firstReportedAt: a.firstReportedAt.toISOString(),
-      hidden: (c ?? f)!.hiddenAt !== null,
+      hidden: u ? false : (c ?? f)!.hiddenAt !== null,
       reportedText: a.snapshot,
-      editedSinceReport:
-        a.snapshot !== null && a.snapshot !== reportSnapshot((c ?? f)!),
+      editedSinceReport: a.snapshot !== null && a.snapshot !== current,
     });
   }
   // 신고 많은 순 → 오래된 순.
@@ -322,7 +405,7 @@ async function closePending(
 
 // 대상을 숨김 처리하고 해당 대상의 pending 신고를 resolved로. reporterIds: 이번에 처리한 신고의 신고자.
 export async function hideTarget(
-  targetType: ReportTargetType,
+  targetType: HideableTargetType,
   targetId: string,
 ): Promise<(ReportTarget & { reporterIds: string[] }) | null> {
   const target = await findReportTarget(targetType, targetId);
@@ -349,7 +432,7 @@ export async function hideTarget(
 
 // 숨김 해제(되돌리기). 신고 상태는 유지(이미 resolved).
 export async function unhideTarget(
-  targetType: ReportTargetType,
+  targetType: HideableTargetType,
   targetId: string,
 ): Promise<ReportTarget | null> {
   const target = await findReportTarget(targetType, targetId);
@@ -358,6 +441,35 @@ export async function unhideTarget(
   if (targetType === "feed")
     await restoreFeedImages(targetId).catch(swallow("reports:restore-images"));
   return target;
+}
+
+// 신고된 프로필 초기화(관리자): 사진·소개를 지우고 닉네임을 임시 이름(회원 + id 앞 8자)으로, 대기 신고는 처리.
+// 프로필은 글처럼 가릴 수 없어(닉네임이 모든 글·댓글에 보인다) 내용을 비운다 — 회원은 내 정보에서 다시 정할 수 있다.
+// 돌려주는 값: 이번에 처리한 신고자(결과 알림)·지울 옛 사진 주소. 회원이 없거나 탈퇴했으면 null.
+export async function resetReportedProfile(userId: string): Promise<{
+  reporterIds: string[];
+  oldAvatarUrl: string | null;
+  oldNickname: string;
+} | null> {
+  const u = await prisma.user.findFirst({
+    where: { id: userId, ...REPORTABLE_USER },
+    select: { nickname: true, avatarUrl: true },
+  });
+  if (!u) return null;
+  const nickname = `회원${userId.replace(/-/g, "").slice(0, 8)}`;
+  const reporterIds = await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        nickname,
+        nicknameKey: nicknameKey(nickname),
+        bio: null,
+        avatarUrl: null,
+      },
+    });
+    return closePending(tx, "user", userId, "resolved", new Date());
+  });
+  return { reporterIds, oldAvatarUrl: u.avatarUrl, oldNickname: u.nickname };
 }
 
 // 신고 기각(숨김 없이 pending → dismissed). 이번에 기각한 신고의 신고자를 돌려준다(결과 알림 대상).
@@ -389,7 +501,7 @@ async function goneTargets(
 ): Promise<Set<string>> {
   const ids = (t: string) =>
     groups.filter((g) => g.targetType === t).map((g) => g.targetId);
-  const [comments, feeds] = await Promise.all([
+  const [comments, feeds, users] = await Promise.all([
     prisma.comment.findMany({
       where: { id: { in: ids("comment") }, deletedAt: null },
       select: { id: true },
@@ -398,10 +510,15 @@ async function goneTargets(
       where: { id: { in: ids("feed") } },
       select: { id: true },
     }),
+    prisma.user.findMany({
+      where: { id: { in: ids("user") }, ...REPORTABLE_USER },
+      select: { id: true },
+    }),
   ]);
   const alive = new Set([
     ...comments.map((c) => `comment:${c.id}`),
     ...feeds.map((f) => `feed:${f.id}`),
+    ...users.map((u) => `user:${u.id}`),
   ]);
   return new Set(
     groups
