@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { authenticateMember } from "@/lib/users";
 import { createMemberSession } from "@/lib/session";
 import { guardPublicForm } from "@/lib/form-guard";
-import type { SimpleFormState } from "@/lib/form-state";
 import { allowAction, refundAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import {
   emailDevice,
@@ -14,7 +13,8 @@ import {
 import { normalizeEmail } from "@/lib/email";
 import { safeNextPath } from "@/lib/next-path";
 
-export type SigninState = SimpleFormState;
+// email: 실패하면 입력한 이메일을 돌려줘 다시 채운다(React 19 폼 초기화 — 비밀번호는 돌려주지 않음).
+export type SigninState = { error?: string; email?: string } | undefined;
 
 export async function signin(
   _state: SigninState,
@@ -34,7 +34,7 @@ export async function signin(
   if (!trusted && !allowAction("signinEmail", key))
     return { error: TOO_MANY_REQUESTS };
   const res = await authenticateMember(email, password);
-  if (!res.ok) return { error: res.error };
+  if (!res.ok) return { error: res.error, email };
   if (!trusted) refundAction("signinEmail", key);
   await rememberDevice(emailDevice(email, res.user.sessionVersion));
   await createMemberSession(

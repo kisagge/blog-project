@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { renderFeed } from "@/test/render-feed";
 import { act } from "react";
 import type { CommentNode } from "@/lib/comments";
@@ -208,5 +208,120 @@ describe("CommentSection 링크로 연 댓글(첫 페이지 밖)", () => {
     expect(region).toHaveTextContent("고친 내용");
     expect(region).not.toHaveTextContent("내용 top");
     expect(document.querySelectorAll("#comment-top")).toHaveLength(1);
+  });
+});
+
+describe("댓글 삭제 실패", () => {
+  test("서버가 거절하면(요청 한도 등) 댓글을 되돌리고 오류로 안내 — '삭제되었습니다'라고 하지 않음", async () => {
+    const { deleteCommentAction } =
+      await import("@/app/feed/comments/comment-actions");
+    vi.mocked(deleteCommentAction).mockResolvedValueOnce({
+      error: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.",
+    });
+    HTMLDialogElement.prototype.showModal = function () {
+      this.setAttribute("open", "");
+    };
+    HTMLDialogElement.prototype.close = function () {
+      this.removeAttribute("open");
+    };
+    renderFeed(
+      <CommentSection
+        feedId="f1"
+        slug="hello"
+        sort="newest"
+        canParticipate
+        actorUserId="u1"
+        isAdmin={false}
+        linkAuthors
+        initialItems={[node("mine", { userId: "u1" })]}
+        initialTotal={1}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^삭제/ }));
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "삭제" }).at(-1)!);
+    });
+    expect(screen.getByText("내용 mine")).toBeInTheDocument();
+    expect(screen.queryByText("댓글이 삭제되었습니다.")).toBeNull();
+    expect(await screen.findByText(/요청이 너무 많습니다/)).toBeInTheDocument();
+  });
+});
+
+describe("차단 관계의 댓글 입력", () => {
+  test("내가 차단한 작성자의 글: 입력창 대신 해제 안내, 답글 버튼도 없음", () => {
+    renderFeed(
+      <CommentSection
+        feedId="f1"
+        slug="hello"
+        sort="newest"
+        canParticipate
+        actorUserId="u1"
+        isAdmin={false}
+        linkAuthors
+        initialItems={[node("a")]}
+        initialTotal={1}
+        postBlock="by-me"
+        postAuthorId="author1"
+      />,
+    );
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(
+      screen.getByText(/차단한 회원의 글에는 댓글을 달 수 없습니다/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /프로필/ })).toHaveAttribute(
+      "href",
+      "/u/author1",
+    );
+    expect(screen.queryByRole("button", { name: "답글" })).toBeNull();
+  });
+
+  test("나를 차단한 작성자의 글: 일반 문구만", () => {
+    renderFeed(
+      <CommentSection
+        feedId="f1"
+        slug="hello"
+        sort="newest"
+        canParticipate
+        actorUserId="u1"
+        isAdmin={false}
+        linkAuthors
+        initialItems={[]}
+        initialTotal={0}
+        postBlock="by-them"
+      />,
+    );
+    expect(
+      screen.getByText("이 글에는 댓글을 달 수 없습니다."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/차단/)).toBeNull();
+  });
+
+  test("다른 글에서도 차단 관계인 회원의 댓글엔 답글 버튼이 없음(다른 댓글엔 있음)", () => {
+    renderFeed(
+      <CommentSection
+        feedId="f1"
+        slug="hello"
+        sort="newest"
+        canParticipate
+        actorUserId="u1"
+        isAdmin={false}
+        linkAuthors
+        initialItems={[
+          node("x", { userId: "blocked-user" }),
+          node("y", { userId: "someone" }),
+        ]}
+        initialTotal={2}
+        blockedUserIds={["blocked-user"]}
+      />,
+    );
+    expect(screen.getAllByRole("button", { name: "답글" })).toHaveLength(1);
+  });
+
+  test("답글 토글은 펼침 상태를 알린다(aria-expanded)", () => {
+    renderSection([node("z")]);
+    const btn = screen.getByRole("button", { name: "답글" });
+    expect(btn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(btn);
+    expect(btn).toHaveAttribute("aria-expanded", "true");
   });
 });

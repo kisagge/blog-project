@@ -70,6 +70,7 @@ describe("signin action", () => {
       await signin(undefined, formData({ email: "a@x.com", password: "x" })),
     ).toEqual({
       error: "이메일 또는 비밀번호가 올바르지 않습니다.",
+      email: "a@x.com", // 다시 입력하지 않게(비밀번호는 돌려주지 않음)
     });
     expect(cms).not.toHaveBeenCalled();
   });

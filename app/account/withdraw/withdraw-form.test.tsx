@@ -26,3 +26,28 @@ describe("WithdrawForm 접근성", () => {
     expect(pw).toHaveAccessibleDescription(/비밀번호가 올바르지 않습니다/);
   });
 });
+
+describe("실패해도 선택 유지", () => {
+  test("비밀번호가 틀려도 '내 글도 삭제'·확인 체크가 풀리지 않는다", async () => {
+    const { withdrawAction } = await import("@/app/account/withdraw/actions");
+    vi.mocked(withdrawAction).mockResolvedValueOnce({
+      errors: { password: ["비밀번호가 올바르지 않습니다."] },
+      values: { deletePosts: "on", confirm: "on" },
+    });
+    render(<WithdrawForm />);
+    const del = screen.getByRole("checkbox", {
+      name: /내가 쓴 글도 함께 삭제/,
+    });
+    fireEvent.click(del);
+    await act(async () => {
+      fireEvent.submit(del.closest("form")!);
+    });
+    await screen.findByRole("alert");
+    expect(
+      screen.getByRole("checkbox", { name: /내가 쓴 글도 함께 삭제/ }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: /되돌릴 수 없음/ }),
+    ).toBeChecked();
+  });
+});

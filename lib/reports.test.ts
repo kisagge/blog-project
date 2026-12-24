@@ -472,3 +472,33 @@ describe("프로필 초기화 — 마지막 후보는 반드시 다른 이름", 
     expect(u.nickname).toMatch(/^회원[0-9a-f]{32}$/);
   });
 });
+
+describe("신고 상세 설명을 관리자에게", () => {
+  test("큐 항목에 신고자가 적은 설명(빈 것 제외, 최근 3개까지)", async () => {
+    const owner = (await makeUser(prisma)).id;
+    const feed = await makeFeed(prisma, { slug: "detail-host", title: "D" });
+    const c = await prisma.comment.create({
+      data: { feedId: feed.id, userId: owner, content: "문제 댓글" },
+    });
+    const rs = await Promise.all([1, 2, 3, 4, 5].map(() => makeUser(prisma)));
+    const details = [
+      "따라다니며 욕설",
+      "",
+      "같은 내용 반복",
+      "광고 링크",
+      "다른 글에서도 이럼",
+    ];
+    for (const [i, r] of rs.entries())
+      await m.createReport({
+        reporterId: r.id,
+        targetType: "comment",
+        targetId: c.id,
+        reason: "abuse",
+        detail: details[i],
+      });
+    const item = (await m.listReportQueue()).find((q) => q.targetId === c.id);
+    expect(item?.details).toHaveLength(3);
+    expect(item?.details).not.toContain("");
+    expect(item?.details).toContain("다른 글에서도 이럼");
+  });
+});

@@ -22,6 +22,7 @@ vi.mock("@/lib/reports", () => ({
       preview: "착한 말",
       reportedText: "나쁜 말",
       editedSinceReport: true,
+      details: [],
     },
     {
       ...base,
@@ -29,6 +30,7 @@ vi.mock("@/lib/reports", () => ({
       preview: "그대로",
       reportedText: "그대로",
       editedSinceReport: false,
+      details: [],
     },
   ]),
 }));

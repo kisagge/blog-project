@@ -194,26 +194,30 @@ export async function getLikeSummaryAction(
 
 // 본인 댓글 삭제는 글이 나중에 숨김·비공개가 돼도 허용(권한은 deleteComment가 작성자·관리자로 판정).
 // 전파·리밸리데이트 대상만 댓글이 실제로 속한 글로.
+// 결과를 돌려준다 — 예전엔 실패(요청 한도·권한·대상 없음)도 말없이 끝나 화면은 "삭제되었습니다"인데
+// 새로고침하면 댓글이 되살아났다. 화면은 실패하면 되돌리고 오류로 안내.
 export async function deleteCommentAction(
   commentId: string,
   _feedId: string,
   _slug: string,
-) {
+): Promise<{ ok: true } | { error: string }> {
   await guardPublicAccess();
   const actor = await getCommentActor();
-  if (!actor) return;
-  if (!allowAction("commentEdit", actor.userId)) return;
+  if (!actor) return { error: LOGIN_REQUIRED };
+  if (!allowAction("commentEdit", actor.userId))
+    return { error: TOO_MANY_REQUESTS };
   const feed = await findCommentFeed(commentId);
-  if (!feed) return;
+  if (!feed) return { error: NOT_FOUND };
   const session = await getSession();
   const res = await deleteComment(
     commentId,
     actor.userId,
     session?.role === "admin",
   );
-  if (!res.ok) return; // 권한 없음 등 — 전파/리밸리데이트 생략
+  if (!res.ok) return { error: res.error }; // 권한 없음 등 — 전파/리밸리데이트 생략
   revalidate(feed.slug);
   publishComment(feed.id, { kind: "deleted", id: commentId }); // 실시간 전파
+  return { ok: true };
 }
 
 type EditCommentResult = { ok: true } | { error: string };

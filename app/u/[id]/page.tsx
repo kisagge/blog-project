@@ -108,7 +108,15 @@ export default async function MemberProfilePage({
           )}
           {!isOwn && viewerId && (
             <div className="mt-3 flex flex-wrap items-start gap-2">
-              <FollowButton targetId={id} initialFollowing={viewerFollows} />
+              {/* 차단 중엔 팔로우할 수 없다(차단하면 서로의 팔로우가 풀림) — 예전엔 차단 직후에도 "팔로잉"이 남았다.
+                  key: 팔로우 상태가 바뀌어 다시 그려질 때 버튼 상태를 새 값으로 */}
+              {!viewerBlocked && (
+                <FollowButton
+                  key={String(viewerFollows)}
+                  targetId={id}
+                  initialFollowing={viewerFollows}
+                />
+              )}
               <MuteButton
                 targetId={id}
                 nickname={profile.nickname}

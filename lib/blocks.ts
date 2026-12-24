@@ -116,3 +116,16 @@ export async function listBlockedUsers(blockerId: string) {
   });
   return rows.map((r) => ({ ...r.blocked, blockedAt: r.createdAt }));
 }
+
+// 나와 차단 관계(어느 방향이든)인 회원 id들 — 댓글 화면에서 답글 버튼을 미리 숨기는 데(서버는 addComment가 막는다).
+export const getBlockRelatedIds = cache(async (userId: string) => {
+  const rows = await prisma.block.findMany({
+    where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+    select: { blockerId: true, blockedId: true },
+  });
+  return [
+    ...new Set(
+      rows.map((r) => (r.blockerId === userId ? r.blockedId : r.blockerId)),
+    ),
+  ];
+});

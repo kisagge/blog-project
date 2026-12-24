@@ -24,10 +24,15 @@ export default function SigninForm({
           이메일
         </label>
         <input
+          // 실패 뒤 React가 폼을 비우므로 돌려받은 이메일로 다시 채운다(다시 입력하지 않게).
+          key={state?.email ?? ""}
           id="email"
           name="email"
           type="email"
           autoComplete="email"
+          defaultValue={state?.email}
+          aria-invalid={state?.error ? true : undefined}
+          aria-describedby={state?.error ? "signin-error" : undefined}
           className={INPUT_CLASS}
         />
       </div>
@@ -40,11 +45,17 @@ export default function SigninForm({
           name="password"
           type="password"
           autoComplete="current-password"
+          aria-invalid={state?.error ? true : undefined}
+          aria-describedby={state?.error ? "signin-error" : undefined}
           className={INPUT_CLASS}
         />
       </div>
       {state?.error && (
-        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <p
+          id="signin-error"
+          role="alert"
+          className="text-sm text-red-600 dark:text-red-400"
+        >
           {state.error}
         </p>
       )}

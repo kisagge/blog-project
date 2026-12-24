@@ -242,6 +242,7 @@ export default async function FeedDetailPage({
           slug={feed.slug}
           sort={sort}
           highlightCommentId={sp.c}
+          authorId={feed.authorId}
         />
         <RelatedFeeds items={related} />
       </div>

@@ -7,6 +7,12 @@ import {
   type ReportTargetType,
 } from "@/lib/report-reasons";
 
+const TITLE: Record<ReportTargetType, string> = {
+  comment: "댓글 신고",
+  feed: "글 신고",
+  user: "프로필 신고",
+};
+
 /** 콘텐츠 신고 버튼 + 사유 선택 모달. 네이티브 <dialog>로 포커스 트랩·Esc·백드롭 처리. */
 export default function ReportButton({
   targetType,
@@ -63,10 +69,12 @@ export default function ReportButton({
       >
         <form onSubmit={onSubmit}>
           <h2 id={titleId} className="text-base font-semibold">
-            {targetType === "comment" ? "댓글 신고" : "글 신고"}
+            {TITLE[targetType]}
           </h2>
           <p className="mt-1 text-sm text-zinc-500">
-            부적절한 콘텐츠를 관리자에게 알립니다. 사유를 선택해 주세요.
+            {targetType === "user"
+              ? "닉네임·사진·소개가 부적절하면 관리자에게 알립니다. 사유를 선택해 주세요."
+              : "부적절한 콘텐츠를 관리자에게 알립니다. 사유를 선택해 주세요."}
           </p>
 
           <fieldset className="mt-4 flex flex-col gap-2">

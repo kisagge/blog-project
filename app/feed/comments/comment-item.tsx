@@ -6,7 +6,7 @@ import CommentForm from "./comment-form";
 import CommentLikeButton from "./comment-like-button";
 import CommentReactions from "./comment-reactions";
 import { editCommentAction } from "./comment-actions";
-import { useIsMuted } from "./muted-users";
+import { useCanReplyTo, useIsMuted } from "./muted-users";
 import type { CommentNode } from "@/lib/comments";
 import { COMMENT_MAX_LENGTH } from "@/lib/limits";
 import KstTime from "@/app/ui/kst-time";
@@ -51,6 +51,7 @@ export default function CommentItem({
   const gone = node.deleted || node.hidden; // 삭제·숨김이면 액션 비노출
   // 뷰어가 숨긴 회원의 댓글: 접어서 안내만(펼치면 그대로). 삭제·가려진 댓글은 기존 안내가 우선.
   const muted = useIsMuted(node.userId) && !gone;
+  const canReply = useCanReplyTo(node.userId);
   const [revealed, setRevealed] = useState(false);
   const collapsed = muted && !revealed;
   const quiet = gone || collapsed; // 접힌 동안도 반응·답글·신고 비노출
@@ -212,10 +213,11 @@ export default function CommentItem({
             canParticipate={canParticipate}
           />
         )}
-        {!isReply && !quiet && (
+        {!isReply && !quiet && canReply && (
           <button
             type="button"
             onClick={() => setReplying((v) => !v)}
+            aria-expanded={replying}
             className="hover:text-zinc-800 dark:hover:text-zinc-200"
           >
             답글

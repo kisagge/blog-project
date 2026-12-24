@@ -7,7 +7,7 @@ import { prefersReducedMotion } from "@/lib/motion";
 import { useFeedEvent } from "../feed-events-context";
 import CommentForm from "./comment-form";
 import CommentItem from "./comment-item";
-import { MutedUsersProvider } from "./muted-users";
+import { MutedUsersProvider, ReplyBlockProvider } from "./muted-users";
 import {
   applyCreated,
   applyDeleted,
@@ -38,6 +38,9 @@ export default function CommentSection({
   initialHighlightId,
   initialPinned,
   mutedUserIds = [],
+  postBlock = null,
+  postAuthorId,
+  blockedUserIds = [],
 }: {
   feedId: string;
   slug: string;
@@ -52,6 +55,10 @@ export default function CommentSection({
   // 댓글 링크(?c=)가 첫 페이지 밖일 때 서버가 따로 불러온 그 스레드(목록 위 "링크로 연 댓글")
   initialPinned?: CommentNode | null;
   mutedUserIds?: string[]; // 뷰어가 숨긴 회원 — 그 댓글은 접어서 표시
+  // 뷰어와 글 작성자의 차단 관계(lib/blocks): 입력창 대신 안내(by-me는 해제 방법, by-them은 일반 문구)
+  postBlock?: "by-me" | "by-them" | null;
+  postAuthorId?: string | null;
+  blockedUserIds?: string[]; // 뷰어와 차단 관계인 회원 — 그 댓글엔 답글 버튼 없음
 }) {
   // items + total + 고정 스레드를 한 상태로 묶어 merge 헬퍼(낙관적·SSE 공용)가 원자적으로 갱신.
   const [tree, setTree] = useState<PinnedTree>({
@@ -169,9 +176,18 @@ export default function CommentSection({
     if (!id) return;
     deleteIdRef.current = null;
 
+    const before = tree;
     setTree((t) => applyBoth(t, (i, n) => applyDeleted(i, n, id)));
-    startDelete(() => deleteCommentAction(id, feedId, slug));
-    show("댓글이 삭제되었습니다.", "success");
+    startDelete(async () => {
+      const res = await deleteCommentAction(id, feedId, slug);
+      // 서버가 거절하면(요청 한도·권한 등) 되돌리고 이유를 알린다 — 예전엔 실패해도 "삭제되었습니다"였다.
+      if (res && "error" in res) {
+        setTree(before);
+        show(res.error);
+        return;
+      }
+      show("댓글이 삭제되었습니다.", "success");
+    });
   }
 
   function loadMore() {
@@ -190,41 +206,98 @@ export default function CommentSection({
 
   return (
     <MutedUsersProvider ids={mutedUserIds}>
-      <div className="mt-8 mb-4 flex items-center justify-between">
-        <h2 className="text-lg font-semibold tracking-tight">댓글 {total}</h2>
-        <div
-          role="group"
-          aria-label="댓글 정렬"
-          className="inline-flex rounded-full border border-black/15 p-0.5 text-sm dark:border-white/20"
-        >
-          <SortLink slug={slug} value="popular" current={sort} label="인기순" />
-          <SortLink slug={slug} value="newest" current={sort} label="최신순" />
-        </div>
-      </div>
-
-      <div className="mb-6">
-        <CommentForm
-          feedId={feedId}
-          slug={slug}
-          canParticipate={canParticipate}
-          onCreated={onCreatedTop}
-        />
-      </div>
-
-      {pinned.length > 0 && (
-        // 링크(알림·프로필)로 연 댓글이 아직 불러온 목록 밖 — 그 스레드만 먼저 보여 준다.
-        <section
-          aria-labelledby="pinned-comment-title"
-          className="mb-6 rounded-lg border border-amber-300/60 p-3 dark:border-amber-400/30"
-        >
-          <h3
-            id="pinned-comment-title"
-            className="mb-2 text-xs font-medium text-zinc-500"
+      <ReplyBlockProvider all={postBlock !== null} ids={blockedUserIds}>
+        <div className="mt-8 mb-4 flex items-center justify-between">
+          <h2 className="text-lg font-semibold tracking-tight">댓글 {total}</h2>
+          <div
+            role="group"
+            aria-label="댓글 정렬"
+            className="inline-flex rounded-full border border-black/15 p-0.5 text-sm dark:border-white/20"
           >
-            링크로 연 댓글
-          </h3>
+            <SortLink
+              slug={slug}
+              value="popular"
+              current={sort}
+              label="인기순"
+            />
+            <SortLink
+              slug={slug}
+              value="newest"
+              current={sort}
+              label="최신순"
+            />
+          </div>
+        </div>
+
+        <div className="mb-6">
+          {canParticipate && postBlock ? (
+            // 차단 관계: 다 쓰고 나서야 거절당하지 않게 입력창 대신 안내(서버도 막는다 — lib/comments)
+            <p className="rounded-lg border border-black/[.08] px-4 py-3 text-sm text-zinc-600 dark:border-white/[.145] dark:text-zinc-300">
+              {postBlock === "by-me" ? (
+                <>
+                  차단한 회원의 글에는 댓글을 달 수 없습니다.{" "}
+                  {postAuthorId && (
+                    <Link
+                      href={`/u/${postAuthorId}`}
+                      className="underline underline-offset-4"
+                    >
+                      프로필에서 차단 해제
+                    </Link>
+                  )}
+                </>
+              ) : (
+                "이 글에는 댓글을 달 수 없습니다."
+              )}
+            </p>
+          ) : (
+            <CommentForm
+              feedId={feedId}
+              slug={slug}
+              canParticipate={canParticipate}
+              onCreated={onCreatedTop}
+            />
+          )}
+        </div>
+
+        {pinned.length > 0 && (
+          // 링크(알림·프로필)로 연 댓글이 아직 불러온 목록 밖 — 그 스레드만 먼저 보여 준다.
+          <section
+            aria-labelledby="pinned-comment-title"
+            className="mb-6 rounded-lg border border-amber-300/60 p-3 dark:border-amber-400/30"
+          >
+            <h3
+              id="pinned-comment-title"
+              className="mb-2 text-xs font-medium text-zinc-500"
+            >
+              링크로 연 댓글
+            </h3>
+            <ul className="flex flex-col gap-3">
+              {pinned.map((c) => (
+                <CommentItem
+                  key={c.id}
+                  node={c}
+                  feedId={feedId}
+                  slug={slug}
+                  canParticipate={canParticipate}
+                  actorUserId={actorUserId}
+                  isAdmin={isAdmin}
+                  linkAuthors={linkAuthors}
+                  highlightId={highlightId}
+                  initialHighlightId={initialHighlightId}
+                  onRequestDelete={requestDelete}
+                  onCreatedReply={onCreatedReply}
+                  onEdited={onEdited}
+                />
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {items.length === 0 ? (
+          <p className="text-sm text-zinc-500">첫 댓글을 남겨보세요.</p>
+        ) : (
           <ul className="flex flex-col gap-3">
-            {pinned.map((c) => (
+            {items.map((c) => (
               <CommentItem
                 key={c.id}
                 node={c}
@@ -242,76 +315,52 @@ export default function CommentSection({
               />
             ))}
           </ul>
-        </section>
-      )}
+        )}
 
-      {items.length === 0 ? (
-        <p className="text-sm text-zinc-500">첫 댓글을 남겨보세요.</p>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {items.map((c) => (
-            <CommentItem
-              key={c.id}
-              node={c}
-              feedId={feedId}
-              slug={slug}
-              canParticipate={canParticipate}
-              actorUserId={actorUserId}
-              isAdmin={isAdmin}
-              linkAuthors={linkAuthors}
-              highlightId={highlightId}
-              initialHighlightId={initialHighlightId}
-              onRequestDelete={requestDelete}
-              onCreatedReply={onCreatedReply}
-              onEdited={onEdited}
-            />
-          ))}
-        </ul>
-      )}
+        {hasMore && (
+          <div className="mt-6 text-center">
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="rounded-full border border-black/15 px-5 py-2 text-sm hover:bg-black/[.03] disabled:opacity-50 dark:border-white/20 dark:hover:bg-white/[.05]"
+            >
+              {loadingMore ? "불러오는 중…" : "댓글 더보기"}
+            </button>
+          </div>
+        )}
 
-      {hasMore && (
-        <div className="mt-6 text-center">
-          <button
-            type="button"
-            onClick={loadMore}
-            disabled={loadingMore}
-            className="rounded-full border border-black/15 px-5 py-2 text-sm hover:bg-black/[.03] disabled:opacity-50 dark:border-white/20 dark:hover:bg-white/[.05]"
-          >
-            {loadingMore ? "불러오는 중…" : "댓글 더보기"}
-          </button>
-        </div>
-      )}
+        <dialog
+          ref={confirmRef}
+          aria-labelledby="comment-delete-title"
+          className="bg-background text-foreground m-auto w-[min(90vw,22rem)] rounded-lg border border-black/15 p-5 shadow-xl backdrop:bg-black/40 dark:border-white/20"
+        >
+          <h2 id="comment-delete-title" className="text-base font-semibold">
+            댓글을 삭제할까요?
+          </h2>
+          <p className="mt-2 text-sm text-zinc-500">
+            삭제한 댓글은 되돌릴 수 없습니다.
+          </p>
+          <div className="mt-5 flex justify-end gap-2 text-sm">
+            <button
+              type="button"
+              onClick={() => confirmRef.current?.close()}
+              className="rounded border border-black/15 px-3 py-1.5 dark:border-white/20"
+            >
+              취소
+            </button>
+            <button
+              type="button"
+              onClick={confirmDelete}
+              className="rounded bg-red-600 px-3 py-1.5 font-medium text-white"
+            >
+              삭제
+            </button>
+          </div>
+        </dialog>
 
-      <dialog
-        ref={confirmRef}
-        aria-labelledby="comment-delete-title"
-        className="bg-background text-foreground m-auto w-[min(90vw,22rem)] rounded-lg border border-black/15 p-5 shadow-xl backdrop:bg-black/40 dark:border-white/20"
-      >
-        <h2 id="comment-delete-title" className="text-base font-semibold">
-          댓글을 삭제할까요?
-        </h2>
-        <p className="mt-2 text-sm text-zinc-500">
-          삭제한 댓글은 되돌릴 수 없습니다.
-        </p>
-        <div className="mt-5 flex justify-end gap-2 text-sm">
-          <button
-            type="button"
-            onClick={() => confirmRef.current?.close()}
-            className="rounded border border-black/15 px-3 py-1.5 dark:border-white/20"
-          >
-            취소
-          </button>
-          <button
-            type="button"
-            onClick={confirmDelete}
-            className="rounded bg-red-600 px-3 py-1.5 font-medium text-white"
-          >
-            삭제
-          </button>
-        </div>
-      </dialog>
-
-      <ToastViewport toasts={toasts} />
+        <ToastViewport toasts={toasts} />
+      </ReplyBlockProvider>
     </MutedUsersProvider>
   );
 }

@@ -157,7 +157,8 @@ describe("이메일당 코드 발급 한도", () => {
     for (let i = 0; i < limit + 3; i++)
       await expect(resendCode()).rejects.toThrow("NEXT_REDIRECT");
     expect(rpr).toHaveBeenCalledTimes(limit);
-    expect(rd).toHaveBeenLastCalledWith("/forgot-password/verify");
+    expect(rd).toHaveBeenLastCalledWith("/forgot-password/verify?resent=limit"); // 한도 — 화면에 안내
+    expect(rd).toHaveBeenCalledWith("/forgot-password/verify?resent=1");
   });
 });
 
