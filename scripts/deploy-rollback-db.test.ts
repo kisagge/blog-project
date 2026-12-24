@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 
 function hasSqlite3(): boolean {
   try {
@@ -116,7 +117,10 @@ describe("롤백 DB 단계", () => {
         f.startsWith("failed-deploy-"),
       );
       expect(kept).toHaveLength(1);
-      expect(sql(join(backups, kept[0]), "SELECT group_concat(x) FROM t")).toBe(
+      expect(kept[0]).toMatch(/\.db\.gz$/); // 압축해 둔다(실패할 때마다 DB 크기만큼 쌓이지 않게)
+      const unpacked = join(backups, "failed-unpacked.db");
+      writeFileSync(unpacked, gunzipSync(readFileSync(join(backups, kept[0]))));
+      expect(sql(unpacked, "SELECT group_concat(x) FROM t")).toBe(
         "a,after-deploy",
       );
       expect(sql(db, "PRAGMA integrity_check")).toBe("ok");

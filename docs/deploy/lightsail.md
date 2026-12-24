@@ -247,6 +247,7 @@ tar -tzf uploads.tar.gz | head                                    # uploads/<uui
 | `disk`         | 매일 점검에서 서버 디스크 사용률 **85% 이상**(SSH `df`)                                                | 다음 점검에서 기준 미만      | `Ops Check`               |
 | `backup-stale` | 마지막으로 성공한 DB 백업이 **48시간보다 오래됨**(백업 워크플로가 아예 안 돌면 실패 알림도 없어서)     | 다음 점검에서 최근 백업 확인 | `Ops Check`               |
 | `scheduler`    | 앱 내부 예약 작업(예약 발행·보존 정리)이 기준 시간 동안 성공하지 못함(`/api/health`의 `jobs: "stale"`) | 다음 점검에서 `jobs: "ok"`   | `Ops Check`               |
+| `offsite`      | 오프사이트 백업 공개키(`BACKUP_AGE_RECIPIENT`)가 없어 백업이 서버 안에만 있음                          | 키 설정 후 다음 백업         | `DB Backup`               |
 
 - 알림이 오는지 확인: `gh workflow run ops-check.yml -R kisagge/blog-project -f test=true` → `[장애:test] 알림 테스트` 이슈가 열렸다가 바로 닫힌다(메일·앱 알림 확인).
 - **GitHub 예약 실행은 이 레포에서 5~14시간 늦게 돈다**(실측: 04:00 KST 예정 백업이 오후~밤에 실행). 그래서 `Ops Check`는 인증서 만료처럼 **며칠 단위 점검용**이고, 분 단위 다운 감지는 아래 외부 감시가 맡는다. 또한 공개 저장소의 예약 워크플로는 **60일간 저장소 활동이 없으면 GitHub이 꺼 버린다** — 오래 커밋이 없으면 Actions 탭에서 다시 켤 것.
@@ -255,7 +256,8 @@ tar -tzf uploads.tar.gz | head                                    # uploads/<uui
 
 1. 가입 후 **Add New Monitor** → 유형 **HTTP(s)**
 2. URL `https://by-jang-blog.xyz/api/health`, 간격 **5분**
-   - 이 경로는 DB 핑까지 확인해 DB가 죽으면 503을 돌려준다. 앱의 요청 제한(proxy)·방문 기록에서 제외돼 있어 감시 요청이 통계나 한도에 섞이지 않는다.
+   - 이 경로는 DB 핑·**디스크 여유(1GB·2% 미만이면 full)·실제 쓰기**까지 확인해, DB가 죽거나 디스크가 거의 찼거나 쓰기가 실패하면 503을 돌려준다(본문에 `disk`·`write` 상태). 앱의 요청 제한(proxy)·방문 기록에서 제외돼 있어 감시 요청이 통계나 한도에 섞이지 않는다.
+   - 컨테이너 healthcheck·자동 복구·배포 헬스 대기는 `?shallow=1`(DB 핑만)을 쓴다 — 디스크가 찼다고 재시작하면 고쳐지지 않고 재시작만 반복하므로.
 3. 알림 연락처(Alert Contacts)에 메일, 필요하면 모바일 앱 푸시 추가
 4. (선택) 같은 서비스의 SSL 만료 알림을 켜도 된다 — `Ops Check`의 `cert`와 겹쳐도 무방
 

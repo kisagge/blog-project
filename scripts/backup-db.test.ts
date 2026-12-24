@@ -146,3 +146,26 @@ describe("배포 전 백업(BACKUP_PREFIX·BACKUP_KEEP_COUNT)", () => {
     ).toThrow();
   });
 });
+
+describe("백업 무결성", () => {
+  run(
+    "SQLite가 아닌 파일이면 실패하고 반쯤 만든 백업을 남기지 않는다(배포가 깨진 백업을 믿고 진행하지 않게)",
+    () => {
+      const bad = join(dir, "not-sqlite.db");
+      writeFileSync(bad, "this is not a database");
+      const before = readdirSync(backups).length;
+      expect(() =>
+        execFileSync("sh", [SCRIPT], {
+          stdio: "pipe",
+          env: {
+            ...process.env,
+            DATABASE_FILE: bad,
+            BACKUP_DIR: backups,
+            BACKUP_PREFIX: "predeploy",
+          },
+        }),
+      ).toThrow();
+      expect(readdirSync(backups).length).toBe(before);
+    },
+  );
+});

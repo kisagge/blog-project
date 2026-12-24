@@ -313,8 +313,12 @@ describe("글 저장은 한 번에(태그·시리즈 포함), 오류는 원인�
 });
 
 describe("관리자 게시 → 블로그 새 글 알림(한 번)", () => {
-  // 알림은 게시를 막지 않게 뒤에서 보내므로 잠시 기다린다.
-  const settle = () => new Promise((r) => setTimeout(r, 100));
+  // 알림은 게시를 막지 않게 뒤에서 보낸다 — 시간을 재며 기다리지 않고, 알림 사슬(앞 실행이 끝난 뒤 도는)에 하나를
+  // 더 걸어 앞의 것이 끝날 때까지 기다린다(느린 CI에서 100ms로 모자라 흔들리던 것).
+  const settle = async () => {
+    const { announceSitePosts } = await import("@/lib/notifications");
+    await announceSitePosts();
+  };
   const bodies = async (userId: string) =>
     (await prisma.notification.findMany({ where: { userId } })).map(
       (n) => n.body,

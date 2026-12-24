@@ -23,11 +23,22 @@ TS=$(date +%Y%m%d-%H%M%S)
 OUT="$DIR/$PREFIX-$TS.db"
 
 # .backup은 온라인 백업 API라 쓰기 중에도 일관된 스냅샷(WAL 반영).
-sqlite3 "$DB" ".backup '$OUT'"
+if ! sqlite3 "$DB" ".backup '$OUT'"; then
+  rm -f "$OUT"
+  echo "[backup] 스냅샷 실패: $DB" >&2
+  exit 1
+fi
+# 만든 스냅샷이 실제로 열리는지 바로 확인(배포 롤백이 이 백업을 믿고 쓴다 — 깨진 백업이면 배포를 멈추게).
+check=$(sqlite3 "$OUT" "PRAGMA quick_check;" 2>&1 || true)
+if [ "$check" != "ok" ]; then
+  rm -f "$OUT"
+  echo "[backup] 스냅샷 검사 실패: $check" >&2
+  exit 1
+fi
 gzip -f "$OUT" # → $PREFIX-$TS.db.gz
 
 # mtime 기준 회전(KEEP일 초과 스냅샷 삭제). 자동 롤백이 남긴 실패 시점 DB(failed-deploy-*.db)도 같은 기한.
-find "$DIR" \( -name 'prod-*.db.gz' -o -name 'predeploy-*.db.gz' -o -name 'failed-deploy-*.db' \) -type f -mtime +"$KEEP" -delete
+find "$DIR" \( -name 'prod-*.db.gz' -o -name 'predeploy-*.db.gz' -o -name 'failed-deploy-*.db' -o -name 'failed-deploy-*.db.gz' \) -type f -mtime +"$KEEP" -delete
 
 # 개수 제한(같은 이름의 최근 N개만). 이름의 시각(YYYYMMDD-HHMMSS)으로 정렬 — 같은 초에 만든 파일도 순서가 정해진다.
 case "$KEEP_COUNT" in

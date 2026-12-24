@@ -76,6 +76,14 @@ if [ -n "${DEPLOY_DOWNPAGE_B64:-}" ]; then
   printf '%s' "$DEPLOY_DOWNPAGE_B64" | base64 -d > nginx-down.html.new && mv nginx-down.html.new nginx-down.html
 fi
 
+# 서버에 쌓이는 파일 정리: 자동 복구 로그는 최근 2000줄, compose.yaml 백업은 최근 5개(회전 없이 계속 늘던 것).
+if [ -f autoheal.log ] && [ "$(wc -l < autoheal.log)" -gt 2000 ]; then
+  tail -n 2000 autoheal.log > autoheal.log.tmp && mv autoheal.log.tmp autoheal.log
+fi
+ls -1 compose.yaml.bak-* 2>/dev/null | sort -r | tail -n +6 | while IFS= read -r old; do
+  rm -f "$old"
+done
+
 echo "== disk before =="
 df -h / || true
 # 미사용 이미지 정리(디스크 확보). 실행 중 컨테이너의 이미지는 남는다. 롤백은 레지스트리의 :sha로.
@@ -125,7 +133,7 @@ docker compose up -d
 # 단순 '{{.State.Health.Status}}'는 템플릿 오류가 난다(첫 실전 배포에서 'unknown'으로 3분 대기 후 실패).
 probe() {
   # healthcheck가 없을 때: 컨테이너 안에서 /api/health 직접 확인(런타임 이미지엔 curl·wget이 없어 node fetch).
-  docker compose exec -T web node -e "fetch('http://127.0.0.1:3010/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1
+  docker compose exec -T web node -e "fetch('http://127.0.0.1:3010/api/health?shallow=1').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1
 }
 # healthy가 되면 0, 아니면(unhealthy·종료·시간 초과) 1. 마지막 상태는 $status.
 wait_healthy() {
@@ -177,10 +185,11 @@ TS=$(date +%Y%m%d-%H%M%S)
 mkdir -p "$DIR"
 # 실패 시점 DB(WAL 포함)를 먼저 보존 — 배포 이후 쓰인 데이터가 있으면 여기서 되살린다.
 sqlite3 "$DB" ".backup '$DIR/failed-deploy-$TS.db'"
+gzip -f "$DIR/failed-deploy-$TS.db" # 압축해 둔다(배포가 실패할 때마다 DB 크기만큼 쌓이지 않게)
 # 남은 WAL은 새 스키마 기준이라 복원본에 덮어써지면 안 된다.
 rm -f "$DB-wal" "$DB-shm"
 mv "$TMP" "$DB"
-echo "[rollback] 배포 전 백업으로 DB 복원 — 실패 시점 DB: $DIR/failed-deploy-$TS.db"
+echo "[rollback] 배포 전 백업으로 DB 복원 — 실패 시점 DB: $DIR/failed-deploy-$TS.db.gz"
 ROLLBACK_DB
     then
       echo "::error::DB 확인·복원 실패 — 이전 버전 기동은 시도합니다. 수동 확인 필요(배포 전 백업: $BACKUP)"

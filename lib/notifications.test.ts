@@ -1011,3 +1011,33 @@ describe("알림 일괄 생성 — 안 읽은 수는 열린 탭이 있는 회원
     ); // 알림 자체는 생성
   });
 });
+
+describe("알림 목록 정렬 — 같은 시각이면 나중에 생긴 것부터", () => {
+  test("같은 밀리초에 생긴 알림도 순서가 정해진다(인덱스 순서 = 생성 순서의 역순) — id(무작위)로 정렬하면 오히려 뒤섞인다", async () => {
+    const u = await prisma.user.create({
+      data: {
+        email: "tie@x.com",
+        nickname: "동시",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const at = new Date();
+    await prisma.notification.createMany({
+      data: Array.from({ length: 5 }, (_, i) => ({
+        id: `tie-${i}`,
+        userId: u.id,
+        body: `알림 ${i}`,
+        createdAt: at,
+      })),
+    });
+    const { items } = await m.listNotificationsPage(u.id, 1);
+    expect(items.map((n) => n.id)).toEqual([
+      "tie-4",
+      "tie-3",
+      "tie-2",
+      "tie-1",
+      "tie-0",
+    ]);
+  });
+});

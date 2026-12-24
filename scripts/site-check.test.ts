@@ -102,8 +102,10 @@ describe("site-check.sh", () => {
   test("헬스 실패는 재시도 후에도 실패할 때만 이슈(조용히 — 반복 점검마다 댓글 안 담), 종료 1", () => {
     const r = check({ FAKE_CURL: "fail", CHECK_RETRIES: "3" });
     expect(r.status).toBe(1);
-    // 실제 호출만(본문에 실린 curl 오류 문구 제외)
-    expect(lines().filter((l) => l.startsWith("curl -"))).toHaveLength(3);
+    // 실제 호출만(본문에 실린 curl 오류 문구 제외): 재시도 3번 + 이슈에 실을 응답 본문 1번(-f 없이)
+    const calls = lines().filter((l) => l.startsWith("curl -"));
+    expect(calls).toHaveLength(4);
+    expect(calls.filter((l) => l.startsWith("curl -fsS"))).toHaveLength(3);
     const site = incidents().find((l) => l.includes(" site "))!;
     expect(site).toMatch(/^incident open site 사이트 응답 없음 /);
     expect(site).toContain("https://example.test/api/health");
