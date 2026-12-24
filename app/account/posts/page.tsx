@@ -5,6 +5,7 @@ import { listMyDrafts, listMyPosts, DRAFT_LIMIT } from "@/lib/member-posts";
 import AccountTabs from "../account-tabs";
 import DeletePostButton from "./delete-post-button";
 import { signinHref } from "@/lib/next-path";
+import UnpublishPostButton from "./unpublish-post-button";
 
 export const metadata = { title: "내 글" };
 
@@ -50,6 +51,7 @@ export default async function MyPostsPage() {
                 <span className="flex shrink-0 gap-2 text-sm">
                   <Link
                     href={`/account/posts/${d.id}/edit`}
+                    aria-label={`‘${d.title}’ 수정`}
                     className="text-zinc-600 hover:underline dark:text-zinc-300"
                   >
                     수정
@@ -100,10 +102,13 @@ export default async function MyPostsPage() {
                       <span>조회 {p.viewCount.toLocaleString()}</span>
                       <Link
                         href={`/account/posts/${p.id}/edit`}
+                        aria-label={`‘${p.title}’ 수정`}
                         className="text-zinc-600 hover:underline dark:text-zinc-300"
                       >
                         수정
                       </Link>
+                      {/* 목록에서 바로 내리기(예전엔 글 상세에만 있었다) */}
+                      <UnpublishPostButton id={p.id} title={p.title} />
                     </>
                   )}
                   <DeletePostButton id={p.id} title={p.title} kind="post" />

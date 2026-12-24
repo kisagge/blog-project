@@ -167,7 +167,7 @@ export default function AccountForm({
         </p>
       )}
       {state?.done && (
-        <p role="status" className="text-sm text-green-600">
+        <p role="status" className="text-sm text-green-700 dark:text-green-400">
           프로필을 저장했습니다.
         </p>
       )}

@@ -31,7 +31,7 @@ export default function BlockedList({
             <div className="min-w-0">
               <Link
                 href={`/u/${u.id}`}
-                className="truncate font-medium hover:underline"
+                className="block truncate font-medium hover:underline"
               >
                 {u.nickname}
               </Link>

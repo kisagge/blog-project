@@ -129,6 +129,7 @@ export default async function AdminReportsPage() {
                   <ReportActionButtons
                     targetType={q.targetType}
                     targetId={q.targetId}
+                    label={q.preview}
                     kind="pending"
                   />
                 </div>

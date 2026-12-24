@@ -46,3 +46,13 @@ describe("차단 버튼", () => {
     expect(screen.getByRole("button", { name: "차단" })).toBeInTheDocument();
   });
 });
+
+describe("차단 버튼 포커스", () => {
+  test("차단·해제 뒤에도 포커스가 바뀐 버튼에 남는다(사라져 페이지 처음으로 가지 않게)", async () => {
+    render(<BlockButton targetId="t3" nickname="상대3" initialBlocked />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "차단 해제" }));
+    });
+    expect(screen.getByRole("button", { name: "차단" })).toHaveFocus();
+  });
+});

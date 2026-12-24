@@ -28,8 +28,10 @@ export default function UnpublishPostButton({
         onConfirm={async () => {
           setError("");
           const r = await unpublishPostAction(id);
-          if (r.ok) router.push("/account/posts");
-          else setError(r.error ?? "게시를 취소하지 못했습니다.");
+          if (r.ok) {
+            router.push("/account/posts");
+            router.refresh(); // 목록에서 눌렀으면 같은 주소라 다시 불러와야 반영된다
+          } else setError(r.error ?? "게시를 취소하지 못했습니다.");
         }}
       />
       {error && (

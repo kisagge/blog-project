@@ -362,10 +362,15 @@ export type UserCommentItem = {
 };
 
 // 프로필 "최근 댓글"용: 한 회원의 댓글(삭제 제외, 최신순) + 피드 제목/슬러그.
+// 프로필 댓글 한 쪽 크기(첫 쪽·더보기 공용).
+export const MEMBER_COMMENTS_PAGE_SIZE = 20;
+
+// 쪽 단위(skip·take) — 다음 쪽이 있는지(hasMore)도. 예전엔 최근 20개에서 끝나 예전 댓글을 찾을 길이 없었다.
 export async function getCommentsByUser(
   userId: string,
   take = 20,
-): Promise<UserCommentItem[]> {
+  skip = 0,
+): Promise<{ items: UserCommentItem[]; hasMore: boolean }> {
   const rows = await prisma.comment.findMany({
     // 피드가 회원에게 보이는 글일 때만(비공개·초안·숨김 글의 제목·slug 노출 방지).
     where: {
@@ -374,8 +379,9 @@ export async function getCommentsByUser(
       hiddenAt: null,
       feed: visibleFeedWhere("member"),
     },
-    orderBy: { createdAt: "desc" },
-    take,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip,
+    take: take + 1,
     select: {
       id: true,
       content: true,
@@ -383,10 +389,13 @@ export async function getCommentsByUser(
       feed: { select: { slug: true, title: true } },
     },
   });
-  return rows.map((r) => ({
-    id: r.id,
-    content: r.content,
-    createdAt: r.createdAt.toISOString(),
-    feed: { slug: r.feed.slug, title: r.feed.title },
-  }));
+  return {
+    items: rows.slice(0, take).map((r) => ({
+      id: r.id,
+      content: r.content,
+      createdAt: r.createdAt.toISOString(),
+      feed: { slug: r.feed.slug, title: r.feed.title },
+    })),
+    hasMore: rows.length > take,
+  };
 }

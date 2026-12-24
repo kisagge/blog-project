@@ -96,6 +96,7 @@ export default function CommentForm({
   const empty = content.trim().length === 0;
   const disabled = pending || empty || tooLong;
   const error = state && "error" in state ? state.error : undefined;
+  const errorId = `comment-error-${parentId ?? feedId}`;
 
   return (
     <form action={formAction} className="flex flex-col gap-2">
@@ -107,11 +108,20 @@ export default function CommentForm({
         maxLength={MAX}
         rows={1}
         placeholder={placeholder}
+        // 이름(placeholder만으론 화면 읽기 프로그램에 이름 없는 편집 영역)·오류 연결. 답글 창은 열리면 바로 입력하게.
+        aria-label={parentId ? "답글 입력" : "댓글 입력"}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        autoFocus={!!parentId}
         className="max-h-[7.75rem] min-h-[2.75rem] w-full resize-none overflow-y-auto rounded-lg border border-black/15 bg-transparent p-3 text-sm outline-none focus:border-black/40 dark:border-white/20 dark:focus:border-white/50"
       />
       <div className="flex items-center justify-between gap-3">
         {error ? (
-          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          <p
+            id={errorId}
+            role="alert"
+            className="text-sm text-red-600 dark:text-red-400"
+          >
             {error}
           </p>
         ) : (
