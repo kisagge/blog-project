@@ -36,9 +36,25 @@ describe("users", () => {
       error: "이미 회원가입 신청 중입니다. 관리자 승인을 기다려 주세요.",
     });
   });
-  test("미승인 회원은 로그인 차단", async () => {
-    const r = await m.authenticateMember("a@x.com", "password1");
-    expect(r).toEqual({ ok: false, error: "관리자 승인 대기 중입니다." });
+  test("미승인 회원은 로그인 차단 — 이메일 인증 전이면 인증 안내, 인증했으면 승인 대기 안내", async () => {
+    const u = await m.findUserByEmail("a@x.com");
+    const { prisma } = await import("@/lib/prisma");
+    await prisma.user.update({
+      where: { id: u!.id },
+      data: { emailVerifiedAt: null },
+    });
+    expect(await m.authenticateMember("a@x.com", "password1")).toEqual({
+      ok: false,
+      error: m.UNVERIFIED_SIGNIN_MESSAGE,
+    });
+    await prisma.user.update({
+      where: { id: u!.id },
+      data: { emailVerifiedAt: new Date() },
+    });
+    expect(await m.authenticateMember("a@x.com", "password1")).toEqual({
+      ok: false,
+      error: "관리자 승인 대기 중입니다.",
+    });
   });
   test("승인 후 올바른 비밀번호로 로그인 성공", async () => {
     const u = await m.findUserByEmail("a@x.com");
@@ -721,5 +737,12 @@ describe("관리자 상태 전환은 지금 상태가 맞을 때만", () => {
     expect(await m.blockUser(a.id)).toBe(true);
     expect(await m.unblockUser(a.id)).toBe(true);
     expect(await statusOf(a.id)).toBe("approved");
+  });
+});
+
+describe("인증 전 가입자 안내", () => {
+  test("다시 신청하면 코드를 새로 보낸다는 안내(막다른 '승인 대기' 대신)", async () => {
+    expect(m.UNVERIFIED_SIGNIN_MESSAGE).toContain("이메일 인증");
+    expect(m.UNVERIFIED_SIGNIN_MESSAGE).toContain("다시 가입 신청");
   });
 });

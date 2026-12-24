@@ -154,6 +154,7 @@ export type ReportQueueItem = {
   hidden: boolean;
   reportedText: string | null; // 가장 이른 대기 신고의 당시 내용(도입 전 신고는 null)
   editedSinceReport: boolean; // 신고 뒤 내용이 바뀜 — 관리자가 원래 내용으로 판단하게
+  details: string[]; // 신고자가 적은 상세 설명(빈 것 제외, 최근 REPORT_DETAILS_SHOWN개) — 예전엔 저장만 되고 아무 화면에도 안 보였다
 };
 
 // ── 신고 대상(댓글·회원 글) 공용 로드·요약 ──
@@ -273,6 +274,8 @@ function setTargetHidden(
 }
 
 // 관리자 큐: pending 신고를 대상별로 묶어 미리보기·신고 수·사유와 함께 반환.
+const REPORT_DETAILS_SHOWN = 3;
+
 export async function listReportQueue(): Promise<ReportQueueItem[]> {
   const pend = await prisma.report.findMany({
     where: { status: "pending" },
@@ -283,6 +286,7 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
       reason: true,
       createdAt: true,
       snapshot: true,
+      detail: true,
     },
   });
   if (pend.length === 0) return [];
@@ -295,6 +299,7 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
     reasons: Set<ReportReason>;
     firstReportedAt: Date;
     snapshot: string | null;
+    details: string[];
   };
   const byKey = new Map<string, Agg>();
   for (const r of pend) {
@@ -303,6 +308,7 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
     if (existing) {
       existing.count += 1;
       existing.reasons.add(r.reason as ReportReason);
+      if (r.detail) existing.details.push(r.detail);
     } else {
       byKey.set(key, {
         targetType: r.targetType as ReportTargetType,
@@ -311,6 +317,7 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
         reasons: new Set([r.reason as ReportReason]),
         firstReportedAt: r.createdAt,
         snapshot: r.snapshot,
+        details: r.detail ? [r.detail] : [],
       });
     }
   }
@@ -372,6 +379,7 @@ export async function listReportQueue(): Promise<ReportQueueItem[]> {
       hidden: u ? false : (c ?? f)!.hiddenAt !== null,
       reportedText: a.snapshot,
       editedSinceReport: a.snapshot !== null && a.snapshot !== current,
+      details: a.details.slice(-REPORT_DETAILS_SHOWN).reverse(), // 최근 것부터
     });
   }
   // 신고 많은 순 → 오래된 순.

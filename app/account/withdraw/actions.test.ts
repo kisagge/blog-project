@@ -47,10 +47,14 @@ describe("withdrawAction", () => {
     expect(withdrawMember).not.toHaveBeenCalled();
   });
 
-  test("비밀번호가 틀리면 필드 오류, 탈퇴 안 함", async () => {
+  test("비밀번호가 틀리면 필드 오류, 탈퇴 안 함 — 고른 선택지는 그대로 돌려줌(글 삭제 선택이 조용히 풀리지 않게)", async () => {
     vi.mocked(verifyMemberPassword).mockResolvedValue(false);
-    const r = await withdrawAction(undefined, formData(valid));
+    const r = await withdrawAction(
+      undefined,
+      formData({ ...valid, deletePosts: "on" }),
+    );
     expect(r?.errors?.password).toEqual(["비밀번호가 올바르지 않습니다."]);
+    expect(r?.values).toEqual({ deletePosts: "on", confirm: "on" });
     expect(withdrawMember).not.toHaveBeenCalled();
   });
 
@@ -78,7 +82,7 @@ describe("withdrawAction", () => {
     vi.mocked(verifyMemberPassword).mockResolvedValue(false);
     for (let i = 0; i < ACTION_LIMITS.withdraw.limit; i++)
       await withdrawAction(undefined, formData(valid));
-    expect(await withdrawAction(undefined, formData(valid))).toEqual({
+    expect(await withdrawAction(undefined, formData(valid))).toMatchObject({
       error: TOO_MANY_REQUESTS,
     });
   });

@@ -1,10 +1,16 @@
 import { redirect } from "next/navigation";
 import { getResetCookie } from "@/lib/reset-token";
 import VerifyForm from "./verify-form";
+import ResendNotice from "@/app/ui/resend-notice";
 
 export const metadata = { title: "코드 확인" };
 
-export default async function VerifyPage() {
+export default async function VerifyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ resent?: string }>;
+}) {
+  const { resent } = await searchParams;
   const cookie = await getResetCookie();
   if (!cookie) redirect("/forgot-password");
   return (
@@ -14,6 +20,7 @@ export default async function VerifyPage() {
         <span className="font-medium">{cookie.email}</span> 로 보낸 6자리 코드를
         입력하세요.
       </p>
+      <ResendNotice resent={resent} />
       <VerifyForm expiresAt={cookie.expiresAt} />
     </main>
   );

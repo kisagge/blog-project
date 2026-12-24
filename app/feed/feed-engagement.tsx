@@ -15,15 +15,18 @@ import FeedReactions from "./feed-reactions";
 import CommentSection from "./comments/comment-section";
 import { FeedEventsProvider } from "./feed-events-context";
 import { LoginPromptProvider } from "./login-prompt";
+import { blockBetween, getBlockRelatedIds } from "@/lib/blocks";
 
 export default async function FeedEngagement({
   feedId,
   slug,
   sort = "popular",
   highlightCommentId,
+  authorId,
 }: {
   feedId: string;
   slug: string;
+  authorId?: string | null; // 회원 글이면 작성자 — 뷰어와 차단 관계면 댓글 입력창 대신 안내
   sort?: CommentSort;
   highlightCommentId?: string;
 }) {
@@ -34,6 +37,13 @@ export default async function FeedEngagement({
   const canParticipate = !!actor;
   // 비회원(anon) 뷰어에겐 작성자 닉네임을 평문으로(막다른 프로필 링크 제거).
   const linkAuthors = role !== "anon";
+  const memberId = session?.role === "member" ? session.userId : null;
+  const [postBlock, blockedUserIds] = memberId
+    ? await Promise.all([
+        authorId ? blockBetween(memberId, authorId) : null,
+        getBlockRelatedIds(memberId),
+      ])
+    : [null, []];
   const [page, like, reactions, bookmarked, mutedUserIds] = await Promise.all([
     getFeedComments(feedId, { sort, viewerUserId: actor?.userId }),
     getLikeSummary(feedId, actor?.userId),
@@ -98,6 +108,9 @@ export default async function FeedEngagement({
             initialHighlightId={highlightCommentId}
             initialPinned={pinned}
             mutedUserIds={mutedUserIds}
+            postBlock={postBlock}
+            postAuthorId={authorId}
+            blockedUserIds={blockedUserIds}
           />
         </LoginPromptProvider>
       </FeedEventsProvider>

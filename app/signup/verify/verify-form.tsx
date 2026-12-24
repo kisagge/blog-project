@@ -8,6 +8,7 @@ import {
   verifySignupCodeAction,
   type SignupVerifyState,
 } from "../actions";
+import ResendButton from "@/app/ui/resend-button";
 
 // 가입 이메일 인증 코드 입력(남은 시간·재전송). 인증을 마치면 안내(role=status)만 남긴다.
 export default function SignupVerifyForm({ expiresAt }: { expiresAt: string }) {
@@ -75,12 +76,7 @@ export default function SignupVerifyForm({ expiresAt }: { expiresAt: string }) {
         </button>
       </form>
       <form action={resendSignupCode}>
-        <button
-          type="submit"
-          className="w-full text-sm text-zinc-500 underline"
-        >
-          코드 재전송
-        </button>
+        <ResendButton />
       </form>
     </div>
   );

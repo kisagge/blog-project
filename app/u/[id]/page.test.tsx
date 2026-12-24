@@ -39,6 +39,7 @@ vi.mock("@/app/u/block-button", () => ({
   ),
 }));
 vi.mock("@/lib/blocks", () => ({ isBlocked: vi.fn(async () => false) }));
+const blocksMock = async () => (await import("@/lib/blocks")).isBlocked;
 vi.mock("@/app/report/report-button", () => ({
   default: ({ targetType }: { targetType: string }) => (
     <button>신고({targetType})</button>
@@ -96,5 +97,17 @@ describe("프로필 차단 버튼", () => {
     unmount();
     render(await MemberProfilePage(props("me")));
     expect(screen.queryByRole("button", { name: "차단" })).toBeNull();
+  });
+});
+
+describe("차단 중엔 팔로우 버튼 없음", () => {
+  test("내가 차단한 회원 프로필엔 팔로우 버튼을 보이지 않는다(차단으로 팔로우가 풀렸는데 '팔로잉'이 남던 것)", async () => {
+    viewer.id = "me";
+    vi.mocked(await blocksMock()).mockResolvedValueOnce(true);
+    render(await MemberProfilePage(props("other")));
+    expect(screen.queryByRole("button", { name: "팔로우" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "차단 해제" }),
+    ).toBeInTheDocument();
   });
 });

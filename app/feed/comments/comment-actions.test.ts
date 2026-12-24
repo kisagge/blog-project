@@ -193,7 +193,9 @@ describe("클라이언트가 보낸 feedId·slug 대신 DB 값을 사용", () =>
 
   test("댓글 삭제: 본인 댓글은 글 공개 상태와 무관하게 삭제, 전파는 DB 글로", async () => {
     gcf.mockResolvedValue(null); // 글이 숨김 처리돼도 본인 댓글 삭제는 허용
-    await A.deleteCommentAction("c1", "other-feed", "other-slug");
+    expect(
+      await A.deleteCommentAction("c1", "other-feed", "other-slug"),
+    ).toEqual({ ok: true });
     expect(deleteComment).toHaveBeenCalled();
     expect(publishComment).toHaveBeenCalledWith("feed-db", {
       kind: "deleted",

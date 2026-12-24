@@ -75,7 +75,8 @@ export async function resendCode() {
   const cookie = await getResetCookie();
   if (!cookie) redirect("/forgot-password");
   if (!(await allowForEmail("resetIssue", cookie.email)))
-    redirect("/forgot-password/verify");
+    redirect("/forgot-password/verify?resent=limit");
+  let ok = true;
   try {
     const { expiresAt } = await requestPasswordReset(cookie.email);
     await setResetCookie({
@@ -85,8 +86,10 @@ export async function resendCode() {
     });
   } catch (e) {
     console.error("[forgot-password] resendCode 실패:", e); // 삼키고 타이머 화면 유지
+    ok = false;
   }
-  redirect("/forgot-password/verify");
+  // 결과를 주소로 화면에 알린다(보냈는지·한도인지 — 예전엔 아무 반응이 없었다).
+  redirect(`/forgot-password/verify?resent=${ok ? "1" : "error"}`);
 }
 
 // 2단계: 6자리 코드 검증 → 통과 시 새 비번 페이지로.

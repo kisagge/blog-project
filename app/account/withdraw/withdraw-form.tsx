@@ -11,11 +11,19 @@ export default function WithdrawForm() {
     undefined,
   );
   const confirmError = state?.errors?.confirm;
+  // 실패 뒤 React가 폼을 비우므로 돌려받은 선택으로 다시 체크한다(key로 다시 그려 defaultChecked 반영).
+  const v = state?.values;
   return (
     <form action={action} className="flex flex-col gap-5">
       <div className="flex flex-col gap-2 text-sm">
         <label className="flex items-start gap-2">
-          <input type="checkbox" name="deletePosts" className="mt-1" />
+          <input
+            key={`del-${v?.deletePosts ?? ""}`}
+            type="checkbox"
+            name="deletePosts"
+            defaultChecked={v?.deletePosts === "on"}
+            className="mt-1"
+          />
           <span>
             내가 쓴 글도 함께 삭제합니다.
             <span className="block text-xs text-zinc-500">
@@ -26,8 +34,10 @@ export default function WithdrawForm() {
         </label>
         <label className="flex items-start gap-2">
           <input
+            key={`confirm-${v?.confirm ?? ""}`}
             type="checkbox"
             name="confirm"
+            defaultChecked={v?.confirm === "on"}
             className="mt-1"
             aria-invalid={confirmError ? true : undefined}
             aria-describedby={

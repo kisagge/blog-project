@@ -3,6 +3,7 @@ import { INPUT_CLASS, PRIMARY_BTN } from "@/lib/ui";
 import { useActionState } from "react";
 import { formatCountdown, useCountdown } from "@/app/ui/countdown";
 import { verifyCode, resendCode, type VerifyState } from "../actions";
+import ResendButton from "@/app/ui/resend-button";
 
 export default function VerifyForm({ expiresAt }: { expiresAt: string }) {
   const [state, action, pending] = useActionState<VerifyState, FormData>(
@@ -51,12 +52,7 @@ export default function VerifyForm({ expiresAt }: { expiresAt: string }) {
         </button>
       </form>
       <form action={resendCode}>
-        <button
-          type="submit"
-          className="w-full text-sm text-zinc-500 underline"
-        >
-          코드 재전송
-        </button>
+        <ResendButton />
       </form>
     </div>
   );

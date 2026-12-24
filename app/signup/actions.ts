@@ -113,20 +113,25 @@ export async function verifySignupCodeAction(
 }
 
 // 재전송: 쿠키의 이메일로 코드 재발급 + 타이머 갱신. 발급 한도를 넘으면 새 코드 없이 화면 유지.
+// 결과는 주소(?resent=1|limit|error)로 화면에 알린다 — 예전엔 보냈는지·한도에 걸렸는지 아무 반응이 없어
+// 여러 번 누르다 오히려 한도에 걸렸다.
 export async function resendSignupCode() {
   const cookie = await getSignupCookie();
   if (!cookie) redirect("/signup");
-  if (!cookie.verified && allowAction("signupCodeIssue", cookie.email)) {
-    try {
-      const { expiresAt } = await issueSignupCode(cookie.email);
-      await setSignupCookie({
-        email: cookie.email,
-        nonce: cookie.nonce,
-        expiresAt: expiresAt.toISOString(),
-      });
-    } catch (e) {
-      swallow("signup:resend-code")(e);
-    }
+  if (cookie.verified) redirect("/signup/verify");
+  if (!allowAction("signupCodeIssue", cookie.email))
+    redirect("/signup/verify?resent=limit");
+  let ok = true;
+  try {
+    const { expiresAt } = await issueSignupCode(cookie.email);
+    await setSignupCookie({
+      email: cookie.email,
+      nonce: cookie.nonce,
+      expiresAt: expiresAt.toISOString(),
+    });
+  } catch (e) {
+    swallow("signup:resend-code")(e);
+    ok = false;
   }
-  redirect("/signup/verify");
+  redirect(`/signup/verify?resent=${ok ? "1" : "error"}`);
 }

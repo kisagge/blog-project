@@ -230,7 +230,7 @@ describe("가입 이메일 인증(SMTP 설정 시)", () => {
     vi.mocked(issueSignupCode).mockClear();
     vi.mocked(setSignupCookie).mockClear();
     await expect(resendSignupCode()).rejects.toThrow(
-      "NEXT_REDIRECT /signup/verify",
+      "NEXT_REDIRECT /signup/verify?resent=1",
     );
     expect(issueSignupCode).toHaveBeenCalledWith("c@x.com");
     // 신청 번호를 잃지 않는다(잃으면 재전송한 뒤 인증할 수 없음)

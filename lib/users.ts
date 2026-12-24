@@ -216,6 +216,12 @@ export type AuthedMember = {
 export const REJECTED_SIGNIN_MESSAGE =
   "가입 신청이 승인되지 않았습니다. 같은 이메일로 다시 신청할 수 있습니다.";
 
+// 이메일 인증 전 신청의 로그인 안내. 예전엔 "승인 대기 중"이라 했지만 인증 전 신청은 승인할 수 없고 관리자
+// 대기 목록에도 안 보여(approveUser·verifiedIfPending) 영원히 기다리게 됐다. 같은 이메일로 다시 신청하면
+// 덮어쓰고 코드를 새로 보낸다(createPendingUser).
+export const UNVERIFIED_SIGNIN_MESSAGE =
+  "이메일 인증이 끝나지 않은 신청입니다. 같은 이메일로 다시 가입 신청하면 인증 코드를 새로 보내 드립니다.";
+
 export async function authenticateMember(
   email: string,
   password: string,
@@ -231,6 +237,8 @@ export async function authenticateMember(
     return { ok: false, error: "이용이 제한된 계정입니다." };
   if (user.status === "rejected")
     return { ok: false, error: REJECTED_SIGNIN_MESSAGE };
+  if (user.status === "pending" && !user.emailVerifiedAt)
+    return { ok: false, error: UNVERIFIED_SIGNIN_MESSAGE };
   if (user.status !== "approved")
     return { ok: false, error: "관리자 승인 대기 중입니다." };
   return {

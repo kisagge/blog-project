@@ -96,6 +96,24 @@ export default async function AdminReportsPage() {
                       />
                     </p>
                   )}
+                  {q.details.length > 0 && (
+                    // 신고자가 적은 설명 — 사유 칩만으로는 판단 근거가 부족했다(누가 적었는지는 보이지 않음).
+                    <details className="mt-2 text-xs">
+                      <summary className="cursor-pointer text-zinc-600 dark:text-zinc-300">
+                        신고자 설명 {q.details.length}개
+                      </summary>
+                      <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-zinc-700 dark:text-zinc-300">
+                        {q.details.map((d, i) => (
+                          <li
+                            key={i}
+                            className="break-words whitespace-pre-wrap"
+                          >
+                            {d}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {q.reasons.map((r) => (
                       <span
