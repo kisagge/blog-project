@@ -15,7 +15,11 @@ const { prune, sweep } = vi.hoisted(() => ({
   prune: vi.fn(),
   sweep: vi.fn(),
 }));
-vi.mock("@/lib/upload-cleanup", () => ({ pruneOrphanUploads: prune }));
+vi.mock("@/lib/upload-cleanup", () => ({
+  pruneOrphanUploads: prune,
+  pruneOrphanUploadsIn: (_now: Date, dirs: string[]) =>
+    Promise.all(dirs.map(() => prune())),
+}));
 vi.mock("@/lib/upload-sweep", () => ({ sweepLegacyUploads: sweep }));
 
 let m: typeof import("@/lib/retention");
@@ -88,5 +92,34 @@ describe("runRetention", () => {
     expect(err).toHaveBeenCalledWith("[retention] upload-sweep", "EACCES");
     log.mockRestore();
     err.mockRestore();
+  });
+});
+
+describe("배포마다 다시 돌지 않음", () => {
+  test("마지막 성공이 20시간 안이면 건너뛴다(본문 전체 스캔이 배포 수만큼 늘던 것)", async () => {
+    const { prisma } = await import("@/lib/prisma");
+    const bg = await import("@/lib/background-task");
+    await prisma.jobStatus.upsert({
+      where: { name: "retention" },
+      create: {
+        name: "retention",
+        lastSuccessAt: new Date(Date.now() - 3 * 60 * 60_000),
+      },
+      update: { lastSuccessAt: new Date(Date.now() - 3 * 60 * 60_000) },
+    });
+    prune.mockClear();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    expect(await m.runRetention()).toBe(bg.TASK_SKIPPED);
+    expect(prune).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/건너뜀/));
+    log.mockRestore();
+    await prisma.jobStatus.update({
+      where: { name: "retention" },
+      data: { lastSuccessAt: new Date(Date.now() - 25 * 60 * 60_000) },
+    });
+    const log2 = vi.spyOn(console, "log").mockImplementation(() => {});
+    await m.runRetention();
+    log2.mockRestore();
+    expect(prune).toHaveBeenCalled();
   });
 });

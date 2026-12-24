@@ -1,4 +1,4 @@
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, ReactElement } from "react";
 import type { Element } from "hast";
 import ReactMarkdown, { type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -248,6 +248,60 @@ const hiddenComponents: Options["components"] = {
 
 // externalImages: "allow"(관리자 글·소개 — 지금처럼) | "link"(회원 글 — 다른 사이트 이미지는 링크로,
 // 유튜브 썸네일도 외부에서 불러오지 않음).
+// 같은 본문은 다시 변환하지 않는다 — 파싱·플러그인(하이라이트·KaTeX 등)·JSX 변환이 글 상세 한 번에 수십 ms를 동기로
+// 써(10KB·코드블록 40개에서 약 50ms) 그동안 다른 요청·SSE가 멈췄다. react-markdown의 Markdown은 훅 없는 동기 함수라
+// 결과(React 요소 트리 — 변경 불가)를 그대로 재사용할 수 있다. 키 = 변형(컴포넌트 묶음) + 본문, 최근 MD_CACHE_MAX개.
+// 클라이언트(에디터 미리보기)에서도 같은 모듈이 돌지만 메모리 안에서 개수 상한으로만 쌓인다.
+const MD_CACHE_MAX = 50;
+const mdCache = new Map<string, ReactElement>();
+
+const PLUGINS: Pick<
+  Options,
+  "remarkPlugins" | "remarkRehypeOptions" | "rehypePlugins"
+> = {
+  remarkPlugins: [remarkGfm, [remarkMath, REMARK_MATH]],
+  remarkRehypeOptions,
+  rehypePlugins: [
+    rehypeSlug,
+    // KaTeX(HTML + 스크린리더용 MathML)를 서버에서 렌더 → 글 상세 독자에게 추가 JS 0.
+    [rehypeKatex, { ...REHYPE_KATEX, output: "htmlAndMathml" }],
+    // math·mermaid 코드블록은 하이라이트 대상 아님(수식은 위에서, 다이어그램은 MdPre가 처리).
+    [rehypeHighlight, { plainText: ["math", "mermaid"] }],
+    rehypeCallouts,
+    rehypeFigures,
+    rehypeEmbeds,
+    rehypeMarkLinkedImages,
+  ],
+};
+
+const VARIANTS = {
+  allow: components,
+  link: siteOnlyComponents,
+  hidden: hiddenComponents,
+} as const;
+
+function renderMarkdown(
+  content: string,
+  variant: keyof typeof VARIANTS,
+): ReactElement {
+  const key = `${variant}\u0000${content}`;
+  const hit = mdCache.get(key);
+  if (hit) {
+    mdCache.delete(key); // 최근 사용으로(Map은 삽입 순서 유지)
+    mdCache.set(key, hit);
+    return hit;
+  }
+  const tree = ReactMarkdown({
+    ...PLUGINS,
+    components: VARIANTS[variant],
+    children: content,
+  });
+  mdCache.set(key, tree);
+  while (mdCache.size > MD_CACHE_MAX)
+    mdCache.delete(mdCache.keys().next().value!);
+  return tree;
+}
+
 export default function MarkdownContent({
   content,
   externalImages = "allow",
@@ -257,32 +311,15 @@ export default function MarkdownContent({
   externalImages?: "allow" | "link";
   uploads?: "public" | "hidden"; // "hidden": 신고로 가린 회원 글 — 업로드 이미지를 관리자 전용 주소로
 }) {
+  const variant =
+    uploads === "hidden"
+      ? "hidden"
+      : externalImages === "link"
+        ? "link"
+        : "allow";
   return (
     <div className="md-content flex flex-col gap-4 leading-7 [&_.task-list-item]:list-none [&_a]:underline [&_code]:rounded [&_code]:bg-zinc-100 [&_code]:px-1 dark:[&_code]:bg-zinc-800 [&_h1]:scroll-mt-24 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:scroll-mt-24 [&_h2]:text-xl [&_h2]:font-semibold [&_h3]:scroll-mt-24 [&_h3]:text-lg [&_h3]:font-semibold [&_img]:h-auto [&_img]:max-w-full [&_img]:rounded [&_li]:ml-5 [&_ol]:list-decimal [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:w-full [&_td]:border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, [remarkMath, REMARK_MATH]]}
-        remarkRehypeOptions={remarkRehypeOptions}
-        rehypePlugins={[
-          rehypeSlug,
-          // KaTeX(HTML + 스크린리더용 MathML)를 서버에서 렌더 → 글 상세 독자에게 추가 JS 0.
-          [rehypeKatex, { ...REHYPE_KATEX, output: "htmlAndMathml" }],
-          // math·mermaid 코드블록은 하이라이트 대상 아님(수식은 위에서, 다이어그램은 MdPre가 처리).
-          [rehypeHighlight, { plainText: ["math", "mermaid"] }],
-          rehypeCallouts,
-          rehypeFigures,
-          rehypeEmbeds,
-          rehypeMarkLinkedImages,
-        ]}
-        components={
-          uploads === "hidden"
-            ? hiddenComponents
-            : externalImages === "link"
-              ? siteOnlyComponents
-              : components
-        }
-      >
-        {content}
-      </ReactMarkdown>
+      {renderMarkdown(content, variant)}
     </div>
   );
 }

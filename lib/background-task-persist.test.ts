@@ -61,3 +61,22 @@ describe("하루 주기 작업 상태 — 재시작해도 이어짐", () => {
     expect(await bg.staleBackgroundTasks()).not.toContain("t-daily-ok");
   });
 });
+
+describe("건너뛴 실행은 성공으로 기록하지 않음", () => {
+  test("작업이 TASK_SKIPPED를 돌려주면 마지막 성공 시각을 바꾸지 않는다(건너뛰기가 기록을 계속 밀어 영영 안 도는 일 없게)", async () => {
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    await prisma.jobStatus.create({
+      data: { name: "t-skip", lastSuccessAt: old },
+    });
+    bg.startBackgroundTask("t-skip", async () => bg.TASK_SKIPPED, {
+      firstDelayMs: 0,
+      intervalMs: DAY,
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    bg.stopBackgroundTask("t-skip");
+    const row = await prisma.jobStatus.findUniqueOrThrow({
+      where: { name: "t-skip" },
+    });
+    expect(row.lastSuccessAt.getTime()).toBe(old.getTime());
+  });
+});
