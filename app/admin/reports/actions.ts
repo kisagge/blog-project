@@ -21,6 +21,7 @@ import { deleteOwnedUpload } from "@/lib/uploads";
 import { publishReports } from "@/lib/events";
 import { logAudit } from "@/lib/audit";
 import { swallow } from "@/lib/log";
+import { clearPublicCaches } from "@/lib/public-cache";
 
 // 가릴 수 있는 대상(댓글·글) / 신고 대상 전체(+ 프로필 — 기각·초기화).
 function isHideable(v: string): v is HideableTargetType {
@@ -38,6 +39,8 @@ function revalidate(
   // 숨김/복구·초기화 즉시 공개 화면 반영
   if (target.targetType === "user") revalidatePath(`/u/${target.targetId}`);
   else revalidatePath(`/feed/${target.slug}`);
+  // 글: RSS·sitemap·태그 글 수 캐시도(관리자가 전체 공개로 바꾼 회원 글이면 본문이 RSS 캐시에 남아 있었다)
+  if (target.targetType === "feed") clearPublicCaches();
   revalidatePath("/admin/members", "layout"); // 회원 상세의 글·댓글 목록(숨김 표시)
 }
 

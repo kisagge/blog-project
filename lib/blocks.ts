@@ -55,12 +55,14 @@ export async function isBlocked(
 }
 
 // 두 사람 사이의 차단 방향: "by-me"(a가 b를 차단) · "by-them"(b가 a를 차단) · null(없음). 양쪽 다면 by-me.
+// db: 호출부 트랜잭션 안에서 확인과 쓰기를 함께 하려면 tx를 넘긴다(확인 뒤 쓰기 전에 차단이 끼어들지 않게).
 export async function blockBetween(
   a: string,
   b: string,
+  db: Pick<typeof prisma, "block"> = prisma,
 ): Promise<"by-me" | "by-them" | null> {
   if (a === b) return null;
-  const rows = await prisma.block.findMany({
+  const rows = await db.block.findMany({
     where: {
       OR: [
         { blockerId: a, blockedId: b },

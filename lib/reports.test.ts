@@ -434,3 +434,41 @@ describe("프로필 신고(닉네임·소개·사진)", () => {
     ).toBe(0);
   });
 });
+
+describe("프로필 초기화 — 임시 닉네임 선점", () => {
+  test("'회원'+16진수 8자 형식은 회원이 쓸 수 없는 예약 닉네임", async () => {
+    const { isNicknameTaken } = await import("@/lib/users");
+    expect(await isNicknameTaken("회원abcd1234")).toBe(true);
+    expect(await isNicknameTaken("회원ABCD1234")).toBe(true);
+    expect(await isNicknameTaken("회원님")).toBe(false);
+  });
+
+  test("누가 이미 그 이름을 쓰고 있어도(예약 전 가입 등) 초기화는 더 긴 이름으로 성공", async () => {
+    const target = await makeUser(prisma, { nickname: "선점당할닉" });
+    const short = `회원${target.id.replace(/-/g, "").slice(0, 8)}`;
+    await makeUser(prisma, { nickname: short });
+    const res = await m.resetReportedProfile(target.id);
+    expect(res).not.toBeNull();
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+    expect(u.nickname).not.toBe(short);
+    expect(u.nickname).toMatch(/^회원[0-9a-f]{12,}$/);
+  });
+});
+
+describe("프로필 초기화 — 마지막 후보는 반드시 다른 이름", () => {
+  test("id가 짧아 앞 8자와 전체가 같고 그 이름이 이미 쓰여도 무작위 이름으로 성공", async () => {
+    const target = await prisma.user.create({
+      data: {
+        id: "short-id",
+        email: "short@x.com",
+        nickname: "짧은id닉",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    await makeUser(prisma, { nickname: "회원shortid" });
+    expect(await m.resetReportedProfile(target.id)).not.toBeNull();
+    const u = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+    expect(u.nickname).toMatch(/^회원[0-9a-f]{32}$/);
+  });
+});

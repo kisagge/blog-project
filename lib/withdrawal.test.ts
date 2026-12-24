@@ -214,3 +214,25 @@ describe("탈퇴 회원 표시", () => {
     expect(card.authorId).toBeNull();
   });
 });
+
+describe("탈퇴하면 차단 기록도 정리", () => {
+  test("내가 한 차단·나를 한 차단 모두 지운다 — 남은 글에 상대가 영영 댓글을 못 다는 일이 없게", async () => {
+    const me = await makeUser(prisma);
+    const a = await makeUser(prisma);
+    const b = await makeUser(prisma);
+    await prisma.block.createMany({
+      data: [
+        { blockerId: me.id, blockedId: a.id },
+        { blockerId: b.id, blockedId: me.id },
+      ],
+    });
+    expect((await w.withdrawMember(me.id, { deletePosts: false })).ok).toBe(
+      true,
+    );
+    expect(
+      await prisma.block.count({
+        where: { OR: [{ blockerId: me.id }, { blockedId: me.id }] },
+      }),
+    ).toBe(0);
+  });
+});

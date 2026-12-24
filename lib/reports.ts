@@ -5,6 +5,7 @@ import type { ReportReason, ReportTargetType } from "@/lib/report-reasons";
 import { hideFeedImages, restoreFeedImages } from "@/lib/hidden-uploads";
 import { swallow } from "@/lib/log";
 import { nicknameKey } from "@/lib/nickname";
+import { randomUUID } from "crypto";
 
 type CreateInput = {
   reporterId: string;
@@ -456,20 +457,39 @@ export async function resetReportedProfile(userId: string): Promise<{
     select: { nickname: true, avatarUrl: true },
   });
   if (!u) return null;
-  const nickname = `회원${userId.replace(/-/g, "").slice(0, 8)}`;
-  const reporterIds = await prisma.$transaction(async (tx) => {
-    await tx.user.update({
-      where: { id: userId },
-      data: {
-        nickname,
-        nicknameKey: nicknameKey(nickname),
-        bio: null,
-        avatarUrl: null,
-      },
-    });
-    return closePending(tx, "user", userId, "resolved", new Date());
-  });
-  return { reporterIds, oldAvatarUrl: u.avatarUrl, oldNickname: u.nickname };
+  // 보통은 id 앞 8자, 그 이름을 이미 누가 쓰면(예약 전 가입 등 — 지금은 회원이 못 고르는 형식) id 전체,
+  // 그래도 겹치면 무작위 값으로(마지막 후보는 반드시 다른 이름).
+  const hex = userId.replace(/-/g, "");
+  const candidates = [
+    ...new Set([hex.slice(0, 8), hex]),
+    randomUUID().replace(/-/g, ""),
+  ];
+  for (const [i, suffix] of candidates.entries()) {
+    const last = i === candidates.length - 1;
+    const nickname = `회원${suffix}`;
+    try {
+      const reporterIds = await prisma.$transaction(async (tx) => {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            nickname,
+            nicknameKey: nicknameKey(nickname),
+            bio: null,
+            avatarUrl: null,
+          },
+        });
+        return closePending(tx, "user", userId, "resolved", new Date());
+      });
+      return {
+        reporterIds,
+        oldAvatarUrl: u.avatarUrl,
+        oldNickname: u.nickname,
+      };
+    } catch (e) {
+      if ((e as { code?: string }).code !== "P2002" || last) throw e;
+    }
+  }
+  return null;
 }
 
 // 신고 기각(숨김 없이 pending → dismissed). 이번에 기각한 신고의 신고자를 돌려준다(결과 알림 대상).

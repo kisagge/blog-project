@@ -22,6 +22,9 @@ export type UserStatus = "pending" | "approved" | "rejected" | "blocked";
 
 export { NICKNAME_TAKEN_MESSAGE, NicknameTakenError };
 
+// 프로필 초기화 임시 닉네임(lib/reports resetReportedProfile) — 정규화 키(소문자) 기준.
+export const RESET_NICKNAME_RE = /^회원[0-9a-f]{8,}$/;
+
 // 닉네임 중복(다른 회원 + 예약 관리자 닉네임, 행 미존재 시 기본값 포함). exceptUserId는 본인 제외.
 // 비교는 정규화 키(lib/nickname)로 — 대소문자·전각·공백·보이지 않는 문자만 다른 닉네임도 같은 것으로 본다.
 export async function isNicknameTaken(
@@ -32,6 +35,16 @@ export async function isNicknameTaken(
   // 관리자 닉네임·"탈퇴한 회원" 선점 방지(사칭). 관리자 행이 없을 때의 기본 닉네임까지 차단.
   if (key === nicknameKey(WITHDRAWN_NICKNAME)) return true;
   if (key === nicknameKey(await getAdminNickname())) return true;
+  // 프로필 초기화의 임시 닉네임 형식("회원" + 16진수) — 미리 차지해 두면 관리자 초기화가 유일 제약으로 실패했다.
+  // 초기화된 본인이 닉네임을 그대로 두고 다른 칸만 저장하는 건 허용.
+  if (RESET_NICKNAME_RE.test(key)) {
+    if (!exceptUserId) return true;
+    const self = await prisma.user.findUnique({
+      where: { id: exceptUserId },
+      select: { nicknameKey: true },
+    });
+    return self?.nicknameKey !== key;
+  }
   const found = await prisma.user.findFirst({
     where: {
       nicknameKey: key,

@@ -48,7 +48,14 @@ export async function followUser(
     select: { nickname: true },
   });
   try {
-    await prisma.follow.create({ data: { followerId, followingId } });
+    // 확인과 쓰기 사이에 차단이 끼어들면(차단은 서로의 팔로우를 지운다) 차단 뒤 팔로우가 남는다 →
+    // 쓰기 직전에 같은 트랜잭션에서 다시 확인.
+    const created = await prisma.$transaction(async (tx) => {
+      if (await blockBetween(followerId, followingId, tx)) return false;
+      await tx.follow.create({ data: { followerId, followingId } });
+      return true;
+    });
+    if (!created) return { ok: false, error: "팔로우할 수 없는 대상입니다." };
   } catch {
     // 동시 요청으로 그 사이 이미 생성됨(unique 충돌) → 이미 팔로우로 간주(알림 없음).
     return { ok: true };

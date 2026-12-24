@@ -5,6 +5,7 @@ import {
   toReactionSummaries,
   type ReactionSummary,
 } from "@/lib/reactions";
+import { blockBetween } from "@/lib/blocks";
 
 // 댓글 리액션 토글. 결과 reacted 상태 + 해당 이모지의 새 카운트 반환(실시간 브로드캐스트용).
 // 좋아요 토글과 동형 — emoji 차원만 추가. 세트 외 이모지는 거부.
@@ -23,6 +24,19 @@ export async function toggleCommentReaction(
     if (existing) {
       await tx.commentReaction.delete({ where: { id: existing.id } });
     } else {
+      // 차단 사이(lib/blocks)엔 새로 누를 수 없다 — 차단 전에 누른 것의 취소는 위(delete)에서 그대로.
+      const owner = (
+        await tx.comment.findUnique({
+          where: { id: commentId },
+          select: { userId: true },
+        })
+      )?.userId;
+      if (owner && (await blockBetween(userId, owner, tx))) {
+        const count = await tx.commentReaction.count({
+          where: { commentId, emoji },
+        });
+        return { reacted: false, count };
+      }
       await tx.commentReaction.create({ data: { commentId, userId, emoji } });
     }
     const count = await tx.commentReaction.count({
