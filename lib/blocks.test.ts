@@ -178,3 +178,84 @@ describe("차단의 효과", () => {
     ).toBe(0);
   });
 });
+
+describe("차단 사이 — 수정·반응", () => {
+  test("차단된 뒤엔 상대 글·상대 댓글 아래 달아 둔 예전 댓글을 고칠 수 없다", async () => {
+    const me = await makeUser(prisma);
+    const them = await makeUser(prisma);
+    const myPost = await makeFeed(prisma, {
+      authorId: me.id,
+      status: "published",
+    });
+    const old = await prisma.comment.create({
+      data: { feedId: myPost.id, userId: them.id, content: "예전 댓글" },
+    });
+    const otherPost = await makeFeed(prisma, { status: "published" });
+    const myComment = await prisma.comment.create({
+      data: { feedId: otherPost.id, userId: me.id, content: "내 댓글" },
+    });
+    const oldReply = await prisma.comment.create({
+      data: {
+        feedId: otherPost.id,
+        userId: them.id,
+        content: "예전 답글",
+        parentId: myComment.id,
+      },
+    });
+    await b.blockUser(me.id, them.id);
+    const { editComment } = await import("@/lib/comments");
+    expect(await editComment(old.id, them.id, "바꾼 내용")).toEqual({
+      ok: false,
+      error: "수정할 수 없는 댓글입니다.",
+    });
+    expect(await editComment(oldReply.id, them.id, "바꾼 답글")).toEqual({
+      ok: false,
+      error: "수정할 수 없는 댓글입니다.",
+    });
+    expect(
+      (await prisma.comment.findUniqueOrThrow({ where: { id: old.id } }))
+        .content,
+    ).toBe("예전 댓글");
+  });
+
+  test("차단 사이엔 좋아요·리액션을 새로 누를 수 없고, 차단 전에 누른 것은 취소할 수 있다", async () => {
+    const me = await makeUser(prisma);
+    const them = await makeUser(prisma);
+    const myPost = await makeFeed(prisma, {
+      authorId: me.id,
+      status: "published",
+    });
+    const myComment = await prisma.comment.create({
+      data: { feedId: myPost.id, userId: me.id, content: "내 댓글" },
+    });
+    const { toggleLike } = await import("@/lib/likes");
+    const { toggleFeedReaction } = await import("@/lib/feed-reactions");
+    const { toggleCommentLike } = await import("@/lib/comment-likes");
+    const { toggleCommentReaction } = await import("@/lib/comment-reactions");
+    expect(await toggleLike(myPost.id, them.id)).toEqual({
+      liked: true,
+      count: 1,
+    }); // 차단 전
+    await b.blockUser(me.id, them.id);
+    expect(await toggleFeedReaction(myPost.id, them.id, "👍")).toEqual({
+      reacted: false,
+      count: 0,
+    });
+    expect(await toggleCommentLike(myComment.id, them.id)).toEqual({
+      liked: false,
+      count: 0,
+    });
+    expect(await toggleCommentReaction(myComment.id, them.id, "👍")).toEqual({
+      reacted: false,
+      count: 0,
+    });
+    expect(await toggleLike(myPost.id, them.id)).toEqual({
+      liked: false,
+      count: 0,
+    }); // 취소는 됨
+    expect(await toggleLike(myPost.id, them.id)).toEqual({
+      liked: false,
+      count: 0,
+    }); // 다시 누르기는 안 됨
+  });
+});

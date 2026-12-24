@@ -2,6 +2,7 @@
 // 신고 처리 액션: 대상·글 주소는 DB 값으로(클라이언트 인자 불신), 숨김·해제 시 회원 작성자에게 알림.
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+vi.mock("@/lib/public-cache", () => ({ clearPublicCaches: vi.fn() }));
 vi.mock("@/lib/dal", () => ({ verifySession: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ logAudit: vi.fn() }));
 vi.mock("@/lib/events", () => ({ publishReports: vi.fn() }));
@@ -179,5 +180,22 @@ describe("프로필 신고 처리", () => {
     expect(logAudit).not.toHaveBeenCalled();
     await hideTargetAction("user", "u9");
     expect(hideTarget).not.toHaveBeenCalled();
+  });
+});
+
+describe("신고 처리와 공개 캐시", () => {
+  test("글을 가리거나 되살리면 RSS·sitemap 캐시도 비운다(공개로 바뀐 회원 글이 캐시에 남지 않게)", async () => {
+    const { clearPublicCaches } = await import("@/lib/public-cache");
+    vi.mocked(hideTarget).mockResolvedValueOnce({
+      ...info({ targetType: "feed", targetId: "f1" }),
+      reporterIds: [],
+    });
+    await hideTargetAction("feed", "f1");
+    expect(clearPublicCaches).toHaveBeenCalledTimes(1);
+    vi.mocked(unhideTarget).mockResolvedValueOnce(
+      info({ targetType: "feed", targetId: "f1" }),
+    );
+    await unhideTargetAction("feed", "f1");
+    expect(clearPublicCaches).toHaveBeenCalledTimes(2);
   });
 });

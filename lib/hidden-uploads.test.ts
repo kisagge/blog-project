@@ -148,3 +148,65 @@ describe("가린 회원 글의 이미지", () => {
     expect(inHidden(n1)).toBe(false);
   });
 });
+
+describe("가린 글 이미지 — 우회 막기", () => {
+  test("같은 이미지를 넣은 임시저장 글·댓글 속 주소 글자는 '다른 곳에서 쓰는 중'이 아니다 — 그래도 옮긴다", async () => {
+    const author = await makeUser(prisma);
+    const n1 = await upload(author.id);
+    const f = await makeFeed(prisma, {
+      authorId: author.id,
+      status: "published",
+      content: `![](/uploads/${n1})`,
+    });
+    await makeFeed(prisma, {
+      authorId: author.id,
+      status: "draft",
+      content: `![](/uploads/${n1})`,
+    });
+    const other = await makeFeed(prisma, {
+      status: "published",
+      content: "다른 글",
+    });
+    await prisma.comment.create({
+      data: { feedId: other.id, userId: author.id, content: `/uploads/${n1}` },
+    });
+    await reports.hideTarget("feed", f.id);
+    expect(inPublic(n1)).toBe(false);
+    expect(inHidden(n1)).toBe(true);
+  });
+
+  test("이미지가 아니라 링크로 넣은 업로드 파일도 옮기고, 되살리면 돌려놓는다", async () => {
+    const author = await makeUser(prisma);
+    const n1 = await upload(author.id);
+    const f = await makeFeed(prisma, {
+      authorId: author.id,
+      status: "published",
+      content: `[원본 보기](/uploads/${n1})`,
+    });
+    await reports.hideTarget("feed", f.id);
+    expect(inHidden(n1)).toBe(true);
+    await reports.unhideTarget("feed", f.id);
+    expect(inPublic(n1)).toBe(true);
+  });
+
+  test("정리 작업은 이미 옮긴 파일에 대해 다시 본문을 훑지 않는다", async () => {
+    const vi = (await import("vitest")).vi;
+    const author = await makeUser(prisma);
+    const n1 = await upload(author.id);
+    await makeFeed(prisma, {
+      authorId: author.id,
+      status: "published",
+      hiddenAt: new Date(),
+      content: `![](/uploads/${n1})`,
+    });
+    // 같은 파일의 앞 테스트들이 남긴 가린 글(다른 공개 글과 공유한 이미지 등)은 매번 검사 대상 — 차이만 본다.
+    const raw = vi.spyOn(prisma, "$queryRaw");
+    await h.sweepHiddenFeedImages(); // n1을 옮김(검사 1회 포함)
+    const first = raw.mock.calls.length;
+    raw.mockClear();
+    await h.sweepHiddenFeedImages(); // n1은 이미 옮겨져 검사하지 않음
+    expect(raw.mock.calls.length).toBe(first - 1);
+    expect(inHidden(n1)).toBe(true);
+    raw.mockRestore();
+  });
+});

@@ -10,6 +10,7 @@ import { swallow } from "@/lib/log";
 import { getViewerRole } from "@/lib/dal";
 import { getReadableCommentFeed, getReadableFeed } from "@/lib/feed-access";
 import type { ReportTargetType } from "@/lib/report-reasons";
+import { guardPublicAccess } from "@/lib/site-config";
 
 async function canReportTarget(targetType: unknown, targetId: string) {
   // 프로필: 회원이면 볼 수 있다(프로필 화면은 회원 전용) — 대상이 승인 회원인지는 createReport가 확인.
@@ -28,6 +29,7 @@ export async function submitReportAction(
   args: { targetType: ReportTargetType; targetId: string },
   formData: FormData,
 ): Promise<{ ok: true } | { error: string }> {
+  await guardPublicAccess(); // 점검 중엔 신고도 받지 않는다(응답으로 대상 상태가 드러나지 않게)
   const actor = await getCommentActor();
   if (!actor) return { error: LOGIN_REQUIRED };
   // 신고 남용 방지(회원당). 동일 대상 중복은 createReport의 유니크 제약이 별도 차단.

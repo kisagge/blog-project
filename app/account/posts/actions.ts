@@ -11,6 +11,7 @@ import {
 } from "@/lib/member-posts";
 import { LOGIN_REQUIRED, type FormState } from "@/lib/form-state";
 import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
+import { guardPublicAccess } from "@/lib/site-config";
 
 export type PostFormState = FormState;
 
@@ -25,6 +26,7 @@ export async function submitPost(
   _state: PostFormState,
   formData: FormData,
 ): Promise<PostFormState> {
+  await guardPublicAccess(); // 점검 중엔 게시·삭제도 막는다(팔로워 새 글 알림이 막힌 화면으로 가지 않게)
   const session = await getMemberSession();
   if (!session) return { error: LOGIN_REQUIRED };
   if (!allowAction("postWrite", session.userId))
@@ -56,6 +58,7 @@ export async function submitPost(
 }
 
 export async function deleteMyPostAction(formData: FormData) {
+  await guardPublicAccess(); // 점검 중엔 게시·삭제도 막는다(팔로워 새 글 알림이 막힌 화면으로 가지 않게)
   const session = await getMemberSession();
   if (!session || !allowAction("postWrite", session.userId)) return;
   await deleteMyPost(session.userId, String(formData.get("id") ?? ""));
@@ -66,6 +69,7 @@ export async function deleteMyPostAction(formData: FormData) {
 export async function unpublishPostAction(
   id: string,
 ): Promise<{ ok: boolean; error?: string }> {
+  await guardPublicAccess(); // 점검 중엔 게시·삭제도 막는다(팔로워 새 글 알림이 막힌 화면으로 가지 않게)
   const session = await getMemberSession();
   if (!session) return { ok: false, error: LOGIN_REQUIRED };
   if (!allowAction("postWrite", session.userId))

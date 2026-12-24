@@ -44,6 +44,10 @@ export async function withdrawMember(
     prisma.mute.deleteMany({
       where: { OR: [{ muterId: userId }, { mutedId: userId }] },
     }),
+    // 차단도(양쪽) — 남겨 두면 상대가 이 회원이 남긴 글·댓글에 영영 댓글·답글을 못 달았다(이유도 풀 방법도 모른 채).
+    prisma.block.deleteMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+    }),
     prisma.notification.deleteMany({ where: { userId } }),
     prisma.pushSubscription.deleteMany({ where: { userId } }),
     prisma.bookmark.deleteMany({ where: { userId } }),

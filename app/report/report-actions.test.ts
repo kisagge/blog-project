@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+vi.mock("@/lib/site-config", () => ({ guardPublicAccess: vi.fn() }));
 vi.mock("@/lib/comment-actor", () => ({ getCommentActor: vi.fn() }));
 vi.mock("@/lib/reports", () => ({
   createReport: vi.fn(),

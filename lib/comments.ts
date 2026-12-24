@@ -48,6 +48,7 @@ export async function addComment(input: AddInput): Promise<AddResult> {
       return { ok: false, error: "이 글에는 댓글을 달 수 없습니다." };
   }
 
+  let parentUserId: string | null = null;
   if (input.parentId) {
     const parent = await prisma.comment.findUnique({
       where: { id: input.parentId },
@@ -57,21 +58,29 @@ export async function addComment(input: AddInput): Promise<AddResult> {
       return { ok: false, error: "원댓글을 찾을 수 없습니다." };
     if (parent.parentId)
       return { ok: false, error: "대댓글에는 답글을 달 수 없습니다." };
+    parentUserId = parent.userId;
     const block = await blockBetween(input.userId, parent.userId);
     if (block === "by-me") return { ok: false, error: BLOCKED_BY_ME };
     if (block === "by-them")
       return { ok: false, error: "이 댓글에는 답글을 달 수 없습니다." };
   }
 
-  const c = await prisma.comment.create({
-    data: {
-      feedId: input.feedId,
-      userId: input.userId,
-      content: parsed.content,
-      parentId: input.parentId ?? null,
-    },
-    select: { id: true },
+  // 확인과 쓰기 사이에 차단이 끼어들면 차단 뒤 댓글이 남는다 → 쓰기 직전에 같은 트랜잭션에서 한 번 더 확인.
+  const others = [feed?.authorId, parentUserId].filter((x): x is string => !!x);
+  const c = await prisma.$transaction(async (tx) => {
+    for (const other of others)
+      if (await blockBetween(input.userId, other, tx)) return null;
+    return tx.comment.create({
+      data: {
+        feedId: input.feedId,
+        userId: input.userId,
+        content: parsed.content,
+        parentId: input.parentId ?? null,
+      },
+      select: { id: true },
+    });
   });
+  if (!c) return { ok: false, error: "이 글에는 댓글을 달 수 없습니다." };
   return { ok: true, id: c.id };
 }
 
@@ -320,13 +329,24 @@ export async function editComment(
   if (!parsed.ok) return parsed;
   const c = await prisma.comment.findUnique({
     where: { id },
-    select: { userId: true, deletedAt: true, hiddenAt: true },
+    select: {
+      userId: true,
+      deletedAt: true,
+      hiddenAt: true,
+      feed: { select: { authorId: true } },
+      parent: { select: { userId: true } },
+    },
   });
   if (!c) return { ok: false, error: "댓글을 찾을 수 없습니다." };
   if (c.deletedAt || c.hiddenAt)
     return { ok: false, error: "수정할 수 없는 댓글입니다." };
   if (c.userId !== actorUserId)
     return { ok: false, error: "수정 권한이 없습니다." };
+  // 차단 사이(lib/blocks)면 상대 글·상대 댓글 아래 달아 둔 예전 댓글도 고칠 수 없다 — 차단 뒤 괴롭히는 내용으로
+  // 바꿀 수 있었다(상대 화면에선 접혀도 다른 독자에겐 상대 글 아래 그대로 보임).
+  for (const other of [c.feed.authorId, c.parent?.userId])
+    if (other && (await blockBetween(actorUserId, other)))
+      return { ok: false, error: "수정할 수 없는 댓글입니다." };
   await prisma.comment.update({
     where: { id },
     data: { content: parsed.content, editedAt: new Date() },

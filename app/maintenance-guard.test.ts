@@ -68,6 +68,9 @@ const GUARDED_ACTION_FILES = [
   "u/follow-actions.ts",
   "u/mute-actions.ts",
   "account/saved/actions.ts",
+  "u/block-actions.ts",
+  "report/report-actions.ts",
+  "account/posts/actions.ts",
 ];
 
 // "export async function 이름(" 단위로 본문을 자른다(다음 export까지).
