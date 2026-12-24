@@ -32,3 +32,24 @@ describe("MutedList", () => {
     );
   });
 });
+
+describe("긴 닉네임", () => {
+  test("닉네임 링크는 줄임표로 잘리는 블록(인라인이면 잘리지 않고 버튼 밑으로 넘쳤다)", () => {
+    render(
+      <MutedList
+        initialUsers={[
+          {
+            id: "u1",
+            nickname: "아주긴닉네임아주긴닉네임아주긴닉네임",
+            avatarUrl: null,
+            mutedAt: new Date().toISOString(),
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole("link", { name: /아주긴닉네임/ })).toHaveClass(
+      "block",
+      "truncate",
+    );
+  });
+});

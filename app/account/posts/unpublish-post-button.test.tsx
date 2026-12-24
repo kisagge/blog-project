@@ -2,7 +2,9 @@ import { describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 const push = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push, refresh: vi.fn() }),
+}));
 const action = vi.hoisted(() =>
   vi.fn(async () => ({ ok: true }) as { ok: boolean; error?: string }),
 );

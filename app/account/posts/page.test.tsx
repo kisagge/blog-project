@@ -5,6 +5,11 @@ vi.mock("@/lib/dal", () => ({
   getSession: vi.fn(async () => ({ role: "member", userId: "u1" })),
 }));
 vi.mock("./delete-post-button", () => ({ default: () => null }));
+vi.mock("./unpublish-post-button", () => ({
+  default: ({ title }: { title: string }) => (
+    <button>{`‘${title}’ 게시 취소`}</button>
+  ),
+}));
 vi.mock("@/lib/member-posts", () => ({
   DRAFT_LIMIT: 3,
   listMyDrafts: vi.fn(async () => []),
@@ -42,7 +47,22 @@ describe("내 글 — 신고로 가려진 글", () => {
       within(shown).getByRole("link", { name: "보이는 글" }),
     ).toHaveAttribute("href", "/feed/ok");
     expect(
-      within(shown).getByRole("link", { name: "수정" }),
+      within(shown).getByRole("link", { name: "‘보이는 글’ 수정" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("내 글 목록에서 바로", () => {
+  test("게시한 글엔 게시 취소, 수정 링크는 글마다 이름이 달라 구별된다", async () => {
+    render(await MyPostsPage());
+    expect(
+      screen.getByRole("button", { name: "‘보이는 글’ 게시 취소" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "‘보이는 글’ 수정" }),
+    ).toHaveAttribute("href", "/account/posts/p1/edit");
+    expect(
+      screen.queryByRole("button", { name: "‘가려진 글’ 게시 취소" }),
+    ).toBeNull(); // 가려진 글은 내릴 수 없음
   });
 });

@@ -28,7 +28,7 @@ export function ToastViewport({ toasts }: { toasts: Toast[] }) {
           key={t.id}
           role={t.kind === "error" ? "alert" : "status"}
           className={`animate-toast-in pointer-events-auto rounded-lg px-4 py-2.5 text-sm font-medium text-white shadow-lg ${
-            t.kind === "error" ? "bg-red-600" : "bg-emerald-600"
+            t.kind === "error" ? "bg-red-600" : "bg-emerald-700"
           }`}
         >
           {t.message}

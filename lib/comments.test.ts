@@ -314,11 +314,11 @@ describe("getCommentsByUser", () => {
       },
     });
 
-    const list = await m.getCommentsByUser(u, 20);
+    const { items: list } = await m.getCommentsByUser(u, 20);
     expect(list.map((c) => c.content)).toEqual(["둘", "첫"]); // 최신순, 삭제 제외
     expect(list[0].feed.slug).toBe("f1");
     expect(list[0].feed.title).toBe("F");
-    expect(await m.getCommentsByUser(u, 1)).toHaveLength(1); // take 상한
+    expect((await m.getCommentsByUser(u, 1)).items).toHaveLength(1); // take 상한
   });
 
   test("숨김 댓글은 hidden=true·content 비움, 프로필에서 제외", async () => {
@@ -339,7 +339,7 @@ describe("getCommentsByUser", () => {
     expect(items[0].hidden).toBe(true);
     expect(items[0].content).toBe(""); // 본문 비움
     // 작성자 프로필 "최근 댓글"에서도 제외
-    const profile = await m.getCommentsByUser(alice, 50);
+    const { items: profile } = await m.getCommentsByUser(alice, 50);
     expect(profile.some((x) => x.id === id)).toBe(false);
   });
 
@@ -396,7 +396,42 @@ describe("getCommentsByUser", () => {
     await prisma.comment.create({
       data: { feedId: hidden.id, userId: u, content: "x" },
     });
-    const list = await m.getCommentsByUser(u, 20);
+    const { items: list } = await m.getCommentsByUser(u, 20);
     expect(list.map((c) => c.feed.slug)).toEqual(["open"]); // 비공개·초안·숨김 제외
+  });
+});
+
+describe("프로필 댓글 더보기", () => {
+  test("쪽 단위로(skip) 가져오고 다음 쪽이 있는지 알려 준다 — 예전엔 20개에서 끝", async () => {
+    const { makeUser, makeFeed } = await import("@/lib/test-factories");
+    const { prisma } = await import("@/lib/prisma");
+    const u = await makeUser(prisma);
+    const f = await makeFeed(prisma, {
+      status: "published",
+      visibility: "members",
+      slug: "pc-more",
+    });
+    for (let i = 0; i < 25; i++)
+      await prisma.comment.create({
+        data: {
+          feedId: f.id,
+          userId: u.id,
+          content: `댓글 ${i}`,
+          createdAt: new Date(Date.now() - i * 1000),
+        },
+      });
+    const { getCommentsByUser } = await import("@/lib/comments");
+    const first = await getCommentsByUser(u.id, 20);
+    expect(first.items).toHaveLength(20);
+    expect(first.hasMore).toBe(true);
+    const second = await getCommentsByUser(u.id, 20, 20);
+    expect(second.items.map((c) => c.content)).toEqual([
+      "댓글 20",
+      "댓글 21",
+      "댓글 22",
+      "댓글 23",
+      "댓글 24",
+    ]);
+    expect(second.hasMore).toBe(false);
   });
 });

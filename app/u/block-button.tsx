@@ -1,5 +1,5 @@
 "use client";
-import { useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import ConfirmDialog from "@/app/confirm-dialog";
 import { blockAction, unblockAction } from "./block-actions";
 
@@ -22,6 +22,14 @@ export default function BlockButton({
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
   const descId = useId();
+  // 차단·해제하면 버튼이 다른 요소로 바뀌어(확인 창 트리거 ↔ 해제 버튼) 포커스가 사라졌다 → 바뀐 버튼으로 옮긴다.
+  const wrap = useRef<HTMLSpanElement>(null);
+  const toggled = useRef(false);
+  useEffect(() => {
+    if (!toggled.current) return;
+    toggled.current = false;
+    wrap.current?.querySelector("button")?.focus();
+  }, [blocked]);
 
   async function run(next: boolean) {
     setError("");
@@ -32,6 +40,7 @@ export default function BlockButton({
       setError(res.error);
       return;
     }
+    toggled.current = true;
     setBlocked(res.blocked);
     setMessage(
       res.blocked
@@ -41,7 +50,7 @@ export default function BlockButton({
   }
 
   return (
-    <span className="inline-flex flex-col gap-1">
+    <span ref={wrap} className="inline-flex flex-col gap-1">
       {blocked ? (
         <button
           type="button"

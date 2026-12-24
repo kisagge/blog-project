@@ -66,3 +66,33 @@ describe("CommentForm 자동저장/복원", () => {
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 });
+
+describe("CommentForm 접근성", () => {
+  test("입력칸에 이름(댓글/답글 입력), 오류는 입력과 연결(aria-invalid·describedby)", async () => {
+    addCommentAction.mockResolvedValueOnce({
+      error: "이 글에는 댓글을 달 수 없습니다.",
+    });
+    renderFeed(<CommentForm feedId="f1" slug="s" canParticipate />);
+    const box = screen.getByRole("textbox", { name: "댓글 입력" });
+    fireEvent.change(box, { target: { value: "안녕" } });
+    await act(async () => {
+      fireEvent.submit(box.closest("form")!);
+    });
+    const alert = await screen.findByRole("alert");
+    expect(box).toHaveAttribute("aria-invalid", "true");
+    expect(box.getAttribute("aria-describedby")).toBe(alert.id);
+  });
+
+  test("답글 창을 열면 바로 입력칸으로 포커스", () => {
+    renderFeed(
+      <CommentForm
+        feedId="f1"
+        slug="s"
+        parentId="c1"
+        canParticipate
+        placeholder="답글을 입력하세요"
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "답글 입력" })).toHaveFocus();
+  });
+});

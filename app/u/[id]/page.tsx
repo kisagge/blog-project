@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getViewerRole, getMemberSession } from "@/lib/dal";
 import { getMemberProfile } from "@/lib/users";
 import { listMemberPosts } from "@/lib/member-posts";
-import { getCommentsByUser } from "@/lib/comments";
+import { getCommentsByUser, MEMBER_COMMENTS_PAGE_SIZE } from "@/lib/comments";
 import { getFollowCounts, isFollowing } from "@/lib/follows";
 import MemberGate from "@/app/member-gate";
 import Avatar from "@/app/avatar";
@@ -11,12 +11,12 @@ import FollowButton from "@/app/u/follow-button";
 import MuteButton from "@/app/u/mute-button";
 import { isMuted } from "@/lib/mutes";
 import { guardPublicAccess } from "@/lib/site-config";
-import { commentPermalink } from "@/lib/share";
 import KstTime from "@/app/ui/kst-time";
 import MemberPostList from "./member-post-list";
 import ReportButton from "@/app/report/report-button";
 import BlockButton from "@/app/u/block-button";
 import { isBlocked } from "@/lib/blocks";
+import MemberCommentList from "./member-comment-list";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +69,7 @@ export default async function MemberProfilePage({
   const [posts, comments, counts, viewerFollows, viewerMuted, viewerBlocked] =
     await Promise.all([
       listMemberPosts(id),
-      getCommentsByUser(id, 20),
+      getCommentsByUser(id, MEMBER_COMMENTS_PAGE_SIZE),
       getFollowCounts(id),
       viewerId && !isOwn ? isFollowing(viewerId, id) : Promise.resolve(false),
       viewerId && !isOwn ? isMuted(viewerId, id) : Promise.resolve(false),
@@ -163,27 +163,15 @@ export default async function MemberProfilePage({
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold tracking-tight">최근 댓글</h2>
-        {comments.length === 0 ? (
+        <h2 className="text-lg font-semibold tracking-tight">댓글</h2>
+        {comments.items.length === 0 ? (
           <p className="text-sm text-zinc-500">작성한 댓글이 없습니다.</p>
         ) : (
-          <ul className="flex flex-col divide-y divide-black/[.06] dark:divide-white/[.1]">
-            {comments.map((c) => (
-              <li key={c.id} className="py-2 text-sm">
-                <Link
-                  href={commentPermalink(c.feed.slug, c.id)}
-                  className="group block"
-                >
-                  <span className="line-clamp-2 text-zinc-700 group-hover:underline dark:text-zinc-300">
-                    {c.content}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-zinc-500">
-                    ‘{c.feed.title}’ · <KstTime value={c.createdAt} />
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <MemberCommentList
+            authorId={id}
+            initialItems={comments.items}
+            initialHasMore={comments.hasMore}
+          />
         )}
       </section>
     </main>

@@ -6,6 +6,7 @@ import { countUsersByStatus } from "@/lib/users";
 import { listFeatured } from "@/lib/df-characters";
 import { countTodayVisitors } from "@/lib/views";
 import { version } from "@/package.json";
+import { countPendingReportTargets } from "@/lib/reports";
 
 export const metadata = { title: "관리자" };
 
@@ -18,6 +19,7 @@ export default async function AdminDashboardPage() {
     memberCount,
     dfCharacters,
     todayVisitors,
+    pendingReports,
   ] = await Promise.all([
     countFeeds(),
     getPublicEnabled(),
@@ -25,6 +27,7 @@ export default async function AdminDashboardPage() {
     countUsersByStatus(["approved", "blocked"]),
     listFeatured(),
     countTodayVisitors(),
+    countPendingReportTargets(),
   ]);
 
   return (
@@ -49,13 +52,20 @@ export default async function AdminDashboardPage() {
         />
         <Card href="/admin/members" label="회원" value={`${memberCount}`} />
         <Card
+          href="/admin/reports"
+          label="미처리 신고"
+          value={`${pendingReports}`}
+          sub={pendingReports > 0 ? "처리 필요" : "없음"}
+          highlight={pendingReports > 0}
+        />
+        <Card
           href="/admin/df"
           label="던파 캐릭터"
           value={`${dfCharacters.length}`}
           sub="쇼케이스"
         />
         <Card
-          href="/admin"
+          href="/admin/stats"
           label="오늘 방문자"
           value={`${todayVisitors}`}
           sub="순 방문 기준"

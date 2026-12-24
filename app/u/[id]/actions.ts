@@ -4,6 +4,11 @@ import { guardPublicAccess } from "@/lib/site-config";
 import { getViewerRole } from "@/lib/dal";
 import { safeSkip } from "@/lib/feeds";
 import { listMemberPosts, MEMBER_POSTS_PAGE_SIZE } from "@/lib/member-posts";
+import {
+  getCommentsByUser,
+  MEMBER_COMMENTS_PAGE_SIZE,
+  type UserCommentItem,
+} from "@/lib/comments";
 
 export type MemberPostRow = {
   id: string;
@@ -39,4 +44,18 @@ export async function loadMemberPosts(
     })),
     hasMore,
   };
+}
+
+// 프로필 댓글 다음 쪽(더보기). 작성 글과 같은 규칙(회원 전용·인자 검사·위치 값 범위).
+type CommentPage = { items: UserCommentItem[]; hasMore: boolean };
+
+export async function loadMemberComments(
+  authorId: string,
+  skip: number,
+): Promise<CommentPage> {
+  await guardPublicAccess();
+  const id = AuthorId.safeParse(authorId);
+  if (!id.success || (await getViewerRole()) === "anon")
+    return { items: [], hasMore: false };
+  return getCommentsByUser(id.data, MEMBER_COMMENTS_PAGE_SIZE, safeSkip(skip));
 }

@@ -14,6 +14,7 @@ import {
 import AdminModerationButton from "@/app/feed/admin-moderation-button";
 import KstTime from "@/app/ui/kst-time";
 import Pager, { parsePage } from "@/app/ui/pager";
+import ResetProfileButton from "@/app/admin/reset-profile-button";
 
 export const metadata = { title: "회원 상세 · 관리자" };
 
@@ -90,6 +91,9 @@ export default async function AdminMemberDetailPage({
             >
               공개 프로필
             </Link>
+          )}
+          {member.status === "approved" && (
+            <ResetProfileButton id={member.id} label={label} />
           )}
           {member.status === "blocked" && (
             <WithdrawMemberButton id={member.id} label={label} />

@@ -46,7 +46,7 @@ export default function MuteButton({
         type="button"
         onClick={toggle}
         disabled={pending}
-        aria-pressed={muted}
+        // 눌림 상태(aria-pressed)는 두지 않는다 — 이름이 상태를 말해("숨김 해제") "숨김 해제, 눌림"처럼 모순됐다.
         aria-describedby={descId}
         className="w-fit rounded-full border border-black/15 px-4 py-1.5 text-sm font-medium disabled:opacity-50 dark:border-white/20"
       >
