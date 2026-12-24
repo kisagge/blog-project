@@ -2,11 +2,12 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { startBackgroundTask, stopBackgroundTask } from "@/lib/background-task";
 import { DAY_MS, kstDayOf } from "@/lib/kst";
-import { pruneOrphanUploads } from "@/lib/upload-cleanup";
+import { pruneOrphanUploadsIn } from "@/lib/upload-cleanup";
 import { sweepLegacyUploads } from "@/lib/upload-sweep";
 import { closeOrphanReports } from "@/lib/reports";
 import { sweepHiddenFeedImages } from "@/lib/hidden-uploads";
-import { hiddenUploadPath } from "@/lib/save-image";
+import { hiddenUploadPath, uploadPath } from "@/lib/save-image";
+import { TASK_SKIPPED } from "@/lib/background-task";
 
 // 계속 쌓이기만 하는 기록의 보존 기간(일). 단일 SQLite·512MB 인스턴스라 무한 증가를 막는다.
 // - 조회 기록: 통계·읽기 지표는 최대 30일만 읽고 중복 판정은 당일만 본다 → 넉넉히 180일.
@@ -138,7 +139,24 @@ async function sweepSummary(): Promise<string> {
 
 // 단계마다 실패를 따로 받는다 — 예전엔 한 단계가 실패하면 뒤 단계(고아 업로드·신고 정리)까지 그날 통째로 건너뛰었다.
 // 실패한 단계는 로그에 "error"로 남고, 끝에 모아 던져 작업 상태(lib/background-task)에 실패로 기록된다.
-export async function runRetention(): Promise<void> {
+// 배포마다 컨테이너가 다시 떠 하루 1회가 실제론 배포 수만큼(많은 날 8번) 돌았다 → 마지막 성공(JobStatus)이
+// RETENTION_MIN_GAP_MS 안이면 건너뛴다(TASK_SKIPPED — 성공으로 기록하지 않음).
+export const RETENTION_MIN_GAP_MS = 20 * 60 * 60_000;
+
+export async function runRetention(): Promise<void | typeof TASK_SKIPPED> {
+  const last = await prisma.jobStatus
+    .findUnique({ where: { name: TASK }, select: { lastSuccessAt: true } })
+    .catch(() => null);
+  if (
+    last &&
+    Date.now() - last.lastSuccessAt.getTime() < RETENTION_MIN_GAP_MS
+  ) {
+    const hours = Math.round(
+      (Date.now() - last.lastSuccessAt.getTime()) / 3_600_000,
+    );
+    console.log(`[retention] 건너뜀 — 마지막 성공 ${hours}시간 전`);
+    return TASK_SKIPPED;
+  }
   const failed: string[] = [];
   async function step<T>(
     name: string,
@@ -156,13 +174,14 @@ export async function runRetention(): Promise<void> {
     }
   }
   const r = await step("records", pruneOldRecords);
-  // 어디에서도 참조하지 않는 오래된 업로드 파일(작성 취소·본문에서 뺀 이미지) 정리 — 지울 파일을 먼저 지운 뒤 훑는다.
-  const u = await step("orphanUploads", pruneOrphanUploads);
-  // 가린 회원 글의 이미지: 공개 폴더에 남은 것은 옮기고(숨김 때 실패·이 기능 전에 가린 글), 옮겨 둔 곳의 고아도 정리.
+  // 가린 회원 글의 이미지: 공개 폴더에 남은 것은 옮긴다(숨김 때 실패·이 기능 전에 가린 글).
   const hiddenMoved = await step("hiddenImages", sweepHiddenFeedImages);
-  const hiddenPruned = await step("hiddenOrphans", () =>
-    pruneOrphanUploads(new Date(), hiddenUploadPath("")),
+  // 어디에서도 참조하지 않는 오래된 업로드 파일(작성 취소·본문에서 뺀 이미지) — 공개·숨김 폴더를 한 번에(본문 1회 스캔).
+  const pruned = await step("orphanUploads", () =>
+    pruneOrphanUploadsIn(new Date(), [uploadPath(""), hiddenUploadPath("")]),
   );
+  const u = pruned?.[0] ?? null;
+  const hiddenPruned = pruned?.[1] ?? null;
   // 탈퇴·글 삭제로 함께 지워진 대상에 남은 대기 신고(직접 삭제 경로는 즉시 닫음).
   const orphanReports = await step("orphanReports", closeOrphanReports);
   const sweep = await sweepSummary();

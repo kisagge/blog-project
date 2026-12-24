@@ -4,7 +4,7 @@ import { mentionCandidates } from "@/lib/mention-candidates";
 import { sendEach, sendToUser, sendToUsers } from "@/lib/push";
 import { getSession } from "@/lib/dal";
 import { getAdminUser, findAdminUserId } from "@/lib/admin-user";
-import { publishUnread } from "@/lib/events";
+import { publishUnread, hasUnreadSubscribers } from "@/lib/events";
 import { commentPermalink } from "@/lib/share";
 import { pageWindow } from "@/lib/pagination";
 import { isMuted, mutedAmong } from "@/lib/mutes";
@@ -101,15 +101,17 @@ async function createNotifications(
   await prisma.notification.createMany({
     data: userIds.map((userId) => ({ userId, body, url })),
   });
-  // 대상별 미읽음 수를 한 번에 집계해 각 열린 탭(SSE)에 반영.
+  // 열린 탭(SSE)이 있는 대상만 미읽음 수를 한 번에 집계해 반영 — 예전엔 회원 전원(새 글 알림이면 전 회원)의 안 읽은
+  // 알림을 매번 셌다(열린 탭은 몇 개뿐인데).
+  const live = userIds.filter(hasUnreadSubscribers);
+  if (live.length === 0) return;
   const counts = await prisma.notification.groupBy({
     by: ["userId"],
-    where: { userId: { in: userIds }, readAt: null },
+    where: { userId: { in: live }, readAt: null },
     _count: { _all: true },
   });
   const countMap = new Map(counts.map((c) => [c.userId, c._count._all]));
-  for (const userId of userIds)
-    publishUnread(userId, countMap.get(userId) ?? 0);
+  for (const userId of live) publishUnread(userId, countMap.get(userId) ?? 0);
 }
 
 // ── 알림 묶기 ──
@@ -405,14 +407,16 @@ async function announceSitePostsNow(): Promise<number> {
     select: { id: true, slug: true, title: true },
     orderBy: { publishedAt: "asc" },
   });
+  if (due.length === 0) return 0;
+  // 받을 회원은 글마다 같으니 한 번만 조회.
+  const targets = (
+    await prisma.user.findMany({
+      where: { role: "member", status: "approved", notifyOnSitePost: true },
+      select: { id: true },
+    })
+  ).map((u) => u.id);
   let announced = 0;
   for (const feed of due) {
-    const targets = (
-      await prisma.user.findMany({
-        where: { role: "member", status: "approved", notifyOnSitePost: true },
-        select: { id: true },
-      })
-    ).map((u) => u.id);
     const title =
       feed.title.length > POST_TITLE_MAX
         ? `${feed.title.slice(0, POST_TITLE_MAX)}…`

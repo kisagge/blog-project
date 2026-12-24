@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import { getSession, getViewerRole } from "@/lib/dal";
 import { getContactEmail, hasAbout } from "@/lib/site-config";
-import { hasVisibleSeries } from "@/lib/series";
+import { getCachedHasVisibleSeries } from "@/lib/series";
 import { countUnread, notificationRecipientId } from "@/lib/notifications";
 import NavDrawer from "@/app/nav-drawer";
 import NotificationBell from "@/app/notification-bell";
@@ -62,7 +62,7 @@ export default async function RootLayout({
   const unread = notifId ? await countUnread(notifId) : 0;
   const [showAbout, showSeries, contactEmail] = await Promise.all([
     hasAbout(),
-    hasVisibleSeries(await getViewerRole()),
+    getCachedHasVisibleSeries(await getViewerRole()),
     getContactEmail(),
   ]);
   return (

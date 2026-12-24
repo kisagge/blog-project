@@ -77,3 +77,55 @@ describe("공개 콘텐츠 캐시", () => {
     });
   });
 });
+
+describe("시리즈 진입 링크 여부도 공개 캐시", () => {
+  test("모든 페이지 레이아웃이 매번 훑던 시리즈 확인을 캐시 — 비우면 바로 반영", async () => {
+    const { getCachedHasVisibleSeries } = await import("@/lib/series");
+    const { clearPublicCaches } = await import("@/lib/public-cache");
+    clearPublicCaches();
+    const before = await getCachedHasVisibleSeries("anon");
+    const s = await prisma.series.create({
+      data: { title: "캐시 시리즈", slug: "cache-series" },
+    });
+    await makeFeed(prisma, {
+      slug: "pc-series",
+      status: "published",
+      visibility: "public",
+      seriesId: s.id,
+    });
+    expect(await getCachedHasVisibleSeries("anon")).toBe(before);
+    clearPublicCaches();
+    expect(await getCachedHasVisibleSeries("anon")).toBe(true);
+  });
+});
+
+describe("인기 글 캐시", () => {
+  test("역할별 상위 목록을 캐시하고, 숨긴 회원 제외는 캐시 뒤에서 — 비우면 반영", async () => {
+    const { getVisibleTopFeeds } = await import("@/lib/feeds");
+    const { clearPublicCaches } = await import("@/lib/public-cache");
+    const { makeUser } = await import("@/lib/test-factories");
+    const author = await makeUser(prisma);
+    const hot = await makeFeed(prisma, {
+      slug: "pc-hot",
+      status: "published",
+      visibility: "public",
+      viewCount: 999_999,
+      authorId: author.id,
+      publishedAt: new Date(),
+    });
+    clearPublicCaches();
+    expect((await getVisibleTopFeeds("anon", 5))[0]?.slug).toBe("pc-hot");
+    expect(
+      (await getVisibleTopFeeds("anon", 5, [author.id])).some(
+        (f) => f.slug === "pc-hot",
+      ),
+    ).toBe(false);
+    await prisma.feed.update({ where: { id: hot.id }, data: { viewCount: 0 } });
+    const views = async () =>
+      (await getVisibleTopFeeds("anon", 60)).find((f) => f.slug === "pc-hot")
+        ?.viewCount;
+    expect(await views()).toBe(999_999); // 캐시(다시 세지 않음)
+    clearPublicCaches();
+    expect(await views()).toBe(0);
+  });
+});

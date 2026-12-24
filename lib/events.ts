@@ -38,6 +38,10 @@ export function subscribeUnread(
 export function publishUnread(userId: string, unread: number): void {
   publish(`user:${userId}`, unread);
 }
+// 이 회원의 미읽음 수를 받을 열린 탭(SSE)이 있는지 — 없으면 굳이 세지 않는다.
+export function hasUnreadSubscribers(userId: string): boolean {
+  return channels.has(`user:${userId}`);
+}
 
 // ── 피드 이벤트(per-feed): 댓글·댓글 좋아요/리액션 + 글 좋아요/리액션을 같은 `feed:{id}` 채널로 ──
 // 구독은 union(FeedEvent)으로 받고(라우트가 그대로 전달), 발행은 종류별 헬퍼로.

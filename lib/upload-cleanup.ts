@@ -122,25 +122,44 @@ export async function pruneOrphanUploads(
   now: Date = new Date(),
   dir: string = uploadPath(""),
 ): Promise<{ deleted: number }> {
-  let files: string[];
-  try {
-    files = (await readdir(dir)).filter((f) => NAME_RE.test(f));
-  } catch {
-    return { deleted: 0 }; // 업로드 폴더가 아직 없음
-  }
+  return (await pruneOrphanUploadsIn(now, [dir]))[0];
+}
+
+// 여러 폴더(공개 업로드 + 가린 글 이미지)를 한 번에 — 후보를 모아 본문은 한 번만 훑는다(폴더마다 따로 훑던 것).
+// 결과는 폴더 순서대로.
+export async function pruneOrphanUploadsIn(
+  now: Date,
+  dirs: string[],
+): Promise<{ deleted: number }[]> {
   // 유예 기간이 지난 파일만 후보 → 후보가 없으면 DB를 보지 않는다.
   const cutoff = now.getTime() - ORPHAN_GRACE_DAYS * DAY_MS;
-  const candidates = new Set<string>();
-  for (const name of files)
-    if ((await stat(join(dir, name))).mtimeMs < cutoff) candidates.add(name);
-  if (candidates.size === 0) return { deleted: 0 };
-  const referenced = await referencedAmong(candidates);
-  let deleted = 0;
-  for (const name of candidates) {
-    if (referenced.has(name)) continue;
-    await unlink(join(dir, name));
-    await prisma.upload.deleteMany({ where: { name } });
-    deleted++;
+  const perDir: string[][] = [];
+  for (const dir of dirs) {
+    let files: string[];
+    try {
+      files = (await readdir(dir)).filter((f) => NAME_RE.test(f));
+    } catch {
+      perDir.push([]); // 폴더가 아직 없음
+      continue;
+    }
+    const old: string[] = [];
+    for (const name of files)
+      if ((await stat(join(dir, name))).mtimeMs < cutoff) old.push(name);
+    perDir.push(old);
   }
-  return { deleted };
+  const candidates = new Set(perDir.flat());
+  if (candidates.size === 0) return dirs.map(() => ({ deleted: 0 }));
+  const referenced = await referencedAmong(candidates);
+  const results: { deleted: number }[] = [];
+  for (const [i, dir] of dirs.entries()) {
+    let deleted = 0;
+    for (const name of perDir[i]) {
+      if (referenced.has(name)) continue;
+      await unlink(join(dir, name));
+      await prisma.upload.deleteMany({ where: { name } });
+      deleted++;
+    }
+    results.push({ deleted });
+  }
+  return results;
 }

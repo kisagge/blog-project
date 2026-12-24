@@ -121,3 +121,27 @@ describe("고아 정리 비용 — 파일 수만큼 본문 전체를 다시 훑�
     spy.mockRestore();
   });
 });
+
+describe("공개·숨김 폴더를 한 번에", () => {
+  test("두 폴더의 후보를 모아 본문은 한 번만 훑는다(폴더마다 따로 훑던 것)", async () => {
+    const vi = (await import("vitest")).vi;
+    const a = mkdtempSync(join(tmpdir(), "uploads-a-"));
+    const b = mkdtempSync(join(tmpdir(), "uploads-b-"));
+    const old = new Date(NOW.getTime() - 60 * DAY);
+    for (const [d, i] of [
+      [a, 300],
+      [b, 301],
+    ] as const) {
+      const p = join(d, n(i));
+      writeFileSync(p, "x");
+      utimesSync(p, old, old);
+    }
+    const spy = vi.spyOn(prisma.feed, "findMany");
+    const r = await m.pruneOrphanUploadsIn(NOW, [a, b]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+    expect(r).toEqual([{ deleted: 1 }, { deleted: 1 }]);
+    rmSync(a, { recursive: true, force: true });
+    rmSync(b, { recursive: true, force: true });
+  });
+});

@@ -12,6 +12,7 @@ import {
 import { LOGIN_REQUIRED, type FormState } from "@/lib/form-state";
 import { allowAction, TOO_MANY_REQUESTS } from "@/lib/rate-limit";
 import { guardPublicAccess } from "@/lib/site-config";
+import { clearPublicCaches } from "@/lib/public-cache";
 
 export type PostFormState = FormState;
 
@@ -19,6 +20,7 @@ export type PostFormState = FormState;
 function revalidatePublished() {
   revalidatePath("/account");
   revalidatePath("/feed", "layout");
+  clearPublicCaches(); // 인기 글·태그 글 수(메모리 캐시) — 지운·내린 글이 1분 동안 남지 않게
 }
 
 // 작성기 제출: 버튼의 intent(draft|publish)로 분기. id 있으면 기존 글 수정.

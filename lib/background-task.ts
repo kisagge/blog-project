@@ -54,6 +54,9 @@ export async function staleBackgroundTasks(
 
 // run을 첫 실행(firstDelayMs 후, 0이면 즉시) 뒤 intervalMs마다 실행. 오류는 swallow(tag)로 로그만.
 // 같은 key가 이미 돌고 있으면 무시(중복 시작 방지).
+// 작업이 "이번엔 할 일이 없어 건너뜀"을 알릴 때 돌려주는 값(성공으로 기록하지 않음).
+export const TASK_SKIPPED = Symbol("task-skipped");
+
 export function startBackgroundTask(
   key: string,
   run: () => Promise<unknown>,
@@ -69,7 +72,10 @@ export function startBackgroundTask(
   status().set(key, st);
   const tick = () =>
     void run().then(
-      () => {
+      (result) => {
+        // 작업이 스스로 건너뛰었으면(최근에 이미 돎) 성공으로 기록하지 않는다 — 기록하면 건너뛸 때마다 마지막 성공이
+        // 앞으로 밀려 영영 실제로 돌지 않는다.
+        if (result === TASK_SKIPPED) return;
         st.lastSuccess = Date.now();
         if (st.persist)
           void prisma.jobStatus

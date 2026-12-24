@@ -7,6 +7,7 @@ import { tagSlugVariants } from "@/lib/tags";
 import { postedAt } from "@/lib/feed-dates";
 import { authorScopeWhere, visibleFeedWhere } from "@/lib/feed-access";
 import { ADMIN_PAGE_SIZE, pageWindow, sliceHasMore } from "@/lib/pagination";
+import { createTtlCache } from "@/lib/ttl-cache";
 
 const FEED_PAGE_SIZE = 10;
 
@@ -213,20 +214,33 @@ function withoutAuthors(ids?: string[]) {
     : {};
 }
 
+// 인기 글은 조회수순이라 인덱스로 정렬을 피할 수 없다(보이는 글 전체 정렬 — 글 5천에서 약 40ms 실측) → 역할별 상위
+// POPULAR_CACHED개를 1분 캐시하고, 숨긴 회원 제외는 캐시 뒤에서(회원마다 달라서). 글이 바뀌는 관리자 액션·회원 글
+// 삭제·게시 취소 때 clearPublicCaches()가 비운다.
+const POPULAR_CACHED = 60;
+export const popularFeedsCache = createTtlCache<
+  Awaited<ReturnType<typeof queryTopFeeds>>
+>({ name: "popular-feeds", ttlMs: 60_000, max: 4 });
+
+function queryTopFeeds(role: ViewerRole) {
+  return prisma.feed.findMany({
+    where: visibleFeedWhere(role),
+    orderBy: [{ viewCount: "desc" }, ...FEED_LATEST_ORDER],
+    take: POPULAR_CACHED,
+    select: FEED_LIST_SELECT,
+  });
+}
+
 export async function getVisibleTopFeeds(
   role: ViewerRole,
   take = 20,
   excludeAuthorIds?: string[],
 ) {
-  return prisma.feed.findMany({
-    where: {
-      ...visibleFeedWhere(role),
-      ...withoutAuthors(excludeAuthorIds),
-    },
-    orderBy: [{ viewCount: "desc" }, ...FEED_LATEST_ORDER],
-    take,
-    select: FEED_LIST_SELECT,
-  });
+  const top = await popularFeedsCache.getOrSet(role, () => queryTopFeeds(role));
+  const excluded = new Set(excludeAuthorIds);
+  return top
+    .filter((f) => !f.author || !excluded.has(f.author.id))
+    .slice(0, take);
 }
 
 // 아카이브(/archive)용: 블로그 본편(관리자 글 — /feed와 같은 범위)의 게시·미숨김·뷰어 가시 글 전체를 최신순.

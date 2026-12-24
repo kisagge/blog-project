@@ -963,3 +963,51 @@ describe("프로필 신고 결과", () => {
     ]);
   });
 });
+
+describe("알림 일괄 생성 — 안 읽은 수는 열린 탭이 있는 회원만", () => {
+  test("실시간 연결이 없는 회원의 안 읽은 알림 수는 세지 않는다(회원 전원을 매번 세던 것)", async () => {
+    const { subscribeUnread } = await import("@/lib/events");
+    const vi = (await import("vitest")).vi;
+    const on = await prisma.user.create({
+      data: {
+        email: "live@x.com",
+        nickname: "열린탭",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const off = await prisma.user.create({
+      data: {
+        email: "off@x.com",
+        nickname: "닫힌탭",
+        passwordHash: "-",
+        status: "approved",
+      },
+    });
+    const got: number[] = [];
+    const unsub = subscribeUnread(on.id, (n) => got.push(n));
+    const spy = vi.spyOn(prisma.notification, "groupBy");
+    await m.notifyReportersResult({
+      reporterIds: [on.id, off.id],
+      targetType: "comment",
+      hidden: true,
+    });
+    const where = (
+      spy.mock.calls[0]?.[0] as { where: { userId: { in: string[] } } }
+    ).where;
+    expect(where.userId.in).toEqual([on.id]);
+    expect(got).toEqual([1]);
+    spy.mockClear();
+    unsub();
+    await m.notifyReportersResult({
+      reporterIds: [off.id],
+      targetType: "comment",
+      hidden: true,
+    });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect(await prisma.notification.count({ where: { userId: off.id } })).toBe(
+      2,
+    ); // 알림 자체는 생성
+  });
+});

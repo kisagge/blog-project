@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
+vi.mock("@/lib/public-cache", () => ({ clearPublicCaches: vi.fn() }));
 vi.mock("@/lib/site-config", () => ({ guardPublicAccess: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({

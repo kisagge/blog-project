@@ -50,6 +50,10 @@ model Feed {
   @@index([seriesId, seriesOrder])
   // 예약 발행 cron(publishDueFeeds): status=draft + scheduledAt<=now.
   @@index([status, scheduledAt])
+  // 회원이 보는 목록(커뮤니티·블로그 회원 시점·태그 — visibility IN이 둘 이상): 위 인덱스는 (status, visibility)로만
+  // 좁혀 보이는 글 전체를 정렬(TEMP B-TREE)했다 — 글 5천·본문 12KB에서 30ms → 0.04ms(실측). hiddenAt·visibility·authorId를
+  // 인덱스에 담아 본문(큰 TEXT 뒤 칸의 overflow 페이지)을 읽지 않고 걸러 정렬 순서대로 앞에서 멈춘다.
+  @@index([status, hiddenAt, publishedAt, createdAt, visibility, authorId])
 }
 
 // 글 시리즈(관리자 큐레이션). slug로 유니크. 가시성은 포함 글에서 파생(태그 패턴).

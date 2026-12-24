@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import type { ViewerRole } from "@/lib/visibility";
 import { FEED_LIST_SELECT } from "@/lib/feeds";
 import { visibleFeedWhere } from "@/lib/feed-access";
+import { createTtlCache } from "@/lib/ttl-cache";
 
 // 시리즈 안 글 순서(관리자가 정한 seriesOrder, 같으면 먼저 쓴 글부터).
 const SERIES_ORDER = [
@@ -237,3 +238,16 @@ export const getSeriesBySlug = cache(getSeriesBySlugUncached);
 
 // 가시 시리즈 존재 여부(레이아웃 내비 + 홈) — 같은 요청 안(generateMetadata + 페이지 등)의 중복 조회를 1회로(React cache).
 export const hasVisibleSeries = cache(hasVisibleSeriesUncached);
+
+// 레이아웃(모든 페이지)·홈용: 요청 사이에도 캐시(역할별 1분) — 보이는 시리즈 글이 드물면 공개 글 전체를 훑었다.
+// 글·시리즈 변경 때 clearPublicCaches()가 비운다(lib/public-cache).
+export const visibleSeriesCache = createTtlCache<boolean>({
+  name: "visible-series",
+  ttlMs: 60_000,
+  max: 4,
+});
+export function getCachedHasVisibleSeries(role: ViewerRole) {
+  return visibleSeriesCache.getOrSet(role, () =>
+    hasVisibleSeriesUncached(role),
+  );
+}

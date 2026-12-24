@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { guardPublicAccess } from "@/lib/site-config";
 import { searchFeeds } from "@/lib/feeds";
-import { hasVisibleSeries } from "@/lib/series";
+import { getCachedHasVisibleSeries } from "@/lib/series";
 import { getViewerRole } from "@/lib/dal";
 import { buildSiteJsonLd, jsonLdHtml } from "@/lib/structured-data";
 import { postedAt } from "@/lib/feed-dates";
@@ -15,7 +15,7 @@ export default async function Home() {
   // 최근 피드 글(뷰어가 볼 수 있는 관리자 글) 미리보기.
   const [{ items: recent }, showSeries] = await Promise.all([
     searchFeeds({ role, take: 5, author: "admin" }),
-    hasVisibleSeries(role),
+    getCachedHasVisibleSeries(role),
   ]);
 
   return (
