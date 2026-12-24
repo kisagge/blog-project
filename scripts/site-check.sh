@@ -42,10 +42,13 @@ if [ "$ok" = 1 ]; then
 else
   fail=1
   echo "[site-check] health 실패: $err"
+  # 응답이 오긴 했으면(503 — 디스크 부족·쓰기 실패·DB 다운) 어떤 항목인지 본문을 함께(-f는 본문을 버린다).
+  detail=$(curl -sS --max-time 10 "$URL/api/health" 2>&1 || true)
   incident open site "사이트 응답 없음" "$now 점검: \`$URL/api/health\`가 ${RETRIES}회 연속 실패했습니다.
 
 \`\`\`
 $err
+$detail
 \`\`\`
 
 확인: 서버에서 \`cd /srv/byjang && docker compose ps && docker compose logs --tail=80 web\`"

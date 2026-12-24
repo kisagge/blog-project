@@ -16,6 +16,8 @@ env:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    outputs:
+      offsite: ${{ steps.offsite.outputs.enabled }} # 오프사이트 사본(공개키) 설정 여부 — 꺼져 있으면 notify가 장애 이슈
     steps:
       # 백업 무결성 점검 스크립트(scripts/verify-backup.sh)만 필요.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -140,8 +142,18 @@ jobs:
           INCIDENT_ASSIGNEE: ${{ github.repository_owner }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RESULT: ${{ needs.backup.result }}
+          OFFSITE: ${{ needs.backup.outputs.offsite }}
         run: |
           case "$RESULT" in
             failure) sh scripts/incident.sh open backup "DB 백업 실패" "DB 백업 워크플로 실패 — $RUN_URL" ;;
             success) sh scripts/incident.sh resolve backup "백업 성공 — 복구 확인. $RUN_URL" ;;
           esac
+          # 오프사이트 사본이 꺼져 있으면(공개키 시크릿 미설정) 서버가 사라질 때 백업도 함께 사라진다 — 예전엔 경고만
+          # 남고 잡은 성공이라 아무도 몰랐다. 설정되면 다음 실행에서 닫힌다.
+          if [ "$RESULT" = success ]; then
+            if [ "$OFFSITE" = true ]; then
+              sh scripts/incident.sh resolve offsite "오프사이트 백업 사본 보관 확인 — $RUN_URL"
+            else
+              sh scripts/incident.sh open offsite "오프사이트 백업 꺼짐" "DB·업로드 백업이 서버 안에만 있습니다(서버가 사라지면 함께 사라짐). 레포 시크릿 \`BACKUP_AGE_RECIPIENT\`에 age 공개키를 넣으면 암호화 사본을 GitHub 아티팩트로 90일 보관합니다 — docs/deploy/lightsail.md 7-1. $RUN_URL"
+            fi
+          fi

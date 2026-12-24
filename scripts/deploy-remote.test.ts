@@ -491,3 +491,30 @@ describe("배포 때 이전 컨테이너 로그 보관(재생성되면 docker �
     expect(saved().some((f) => f.endsWith("-failed.log.gz"))).toBe(true);
   });
 });
+
+describe("서버에 쌓이는 파일 정리", () => {
+  test("자동 복구 로그는 최근 2000줄만, compose.yaml 백업은 최근 5개만", () => {
+    writeFileSync(
+      join(dir, "autoheal.log"),
+      Array.from({ length: 3000 }, (_, i) => `줄 ${i}`).join("\n") + "\n",
+    );
+    for (let i = 0; i < 8; i++)
+      writeFileSync(join(dir, `compose.yaml.bak-20261201-00000${i}`), "x");
+    const r = deploy({
+      DEPLOY_SHA: SHA,
+      FAKE_RUNNING: "1",
+      FAKE_HEALTH: "healthy",
+    });
+    expect(r.status).toBe(0);
+    const log = readFileSync(join(dir, "autoheal.log"), "utf8")
+      .trim()
+      .split("\n");
+    expect(log).toHaveLength(2000);
+    expect(log.at(-1)).toBe("줄 2999");
+    const baks = readdirSync(dir)
+      .filter((f) => f.startsWith("compose.yaml.bak-"))
+      .sort();
+    expect(baks).toHaveLength(5);
+    expect(baks[0]).toBe("compose.yaml.bak-20261201-000003");
+  });
+});
