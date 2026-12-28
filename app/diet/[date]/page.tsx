@@ -13,6 +13,8 @@ import { DAY_MS, kstDay, kstHour } from "@/lib/kst";
 import MealForm from "../meal-form";
 import MealEntryRow from "../meal-entry-row";
 import CopyMealButton from "../copy-meal-button";
+import WeightForm from "../weight-form";
+import { getWeight } from "@/lib/weights";
 
 export const metadata = { title: "식단 기록", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -36,10 +38,11 @@ export default async function DietDayPage({
   const { date } = await params;
   if (!isMealDate(date)) notFound();
   const today = kstDay();
-  const [day, prev, frequent] = [
+  const [day, prev, frequent, kg] = [
     await getDay(date),
     await getDay(shiftDay(date, -1)),
     await frequentFoods(shiftDay(today, -FREQUENT_DAYS)),
+    await getWeight(date),
   ];
   // 오늘 기록이면 시간대로 끼니를 골라 둔다(바꿀 수 있음), 다른 날은 아침.
   const defaultMeal: Meal =
@@ -82,6 +85,9 @@ export default async function DietDayPage({
         합계 <strong>{day.total.kcal.toLocaleString()}</strong> kcal · 단백질{" "}
         <strong>{day.total.proteinG}</strong>g
       </p>
+      <div className="mt-4">
+        <WeightForm date={date} kg={kg} />
+      </div>
 
       {day.meals.map((g, i) => (
         <section

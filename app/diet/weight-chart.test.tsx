@@ -1,0 +1,35 @@
+import { describe, expect, test } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import WeightChart from "./weight-chart";
+
+const points = [
+  { date: "2026-12-01", kg: 73.5 },
+  { date: "2026-12-10", kg: 72.9 },
+  { date: "2026-12-27", kg: 72.3 },
+];
+
+describe("체중 추이 그래프", () => {
+  test("그래프 이름에 기간·요약, 점마다 표시, 표로도 볼 수 있음", () => {
+    render(<WeightChart points={points} from="2026-11-29" to="2026-12-28" />);
+    const img = screen.getByRole("img", {
+      name: "최근 30일 체중: 73.5kg에서 72.3kg, 최저 72.3kg · 최고 73.5kg",
+    });
+    expect(img.querySelectorAll("circle[data-point]")).toHaveLength(3);
+    const table = screen.getByRole("table", { name: "날짜별 체중" });
+    expect(within(table).getAllByRole("row")).toHaveLength(4); // 머리 + 3
+    expect(within(table).getByText("12월 27일")).toBeInTheDocument();
+  });
+
+  test("키보드 ←/→로 날짜를 옮기며 값이 나오고, 벗어나면 숨김", () => {
+    render(<WeightChart points={points} from="2026-11-29" to="2026-12-28" />);
+    const plot = screen.getByRole("img");
+    fireEvent.focus(plot);
+    expect(screen.getByRole("status")).toHaveTextContent("12월 27일 72.3kg");
+    fireEvent.keyDown(plot, { key: "ArrowLeft" });
+    expect(screen.getByRole("status")).toHaveTextContent("12월 10일 72.9kg");
+    fireEvent.keyDown(plot, { key: "Home" });
+    expect(screen.getByRole("status")).toHaveTextContent("12월 1일 73.5kg");
+    fireEvent.blur(plot);
+    expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+});

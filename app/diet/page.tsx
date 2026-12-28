@@ -8,11 +8,14 @@ import {
   type Totals,
 } from "@/lib/meals";
 import { DAY_MS, kstDay } from "@/lib/kst";
+import { getWeightsBetween, weightSummary } from "@/lib/weights";
+import WeightChart from "./weight-chart";
 
 export const metadata = { title: "식단", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+const WEIGHT_DAYS = 30; // 체중 추이 기간(오늘 포함)
 
 // ?m=YYYY-MM(없거나 틀리면 이번 달 — KST)
 function parseMonth(m: string | undefined) {
@@ -80,10 +83,15 @@ export default async function DietMonthPage({
     new Date(Date.parse(`${today}T00:00:00Z`) - n * DAY_MS)
       .toISOString()
       .slice(0, 10);
-  const [totals, week] = [
+  const mm = String(month).padStart(2, "0");
+  const [totals, week, monthWeights, recentWeights] = [
     await getMonthTotals(year, month),
     await getTotalsBetween(dayBefore(7), dayBefore(1)),
+    await getWeightsBetween(`${year}-${mm}-01`, `${year}-${mm}-31`),
+    await getWeightsBetween(dayBefore(WEIGHT_DAYS - 1), today),
   ];
+  const kgByDate = new Map(monthWeights.map((w) => [w.date, w.kg]));
+  const weight = weightSummary(recentWeights);
   const monthPast = [...totals].filter(([d]) => d < today).map(([, t]) => t);
   const cells = monthCells(year, month);
   const weeks = Array.from({ length: cells.length / 7 }, (_, i) =>
@@ -152,6 +160,7 @@ export default async function DietMonthPage({
               {week.map((date, j) => {
                 if (!date) return <td key={j} />;
                 const t = totals.get(date);
+                const kg = kgByDate.get(date);
                 const day = Number(date.slice(8));
                 const isToday = date === today;
                 return (
@@ -159,11 +168,17 @@ export default async function DietMonthPage({
                     <Link
                       href={`/diet/${date}`}
                       aria-current={isToday ? "date" : undefined}
-                      aria-label={
-                        t
-                          ? `${month}월 ${day}일: ${t.kcal.toLocaleString()}kcal, 단백질 ${t.proteinG}g`
-                          : `${month}월 ${day}일: 기록 없음`
-                      }
+                      aria-label={`${month}월 ${day}일: ${
+                        t || kg !== undefined
+                          ? [
+                              t &&
+                                `${t.kcal.toLocaleString()}kcal, 단백질 ${t.proteinG}g`,
+                              kg !== undefined && `체중 ${kg}kg`,
+                            ]
+                              .filter(Boolean)
+                              .join(", ")
+                          : "기록 없음"
+                      }`}
                       className={`flex min-h-16 flex-col gap-0.5 rounded-md border p-1 hover:bg-black/[.03] sm:min-h-20 sm:p-1.5 dark:hover:bg-white/[.05] ${
                         isToday
                           ? "border-foreground"
@@ -189,6 +204,11 @@ export default async function DietMonthPage({
                           </span>
                         </>
                       )}
+                      {kg !== undefined && (
+                        <span className="text-zinc-600 tabular-nums dark:text-zinc-300">
+                          {kg}kg
+                        </span>
+                      )}
                     </Link>
                   </td>
                 );
@@ -197,6 +217,44 @@ export default async function DietMonthPage({
           ))}
         </tbody>
       </table>
+
+      <section aria-labelledby="weight-trend" className="mt-8">
+        <h2 id="weight-trend" className="text-lg font-semibold">
+          체중 추이{" "}
+          <span className="text-sm font-normal text-zinc-600 dark:text-zinc-300">
+            최근 {WEIGHT_DAYS}일
+          </span>
+        </h2>
+        {weight ? (
+          <>
+            <p className="mt-1 mb-3 text-sm tabular-nums">
+              최근 <strong>{weight.latest.kg}kg</strong> (
+              {Number(weight.latest.date.slice(5, 7))}월{" "}
+              {Number(weight.latest.date.slice(8))}일)
+              {recentWeights.length > 1 && (
+                <>
+                  {" "}
+                  · 기간 첫 기록보다{" "}
+                  <strong>
+                    {weight.change > 0 ? "+" : weight.change < 0 ? "−" : "±"}
+                    {Math.abs(weight.change)}kg
+                  </strong>
+                </>
+              )}
+            </p>
+            <WeightChart
+              points={recentWeights}
+              from={dayBefore(WEIGHT_DAYS - 1)}
+              to={today}
+            />
+          </>
+        ) : (
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
+            최근 {WEIGHT_DAYS}일 기록이 없습니다. 날짜를 눌러 체중을 적으면
+            여기에 추이가 나옵니다.
+          </p>
+        )}
+      </section>
     </main>
   );
 }

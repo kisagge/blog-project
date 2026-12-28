@@ -14,10 +14,18 @@ vi.mock("@/lib/meals", async (orig) => ({
   ]),
 }));
 
+vi.mock("@/lib/weights", async (orig) => ({
+  ...(await orig<typeof import("@/lib/weights")>()),
+  setWeight: vi.fn(async () => undefined),
+  deleteWeight: vi.fn(async () => true),
+}));
+
 import {
   addMealAction,
   copyMealAction,
   deleteMealAction,
+  deleteWeightAction,
+  saveWeightAction,
   searchFoodsAction,
   updateMealAction,
 } from "@/app/diet/actions";
@@ -29,6 +37,7 @@ import {
   searchFoods,
   updateMeal,
 } from "@/lib/meals";
+import { deleteWeight, setWeight } from "@/lib/weights";
 import { revalidatePath } from "next/cache";
 import { formData } from "@/test/helpers";
 
@@ -103,5 +112,34 @@ describe("식단 액션(관리자 전용)", () => {
     });
     expect(await copyMealAction("2026-12-01", "brunch")).toEqual({ copied: 0 });
     expect(copyMeal).not.toHaveBeenCalled();
+  });
+
+  test("체중 저장: 관리자 확인 → 그날 값 저장 → 그날·달력 갱신, 틀리면 오류와 입력값", async () => {
+    expect(
+      await saveWeightAction("2026-12-28", undefined, formData({ kg: "72.4" })),
+    ).toEqual({ done: true });
+    expect(verifySession).toHaveBeenCalled();
+    expect(setWeight).toHaveBeenCalledWith("2026-12-28", 72.4);
+    expect(revalidatePath).toHaveBeenCalledWith("/diet/2026-12-28");
+    expect(revalidatePath).toHaveBeenCalledWith("/diet");
+    vi.mocked(setWeight).mockClear();
+    const r = await saveWeightAction(
+      "2026-12-28",
+      undefined,
+      formData({ kg: "" }),
+    );
+    expect(r?.errors?.kg?.length).toBeGreaterThan(0);
+    expect(r?.values).toEqual({ kg: "" });
+    expect(setWeight).not.toHaveBeenCalled();
+  });
+
+  test("체중 지우기: 관리자 확인 → 지우고 갱신, 틀린 날짜는 무시", async () => {
+    await deleteWeightAction("2026-12-28");
+    expect(verifySession).toHaveBeenCalled();
+    expect(deleteWeight).toHaveBeenCalledWith("2026-12-28");
+    expect(revalidatePath).toHaveBeenCalledWith("/diet");
+    vi.mocked(deleteWeight).mockClear();
+    await deleteWeightAction("2026-02-30x");
+    expect(deleteWeight).not.toHaveBeenCalled();
   });
 });
