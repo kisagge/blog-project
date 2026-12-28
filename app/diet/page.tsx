@@ -54,13 +54,19 @@ export default async function DietMonthPage({
         aria-label="달 이동"
         className="mb-3 flex items-center justify-between text-sm"
       >
-        <Link href={`/diet?m=${shift(year, month, -1)}`} className="underline">
+        <Link
+          href={`/diet?m=${shift(year, month, -1)}`}
+          className="hover:text-foreground rounded-full px-3 py-1 text-zinc-600 hover:bg-black/[.04] dark:text-zinc-300 dark:hover:bg-white/[.06]"
+        >
           ‹ 이전 달
         </Link>
         <span className="font-medium">
           {year}년 {month}월
         </span>
-        <Link href={`/diet?m=${shift(year, month, 1)}`} className="underline">
+        <Link
+          href={`/diet?m=${shift(year, month, 1)}`}
+          className="hover:text-foreground rounded-full px-3 py-1 text-zinc-600 hover:bg-black/[.04] dark:text-zinc-300 dark:hover:bg-white/[.06]"
+        >
           다음 달 ›
         </Link>
       </nav>

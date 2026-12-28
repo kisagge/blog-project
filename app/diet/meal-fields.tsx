@@ -1,5 +1,8 @@
 "use client";
 import { INPUT_CLASS } from "@/lib/ui";
+
+// 식단 입력칸: 포커스 때 바깥 링(전역 기본) 대신 테두리 색만 진하게 — 은은하게, 그래도 어디에 있는지는 보이게.
+const FIELD = `${INPUT_CLASS} w-full focus:border-black/50 focus:shadow-none focus-visible:shadow-none dark:focus:border-white/50`;
 import { MEAL_LABEL, MEALS, type Meal } from "@/lib/meal-labels";
 
 // 식단 입력칸 묶음(추가·수정 공용): 끼니·이름·칼로리·단백질. 오류는 칸마다 연결(aria-invalid·describedby).
@@ -46,20 +49,35 @@ export default function MealFields({
         <label htmlFor={`${idPrefix}-meal`} className="text-sm font-medium">
           끼니
         </label>
-        <select
-          {...field("meal")}
-          value={values.meal}
-          onChange={(e) =>
-            onChange({ ...values, meal: e.target.value as Meal })
-          }
-          className={INPUT_CLASS}
-        >
-          {MEALS.map((m) => (
-            <option key={m} value={m}>
-              {MEAL_LABEL[m]}
-            </option>
-          ))}
-        </select>
+        {/* 기본 화살표는 오른쪽 끝에 붙어 있어 숨기고, 안쪽으로 들인 화살표를 따로 그린다(글자색을 따라 다크 모드도) */}
+        <div className="relative">
+          <select
+            {...field("meal")}
+            value={values.meal}
+            onChange={(e) =>
+              onChange({ ...values, meal: e.target.value as Meal })
+            }
+            className={`${FIELD} appearance-none pr-9`}
+          >
+            {MEALS.map((m) => (
+              <option key={m} value={m}>
+                {MEAL_LABEL[m]}
+              </option>
+            ))}
+          </select>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-zinc-500"
+          >
+            <path
+              fillRule="evenodd"
+              d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z"
+              clipRule="evenodd"
+            />
+          </svg>
+        </div>
       </div>
       <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
         <label htmlFor={`${idPrefix}-name`} className="text-sm font-medium">
@@ -71,7 +89,7 @@ export default function MealFields({
           onChange={(e) => onChange({ ...values, name: e.target.value })}
           maxLength={60}
           autoComplete="off"
-          className={INPUT_CLASS}
+          className={FIELD}
         />
         {errorText("name")}
         {nameExtra}
@@ -85,7 +103,7 @@ export default function MealFields({
           value={values.kcal}
           onChange={(e) => onChange({ ...values, kcal: e.target.value })}
           inputMode="numeric"
-          className={INPUT_CLASS}
+          className={FIELD}
         />
         {errorText("kcal")}
       </div>
@@ -98,7 +116,7 @@ export default function MealFields({
           value={values.proteinG}
           onChange={(e) => onChange({ ...values, proteinG: e.target.value })}
           inputMode="decimal"
-          className={INPUT_CLASS}
+          className={FIELD}
         />
         {errorText("proteinG")}
       </div>

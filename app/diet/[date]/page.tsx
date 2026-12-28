@@ -44,13 +44,22 @@ export default async function DietDayPage({
         aria-label="날짜 이동"
         className="mb-4 flex items-center justify-between text-sm"
       >
-        <Link href={`/diet/${shiftDay(date, -1)}`} className="underline">
+        <Link
+          href={`/diet/${shiftDay(date, -1)}`}
+          className="hover:text-foreground rounded-full px-3 py-1 text-zinc-600 hover:bg-black/[.04] dark:text-zinc-300 dark:hover:bg-white/[.06]"
+        >
           ‹ 전날
         </Link>
-        <Link href={`/diet?m=${date.slice(0, 7)}`} className="underline">
+        <Link
+          href={`/diet?m=${date.slice(0, 7)}`}
+          className="hover:text-foreground rounded-full px-3 py-1 text-zinc-600 hover:bg-black/[.04] dark:text-zinc-300 dark:hover:bg-white/[.06]"
+        >
           달력
         </Link>
-        <Link href={`/diet/${shiftDay(date, 1)}`} className="underline">
+        <Link
+          href={`/diet/${shiftDay(date, 1)}`}
+          className="hover:text-foreground rounded-full px-3 py-1 text-zinc-600 hover:bg-black/[.04] dark:text-zinc-300 dark:hover:bg-white/[.06]"
+        >
           다음날 ›
         </Link>
       </nav>
