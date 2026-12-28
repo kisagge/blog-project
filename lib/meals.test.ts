@@ -234,3 +234,108 @@ describe("입력 검사", () => {
     expect(m.mealForHour(22)).toBe("snack");
   });
 });
+
+describe("빠른 입력 — 전날 끼니 복사·평균·자주 먹는 음식·양 배수", () => {
+  test("전날 같은 끼니를 그대로 복사(다른 끼니·다른 날은 그대로), 복사한 개수", async () => {
+    await m.addMeal({
+      date: "2026-10-01",
+      meal: "breakfast",
+      name: "계란 2개",
+      kcal: 155,
+      proteinG: 13,
+    });
+    await m.addMeal({
+      date: "2026-10-01",
+      meal: "breakfast",
+      name: "바나나",
+      kcal: 90,
+      proteinG: 1.1,
+    });
+    await m.addMeal({
+      date: "2026-10-01",
+      meal: "lunch",
+      name: "점심은 안 옴",
+      kcal: 700,
+      proteinG: 30,
+    });
+    expect(await m.copyMeal("2026-10-01", "2026-10-02", "breakfast")).toBe(2);
+    const day = await m.getDay("2026-10-02");
+    expect(
+      day.meals[0].entries.map((e) => [e.name, e.kcal, e.proteinG]),
+    ).toEqual([
+      ["계란 2개", 155, 13],
+      ["바나나", 90, 1.1],
+    ]);
+    expect(day.total).toEqual({ kcal: 245, proteinG: 14.1 });
+    expect((await m.getDay("2026-10-01")).total.kcal).toBe(945); // 원본 그대로
+    expect(await m.copyMeal("2026-10-01", "2026-10-02", "dinner")).toBe(0);
+  });
+
+  test("기간 합계와 평균: 기록한 날만 평균(안 적은 날은 빼고), 없으면 null", async () => {
+    await m.addMeal({
+      date: "2026-09-10",
+      meal: "lunch",
+      name: "a",
+      kcal: 2000,
+      proteinG: 150,
+    });
+    await m.addMeal({
+      date: "2026-09-12",
+      meal: "lunch",
+      name: "b",
+      kcal: 1500,
+      proteinG: 100.5,
+    });
+    await m.addMeal({
+      date: "2026-09-12",
+      meal: "snack",
+      name: "c",
+      kcal: 101,
+      proteinG: 0.3,
+    });
+    await m.addMeal({
+      date: "2026-09-20",
+      meal: "lunch",
+      name: "범위 밖",
+      kcal: 9999,
+      proteinG: 999,
+    });
+    const t = await m.getTotalsBetween("2026-09-06", "2026-09-12");
+    expect([...t.keys()].sort()).toEqual(["2026-09-10", "2026-09-12"]);
+    expect(m.averageTotals(t.values())).toEqual({
+      days: 2,
+      kcal: 1801,
+      proteinG: 125.4,
+    });
+    expect(m.averageTotals([])).toBeNull();
+  });
+
+  test("자주 먹는 음식: 기준일 이후 많이 먹은 순(같으면 최근 순), 값은 가장 최근 것", async () => {
+    const add = (date: string, name: string, kcal: number) =>
+      m.addMeal({ date, meal: "snack", name, kcal, proteinG: 10 });
+    await add("2027-02-20", "기준일 전", 1); // 세지 않음
+    await add("2027-02-20", "기준일 전", 1);
+    await add("2027-02-20", "기준일 전", 1);
+    await add("2027-03-01", "프로틴 쉐이크", 120);
+    await add("2027-03-05", "프로틴 쉐이크", 130); // 최근 값
+    await add("2027-03-02", "그릭요거트", 100);
+    await add("2027-03-03", "그릭요거트", 100);
+    await add("2027-03-04", "견과류", 180);
+    const foods = await m.frequentFoods("2027-03-01", 2);
+    expect(foods).toEqual([
+      { name: "프로틴 쉐이크", kcal: 130, proteinG: 10 },
+      { name: "그릭요거트", kcal: 100, proteinG: 10 },
+    ]);
+  });
+
+  test("양 배수: 칼로리는 정수, 단백질은 소수 한 자리로 반올림", () => {
+    expect(m.scaleFood({ kcal: 165, proteinG: 31 }, 1.5)).toEqual({
+      kcal: 248,
+      proteinG: 46.5,
+    });
+    expect(m.scaleFood({ kcal: 155, proteinG: 13.3 }, 0.5)).toEqual({
+      kcal: 78,
+      proteinG: 6.7,
+    });
+  });
+});

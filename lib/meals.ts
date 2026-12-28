@@ -6,7 +6,7 @@ import { prisma } from "@/lib/prisma";
 // 숫자는 직접 입력이 기본, 전에 입력한 음식을 고르면 채워진다(searchFoods). 공공 영양 DB 검색은 나중 단계.
 
 import { MEALS, type Meal } from "@/lib/meal-labels";
-export { MEAL_LABEL, MEALS, type Meal } from "@/lib/meal-labels";
+export { MEAL_LABEL, MEALS, scaleFood, type Meal } from "@/lib/meal-labels";
 
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export const isMealDate = (s: string) =>
@@ -111,15 +111,14 @@ export async function getDay(date: string) {
   };
 }
 
-// 월 캘린더: 그 달 날짜별 총 칼로리·단백질(기록 있는 날만).
-export async function getMonthTotals(
-  year: number,
-  month: number,
+// 날짜별 총 칼로리·단백질(기록 있는 날만) — from~to(YYYY-MM-DD, 양 끝 포함). 날짜가 고정 폭 문자열이라 문자열 비교 = 날짜 비교.
+export async function getTotalsBetween(
+  from: string,
+  to: string,
 ): Promise<Map<string, Totals>> {
-  const prefix = `${year}-${String(month).padStart(2, "0")}-`;
   const grouped = await prisma.mealEntry.groupBy({
     by: ["date"],
-    where: { date: { startsWith: prefix } },
+    where: { date: { gte: from, lte: to } },
     _sum: { kcal: true, proteinG: true },
   });
   return new Map(
@@ -128,6 +127,54 @@ export async function getMonthTotals(
       { kcal: g._sum.kcal ?? 0, proteinG: round1(g._sum.proteinG ?? 0) },
     ]),
   );
+}
+
+// 월 캘린더: 그 달 날짜별 총 칼로리·단백질(기록 있는 날만).
+export function getMonthTotals(year: number, month: number) {
+  const mm = String(month).padStart(2, "0");
+  return getTotalsBetween(`${year}-${mm}-01`, `${year}-${mm}-31`);
+}
+
+// 하루 평균 — 기록한 날만으로(안 적은 날까지 0으로 넣으면 평균이 실제보다 낮게 나온다). 기록이 없으면 null.
+export function averageTotals(
+  totals: Iterable<Totals>,
+): (Totals & { days: number }) | null {
+  const list = [...totals];
+  if (list.length === 0) return null;
+  const sum = list.reduce(
+    (s, t) => ({ kcal: s.kcal + t.kcal, proteinG: s.proteinG + t.proteinG }),
+    { kcal: 0, proteinG: 0 },
+  );
+  return {
+    days: list.length,
+    kcal: Math.round(sum.kcal / list.length),
+    proteinG: round1(sum.proteinG / list.length),
+  };
+}
+
+// 전날 같은 끼니를 그대로 복사(매일 비슷하게 먹는 끼니). 복사한 개수.
+export async function copyMeal(
+  fromDate: string,
+  toDate: string,
+  meal: Meal,
+): Promise<number> {
+  const rows = await prisma.mealEntry.findMany({
+    where: { date: fromDate, meal },
+    orderBy: { createdAt: "asc" },
+    select: { name: true, kcal: true, proteinG: true },
+  });
+  if (rows.length === 0) return 0;
+  // 넣은 순서 유지 — 같은 밀리초에 들어가 createdAt이 같아지지 않게 1ms씩 벌린다.
+  const now = Date.now();
+  await prisma.mealEntry.createMany({
+    data: rows.map((r, i) => ({
+      ...r,
+      date: toDate,
+      meal,
+      createdAt: new Date(now + i),
+    })),
+  });
+  return rows.length;
 }
 
 // 달력 칸(일요일 시작): 앞뒤 빈칸(null)을 포함해 7의 배수, 날짜 칸은 YYYY-MM-DD.
@@ -161,4 +208,28 @@ export async function searchFoods(query: string, limit = 8) {
     if (out.length >= limit) break;
   }
   return out;
+}
+
+// 자주 먹는 음식: since(YYYY-MM-DD) 이후 많이 먹은 순(같으면 최근에 먹은 순), 값은 이름별 가장 최근 것.
+export async function frequentFoods(since: string, limit = 6) {
+  const grouped = await prisma.mealEntry.groupBy({
+    by: ["name"],
+    where: { date: { gte: since } },
+    _count: { _all: true },
+    _max: { date: true },
+  });
+  const top = grouped
+    .sort(
+      (a, b) =>
+        b._count._all - a._count._all ||
+        (b._max.date ?? "").localeCompare(a._max.date ?? ""),
+    )
+    .slice(0, limit);
+  if (top.length === 0) return [];
+  const rows = await prisma.mealEntry.findMany({
+    where: { name: { in: top.map((t) => t.name) } },
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+    select: { name: true, kcal: true, proteinG: true },
+  });
+  return top.map((t) => rows.find((r) => r.name === t.name)!);
 }

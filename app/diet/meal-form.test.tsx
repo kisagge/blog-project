@@ -1,0 +1,76 @@
+import { describe, expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+
+vi.mock("./actions", () => ({
+  addMealAction: vi.fn(async () => ({ done: true })),
+  searchFoodsAction: vi.fn(async () => []),
+}));
+
+import MealForm from "./meal-form";
+
+const frequent = [
+  { name: "닭가슴살 100g", kcal: 165, proteinG: 31 },
+  { name: "프로틴 쉐이크", kcal: 130, proteinG: 24 },
+];
+
+describe("음식 추가 — 자주 먹는 음식·양 배수", () => {
+  test("자주 먹는 음식을 누르면 이름·칼로리·단백질이 채워지고 칼로리 칸으로", () => {
+    render(
+      <MealForm
+        date="2026-12-28"
+        defaultMeal="lunch"
+        frequentFoods={frequent}
+      />,
+    );
+    const group = screen.getByRole("list", { name: "자주 먹는 음식" });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /닭가슴살 100g/ })[0],
+    );
+    expect(group).toBeInTheDocument();
+    expect(screen.getByLabelText("음식 이름")).toHaveValue("닭가슴살 100g");
+    expect(screen.getByLabelText("칼로리(kcal)")).toHaveValue("165");
+    expect(screen.getByLabelText("단백질(g)")).toHaveValue("31");
+    expect(screen.getByLabelText("칼로리(kcal)")).toHaveFocus();
+  });
+
+  test("양 배수는 처음 값 기준(누를 때마다 곱해지지 않음), 직접 고치면 그 값이 기준", () => {
+    render(
+      <MealForm
+        date="2026-12-28"
+        defaultMeal="lunch"
+        frequentFoods={frequent}
+      />,
+    );
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /닭가슴살 100g/ })[0],
+    );
+    const amount = screen.getByRole("group", { name: "양" });
+    expect(amount).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "×2" }));
+    fireEvent.click(screen.getByRole("button", { name: "×1.5" }));
+    expect(screen.getByLabelText("칼로리(kcal)")).toHaveValue("248");
+    expect(screen.getByLabelText("단백질(g)")).toHaveValue("46.5");
+    expect(screen.getByRole("button", { name: "×1.5" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.change(screen.getByLabelText("칼로리(kcal)"), {
+      target: { value: "200" },
+    });
+    expect(screen.getByRole("button", { name: "×1" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "×0.5" }));
+    expect(screen.getByLabelText("칼로리(kcal)")).toHaveValue("100");
+    expect(screen.getByLabelText("단백질(g)")).toHaveValue("23.3"); // 46.5 × 0.5
+  });
+
+  test("숫자가 비어 있으면 양 버튼을 숨김, 자주 먹는 음식이 없으면 목록도 없음", () => {
+    render(
+      <MealForm date="2026-12-28" defaultMeal="lunch" frequentFoods={[]} />,
+    );
+    expect(screen.queryByRole("group", { name: "양" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "자주 먹는 음식" })).toBeNull();
+  });
+});
