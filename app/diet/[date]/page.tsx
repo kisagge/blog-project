@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { verifySession } from "@/lib/dal";
 import {
+  frequentFoods,
   getDay,
   isMealDate,
   MEAL_LABEL,
@@ -11,6 +12,7 @@ import {
 import { DAY_MS, kstDay, kstHour } from "@/lib/kst";
 import MealForm from "../meal-form";
 import MealEntryRow from "../meal-entry-row";
+import CopyMealButton from "../copy-meal-button";
 
 export const metadata = { title: "식단 기록", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -21,7 +23,10 @@ const shiftDay = (date: string, by: number) =>
     .toISOString()
     .slice(0, 10);
 
-// 하루 식단(관리자 개인용): 끼니별 음식·소계·하루 합계, 추가·수정·삭제.
+// 자주 먹는 음식을 세는 기간(최근 입맛 — 오래전에 먹던 건 빠지게).
+const FREQUENT_DAYS = 60;
+
+// 하루 식단(관리자 개인용): 끼니별 음식·소계·하루 합계, 추가·수정·삭제, 빈 끼니엔 전날 같은 끼니 가져오기.
 export default async function DietDayPage({
   params,
 }: {
@@ -30,8 +35,12 @@ export default async function DietDayPage({
   await verifySession(); // 관리자만(데이터·주소 값을 읽기 전에 — admin-guard.test)
   const { date } = await params;
   if (!isMealDate(date)) notFound();
-  const day = await getDay(date);
   const today = kstDay();
+  const [day, prev, frequent] = [
+    await getDay(date),
+    await getDay(shiftDay(date, -1)),
+    await frequentFoods(shiftDay(today, -FREQUENT_DAYS)),
+  ];
   // 오늘 기록이면 시간대로 끼니를 골라 둔다(바꿀 수 있음), 다른 날은 아침.
   const defaultMeal: Meal =
     date === today ? mealForHour(kstHour()) : "breakfast";
@@ -74,7 +83,7 @@ export default async function DietDayPage({
         <strong>{day.total.proteinG}</strong>g
       </p>
 
-      {day.meals.map((g) => (
+      {day.meals.map((g, i) => (
         <section
           key={g.meal}
           aria-labelledby={`meal-${g.meal}`}
@@ -82,6 +91,7 @@ export default async function DietDayPage({
         >
           <h2
             id={`meal-${g.meal}`}
+            tabIndex={-1}
             className="flex items-baseline gap-2 text-lg font-semibold"
           >
             {MEAL_LABEL[g.meal]}
@@ -90,7 +100,17 @@ export default async function DietDayPage({
             </span>
           </h2>
           {g.entries.length === 0 ? (
-            <p className="mt-1 text-sm text-zinc-500">기록 없음</p>
+            <>
+              <p className="mt-1 text-sm text-zinc-500">기록 없음</p>
+              {prev.meals[i].entries.length > 0 && (
+                <CopyMealButton
+                  date={date}
+                  meal={g.meal}
+                  count={prev.meals[i].entries.length}
+                  kcal={prev.meals[i].kcal}
+                />
+              )}
+            </>
           ) : (
             <ul className="mt-1 flex flex-col divide-y divide-black/[.06] dark:divide-white/[.1]">
               {g.entries.map((e) => (
@@ -108,7 +128,11 @@ export default async function DietDayPage({
         <h2 id="meal-add" className="text-lg font-semibold">
           음식 추가
         </h2>
-        <MealForm date={date} defaultMeal={defaultMeal} />
+        <MealForm
+          date={date}
+          defaultMeal={defaultMeal}
+          frequentFoods={frequent}
+        />
       </section>
     </main>
   );

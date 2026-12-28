@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { verifySession } from "@/lib/dal";
-import { getMonthTotals, monthCells } from "@/lib/meals";
-import { kstDay } from "@/lib/kst";
+import {
+  averageTotals,
+  getMonthTotals,
+  getTotalsBetween,
+  monthCells,
+  type Totals,
+} from "@/lib/meals";
+import { DAY_MS, kstDay } from "@/lib/kst";
 
 export const metadata = { title: "식단", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -25,6 +31,41 @@ const shift = (year: number, month: number, by: number) => {
 const shortKcal = (k: number) =>
   k >= 1000 ? `${(k / 1000).toFixed(1)}k` : String(k);
 
+// 하루 평균 칸: 기록한 날만으로 낸 평균과 그 날 수.
+function Average({
+  label,
+  avg,
+}: {
+  label: string;
+  avg: (Totals & { days: number }) | null;
+}) {
+  return (
+    <div className="rounded-lg border border-black/[.08] px-3 py-2 dark:border-white/[.145]">
+      <dt className="text-xs text-zinc-600 dark:text-zinc-300">{label}</dt>
+      <dd className="tabular-nums">
+        {avg ? (
+          <>
+            <span className="block">
+              <span className="font-semibold">{avg.kcal.toLocaleString()}</span>{" "}
+              kcal
+            </span>
+            <span className="block">
+              단백질 <span className="font-semibold">{avg.proteinG}</span>g
+            </span>
+            <span className="block text-xs text-zinc-600 dark:text-zinc-300">
+              기록한 {avg.days}일
+            </span>
+          </>
+        ) : (
+          <span className="text-sm text-zinc-600 dark:text-zinc-300">
+            기록 없음
+          </span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
 // 식단 월 캘린더(관리자 개인용 — 메뉴 "식단"). 날짜마다 하루 총 칼로리·단백질, 누르면 그날 기록.
 export default async function DietMonthPage({
   searchParams,
@@ -33,7 +74,17 @@ export default async function DietMonthPage({
 }) {
   await verifySession(); // 관리자만(proxy도 막지만 페이지에서 직접 — admin-guard.test)
   const { year, month } = parseMonth((await searchParams).m);
-  const [totals, today] = [await getMonthTotals(year, month), kstDay()];
+  const today = kstDay();
+  // 평균은 오늘을 뺀다 — 먹는 중인 오늘(점심까지 등)이 들어가면 평균이 실제보다 낮게 나온다.
+  const dayBefore = (n: number) =>
+    new Date(Date.parse(`${today}T00:00:00Z`) - n * DAY_MS)
+      .toISOString()
+      .slice(0, 10);
+  const [totals, week] = [
+    await getMonthTotals(year, month),
+    await getTotalsBetween(dayBefore(7), dayBefore(1)),
+  ];
+  const monthPast = [...totals].filter(([d]) => d < today).map(([, t]) => t);
   const cells = monthCells(year, month);
   const weeks = Array.from({ length: cells.length / 7 }, (_, i) =>
     cells.slice(i * 7, i * 7 + 7),
@@ -50,6 +101,18 @@ export default async function DietMonthPage({
           오늘 기록
         </Link>
       </div>
+      <section aria-labelledby="diet-average">
+        <h2 id="diet-average" className="sr-only">
+          하루 평균
+        </h2>
+        <dl className="mb-4 grid grid-cols-2 gap-2 text-sm">
+          <Average label="최근 7일 평균" avg={averageTotals(week.values())} />
+          <Average label={`${month}월 평균`} avg={averageTotals(monthPast)} />
+        </dl>
+        <p className="-mt-2 mb-4 text-xs text-zinc-600 dark:text-zinc-300">
+          기록한 날만으로 낸 하루 평균이고, 먹는 중인 오늘은 뺍니다.
+        </p>
+      </section>
       <nav
         aria-label="달 이동"
         className="mb-3 flex items-center justify-between text-sm"

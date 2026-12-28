@@ -8,6 +8,7 @@ vi.mock("@/lib/meals", async (orig) => ({
   addMeal: vi.fn(async () => ({ id: "e1" })),
   updateMeal: vi.fn(async () => true),
   deleteMeal: vi.fn(async () => true),
+  copyMeal: vi.fn(async () => 2),
   searchFoods: vi.fn(async () => [
     { name: "닭가슴살", kcal: 165, proteinG: 31 },
   ]),
@@ -15,12 +16,19 @@ vi.mock("@/lib/meals", async (orig) => ({
 
 import {
   addMealAction,
+  copyMealAction,
   deleteMealAction,
   searchFoodsAction,
   updateMealAction,
 } from "@/app/diet/actions";
 import { verifySession } from "@/lib/dal";
-import { addMeal, deleteMeal, searchFoods, updateMeal } from "@/lib/meals";
+import {
+  addMeal,
+  copyMeal,
+  deleteMeal,
+  searchFoods,
+  updateMeal,
+} from "@/lib/meals";
 import { revalidatePath } from "next/cache";
 import { formData } from "@/test/helpers";
 
@@ -75,5 +83,25 @@ describe("식단 액션(관리자 전용)", () => {
     ]);
     expect(verifySession).toHaveBeenCalled();
     expect(searchFoods).toHaveBeenCalledWith("닭");
+  });
+
+  test("전날 끼니 복사: 관리자 확인 → 전날 같은 끼니를 그날로 → 그날·달력 갱신, 틀린 값은 무시", async () => {
+    expect(await copyMealAction("2026-12-01", "breakfast")).toEqual({
+      copied: 2,
+    });
+    expect(verifySession).toHaveBeenCalled();
+    expect(copyMeal).toHaveBeenCalledWith(
+      "2026-11-30",
+      "2026-12-01",
+      "breakfast",
+    );
+    expect(revalidatePath).toHaveBeenCalledWith("/diet/2026-12-01");
+    expect(revalidatePath).toHaveBeenCalledWith("/diet");
+    vi.mocked(copyMeal).mockClear();
+    expect(await copyMealAction("2026-13-01", "breakfast")).toEqual({
+      copied: 0,
+    });
+    expect(await copyMealAction("2026-12-01", "brunch")).toEqual({ copied: 0 });
+    expect(copyMeal).not.toHaveBeenCalled();
   });
 });
