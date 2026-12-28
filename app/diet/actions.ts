@@ -15,6 +15,7 @@ import {
 import { fieldErrors } from "@/lib/validation";
 import { submittedValues, type FormState } from "@/lib/form-state";
 import { DAY_MS } from "@/lib/kst";
+import { deleteWeight, setWeight, WeightInputSchema } from "@/lib/weights";
 
 // 식단 기록 액션 — 관리자 개인용(모든 액션이 먼저 verifySession).
 
@@ -92,4 +93,32 @@ export async function copyMealAction(
   const copied = await copyMeal(prev, date, meal as Meal);
   revalidateDay(date);
   return { copied };
+}
+
+// 그날 체중 저장(있으면 바꿈).
+export async function saveWeightAction(
+  date: string,
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await verifySession();
+  const parsed = WeightInputSchema.safeParse({
+    date,
+    kg: formData.get("kg") ?? "",
+  });
+  if (!parsed.success)
+    return {
+      errors: fieldErrors(parsed.error),
+      values: submittedValues(formData, ["kg"]),
+    };
+  await setWeight(parsed.data.date, parsed.data.kg);
+  revalidateDay(parsed.data.date);
+  return { done: true };
+}
+
+export async function deleteWeightAction(date: string) {
+  await verifySession();
+  if (!isMealDate(date)) return;
+  await deleteWeight(date);
+  revalidateDay(date);
 }

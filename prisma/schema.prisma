@@ -471,3 +471,11 @@ model MealEntry {
   @@index([name]) // 전에 먹은 음식 찾기
 }
 
+
+// 체중 기록(관리자 개인용 — 식단 화면). 하루(KST 날짜)에 하나 — 다시 저장하면 바꾼다.
+model WeightEntry {
+  date      String   @id // KST 날짜 YYYY-MM-DD
+  kg        Float // 소수 한 자리
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
