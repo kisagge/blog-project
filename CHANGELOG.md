@@ -8,6 +8,10 @@
 
 - **식단 화면 다듬기**: 날짜·달 이동 링크의 밑줄을 없애고 둥근 버튼 모양으로, 입력칸 포커스는 바깥 링 대신 테두리만 진하게, 끼니 드롭다운 화살표를 안쪽으로 들임
 
+### Changed
+
+- 의존성: mermaid 13(라벨을 SVG 텍스트로만 그리는 게 기본이 돼 `htmlLabels` 설정 제거)·dompurify 3.5.2·vite 8.4.6·@vitejs/plugin-react 6.4.0 ([#338](https://github.com/kisagge/blog-project/pull/338))
+
 ## [0.145.0] - 2026-12-28
 
 ### Added
