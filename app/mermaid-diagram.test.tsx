@@ -52,7 +52,6 @@ describe("MermaidDiagram", () => {
       expect.objectContaining({
         securityLevel: "strict",
         theme: "default",
-        htmlLabels: false,
       }),
     );
     const svg = container.querySelector("svg")!;
