@@ -62,9 +62,7 @@ export default function MermaidDiagram({ code }: { code: string }) {
           startOnLoad: false,
           securityLevel: "strict",
           theme,
-          // 라벨을 HTML(foreignObject) 대신 SVG 텍스트로 → 정화 후에도 라벨 유지 + HTML 주입 표면 제거.
-          htmlLabels: false,
-          flowchart: { htmlLabels: false },
+          // 라벨은 v13부터 기본이 SVG 텍스트뿐(HTML 라벨은 별도 플러그인 — 등록 안 함) → 정화 후에도 라벨 유지.
         });
         const { svg } = await mermaid.render(renderId, code);
         const clean = DOMPurify.sanitize(svg, {
