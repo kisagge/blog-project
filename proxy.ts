@@ -31,8 +31,12 @@ export async function proxy(req: NextRequest) {
       : new NextResponse(TOO_MANY_REQUESTS, { status: 429, headers });
   }
 
-  // 관리자 경로 가드.
-  if (req.nextUrl.pathname.startsWith("/admin")) {
+  // 관리자 경로 가드(관리자 화면 + 관리자 개인용 식단 기록).
+  if (
+    req.nextUrl.pathname.startsWith("/admin") ||
+    req.nextUrl.pathname === "/diet" ||
+    req.nextUrl.pathname.startsWith("/diet/")
+  ) {
     const session = await decrypt(req.cookies.get(SESSION_COOKIE)?.value);
     if (session?.role !== "admin") {
       return NextResponse.redirect(new URL("/login", req.nextUrl));

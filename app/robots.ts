@@ -11,6 +11,7 @@ export default function robots(): MetadataRoute.Robots {
       // robots.txt로 막으면 크롤러가 noindex를 못 읽어 URL만 색인될 수 있다.
       disallow: [
         "/admin",
+        "/diet", // 관리자 개인용 식단 기록
         "/account",
         "/login",
         "/signin",

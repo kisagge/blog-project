@@ -1,0 +1,164 @@
+import "server-only";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+
+// 식단 기록(관리자 개인용 — 헬스하며 하루 칼로리·단백질 총량 확인). 목표치·달성 표시는 두지 않는다(먹은 양만).
+// 숫자는 직접 입력이 기본, 전에 입력한 음식을 고르면 채워진다(searchFoods). 공공 영양 DB 검색은 나중 단계.
+
+import { MEALS, type Meal } from "@/lib/meal-labels";
+export { MEAL_LABEL, MEALS, type Meal } from "@/lib/meal-labels";
+
+const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+export const isMealDate = (s: string) =>
+  DATE_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+
+// 숫자 칸: 비우면 "입력하세요"(z.coerce는 ""를 0으로 바꿔 빈 칸이 0kcal로 저장됐다), 숫자가 아니면 그 안내.
+const blankToUndefined = (v: unknown) =>
+  v === "" || v == null ? undefined : Number(v);
+const numberMessages = (missing: string, notNumber: string) => ({
+  error: (iss: { input?: unknown }) =>
+    iss.input === undefined ? missing : notNumber,
+});
+
+// 폼 값 검사(문자열로 들어옴). 이름 1~60자, 칼로리 0~10000 정수, 단백질 0~1000g 소수 한 자리.
+export const MealInputSchema = z.object({
+  date: z.string().refine(isMealDate, "날짜가 올바르지 않습니다."),
+  meal: z.enum(MEALS, { message: "끼니를 골라 주세요." }),
+  name: z
+    .string()
+    .trim()
+    .min(1, "음식 이름을 입력하세요.")
+    .max(60, "음식 이름은 60자까지입니다."),
+  kcal: z.preprocess(
+    blankToUndefined,
+    z
+      .number(
+        numberMessages("칼로리를 입력하세요.", "칼로리를 숫자로 입력하세요."),
+      )
+      .int("칼로리는 정수로 입력하세요.")
+      .min(0, "0 이상으로 입력하세요.")
+      .max(10000, "10000 이하로 입력하세요."),
+  ),
+  proteinG: z
+    .preprocess(
+      blankToUndefined,
+      z
+        .number(
+          numberMessages("단백질을 입력하세요.", "단백질을 숫자로 입력하세요."),
+        )
+        .min(0, "0 이상으로 입력하세요.")
+        .max(1000, "1000 이하로 입력하세요."),
+    )
+    .transform((v) => Math.round(v * 10) / 10),
+});
+export type MealInput = z.infer<typeof MealInputSchema>;
+
+// 오늘 기록의 기본 끼니(시간대로 — 바꿀 수 있음). 10시 전 아침, 15시 전 점심, 21시 전 저녁, 그 뒤 간식.
+export function mealForHour(hour: number): Meal {
+  if (hour < 10) return "breakfast";
+  if (hour < 15) return "lunch";
+  if (hour < 21) return "dinner";
+  return "snack";
+}
+
+// 단백질 합계는 소수 오차를 한 자리로 정리(0.1 + 0.2 = 0.30000000000000004 같은 표시 방지).
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+export type Totals = { kcal: number; proteinG: number };
+
+export async function addMeal(input: MealInput) {
+  return prisma.mealEntry.create({ data: input, select: { id: true } });
+}
+
+export async function updateMeal(
+  id: string,
+  input: Omit<MealInput, "date">,
+): Promise<boolean> {
+  const { count } = await prisma.mealEntry.updateMany({
+    where: { id },
+    data: input,
+  });
+  return count === 1;
+}
+
+export async function deleteMeal(id: string): Promise<boolean> {
+  const { count } = await prisma.mealEntry.deleteMany({ where: { id } });
+  return count === 1;
+}
+
+// 하루 보기: 끼니 순서(아침→점심→저녁→간식)로, 같은 끼니는 넣은 순서. 끼니별·하루 합계.
+export async function getDay(date: string) {
+  const rows = await prisma.mealEntry.findMany({
+    where: { date },
+    orderBy: { createdAt: "asc" },
+    select: { id: true, meal: true, name: true, kcal: true, proteinG: true },
+  });
+  const meals = MEALS.map((meal) => {
+    const entries = rows.filter((r) => r.meal === meal);
+    return {
+      meal,
+      entries,
+      kcal: entries.reduce((s, e) => s + e.kcal, 0),
+      proteinG: round1(entries.reduce((s, e) => s + e.proteinG, 0)),
+    };
+  });
+  return {
+    meals,
+    total: {
+      kcal: meals.reduce((s, g) => s + g.kcal, 0),
+      proteinG: round1(meals.reduce((s, g) => s + g.proteinG, 0)),
+    },
+  };
+}
+
+// 월 캘린더: 그 달 날짜별 총 칼로리·단백질(기록 있는 날만).
+export async function getMonthTotals(
+  year: number,
+  month: number,
+): Promise<Map<string, Totals>> {
+  const prefix = `${year}-${String(month).padStart(2, "0")}-`;
+  const grouped = await prisma.mealEntry.groupBy({
+    by: ["date"],
+    where: { date: { startsWith: prefix } },
+    _sum: { kcal: true, proteinG: true },
+  });
+  return new Map(
+    grouped.map((g) => [
+      g.date,
+      { kcal: g._sum.kcal ?? 0, proteinG: round1(g._sum.proteinG ?? 0) },
+    ]),
+  );
+}
+
+// 달력 칸(일요일 시작): 앞뒤 빈칸(null)을 포함해 7의 배수, 날짜 칸은 YYYY-MM-DD.
+export function monthCells(year: number, month: number): (string | null)[] {
+  const first = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const mm = String(month).padStart(2, "0");
+  const cells: (string | null)[] = Array.from({ length: first }, () => null);
+  for (let d = 1; d <= days; d++)
+    cells.push(`${year}-${mm}-${String(d).padStart(2, "0")}`);
+  while (cells.length % 7) cells.push(null);
+  return cells;
+}
+
+// 전에 먹은 음식 찾기: 이름에 검색어가 들어간 음식을 이름별 가장 최근 값으로, 최근 먹은 순(최대 limit개).
+export async function searchFoods(query: string, limit = 8) {
+  const q = query.trim();
+  if (!q) return [];
+  const rows = await prisma.mealEntry.findMany({
+    where: { name: { contains: q } },
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+    select: { name: true, kcal: true, proteinG: true },
+    take: 200,
+  });
+  const seen = new Set<string>();
+  const out: { name: string; kcal: number; proteinG: number }[] = [];
+  for (const r of rows) {
+    if (seen.has(r.name)) continue;
+    seen.add(r.name);
+    out.push(r);
+    if (out.length >= limit) break;
+  }
+  return out;
+}

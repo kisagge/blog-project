@@ -25,6 +25,11 @@ export function kstRecentDays(days: number, now: Date = new Date()): string[] {
   return out;
 }
 
+// KST 기준 시(0~23) — 식단 기본 끼니 등.
+export function kstHour(d: Date = new Date()): number {
+  return toKst(d).getUTCHours();
+}
+
 // KST 기준 연·월(아카이브 그룹핑).
 export function kstYearMonth(d: Date): { year: number; month: number } {
   const k = toKst(d);

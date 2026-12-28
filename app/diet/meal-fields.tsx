@@ -1,0 +1,108 @@
+"use client";
+import { INPUT_CLASS } from "@/lib/ui";
+import { MEAL_LABEL, MEALS, type Meal } from "@/lib/meal-labels";
+
+// 식단 입력칸 묶음(추가·수정 공용): 끼니·이름·칼로리·단백질. 오류는 칸마다 연결(aria-invalid·describedby).
+export type MealFieldValues = {
+  meal: Meal;
+  name: string;
+  kcal: string;
+  proteinG: string;
+};
+
+export default function MealFields({
+  idPrefix,
+  values,
+  onChange,
+  errors,
+  nameExtra,
+}: {
+  idPrefix: string;
+  values: MealFieldValues;
+  onChange: (v: MealFieldValues) => void;
+  errors?: Record<string, string[] | undefined>;
+  nameExtra?: React.ReactNode; // 이름 칸 아래(전에 먹은 음식 목록)
+}) {
+  const err = (k: string) => errors?.[k]?.[0];
+  const field = (k: keyof MealFieldValues) => ({
+    id: `${idPrefix}-${k}`,
+    name: k,
+    "aria-invalid": err(k) ? (true as const) : undefined,
+    "aria-describedby": err(k) ? `${idPrefix}-${k}-error` : undefined,
+  });
+  const errorText = (k: string) =>
+    err(k) && (
+      <p
+        id={`${idPrefix}-${k}-error`}
+        role="alert"
+        className="text-xs text-red-600 dark:text-red-400"
+      >
+        {err(k)}
+      </p>
+    );
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-[6rem_1fr_6rem_6rem]">
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${idPrefix}-meal`} className="text-sm font-medium">
+          끼니
+        </label>
+        <select
+          {...field("meal")}
+          value={values.meal}
+          onChange={(e) =>
+            onChange({ ...values, meal: e.target.value as Meal })
+          }
+          className={INPUT_CLASS}
+        >
+          {MEALS.map((m) => (
+            <option key={m} value={m}>
+              {MEAL_LABEL[m]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">
+        <label htmlFor={`${idPrefix}-name`} className="text-sm font-medium">
+          음식 이름
+        </label>
+        <input
+          {...field("name")}
+          value={values.name}
+          onChange={(e) => onChange({ ...values, name: e.target.value })}
+          maxLength={60}
+          autoComplete="off"
+          className={INPUT_CLASS}
+        />
+        {errorText("name")}
+        {nameExtra}
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${idPrefix}-kcal`} className="text-sm font-medium">
+          칼로리(kcal)
+        </label>
+        <input
+          {...field("kcal")}
+          value={values.kcal}
+          onChange={(e) => onChange({ ...values, kcal: e.target.value })}
+          inputMode="numeric"
+          className={INPUT_CLASS}
+        />
+        {errorText("kcal")}
+      </div>
+      <div className="flex flex-col gap-1">
+        <label htmlFor={`${idPrefix}-proteinG`} className="text-sm font-medium">
+          단백질(g)
+        </label>
+        <input
+          {...field("proteinG")}
+          value={values.proteinG}
+          onChange={(e) => onChange({ ...values, proteinG: e.target.value })}
+          inputMode="decimal"
+          className={INPUT_CLASS}
+        />
+        {errorText("proteinG")}
+      </div>
+      {errorText("meal")}
+    </div>
+  );
+}

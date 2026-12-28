@@ -113,3 +113,19 @@ describe("문의 링크", () => {
     );
   });
 });
+
+describe("식단 메뉴(관리자 개인용)", () => {
+  test("관리자에게만 '식단'(/diet), 회원·비회원에겐 없음", () => {
+    const { rerender } = render(
+      <NavDrawer session={{ role: "member", nickname: "n" }} />,
+    );
+    expect(screen.queryByRole("link", { name: "식단" })).toBeNull();
+    rerender(<NavDrawer session={null} />);
+    expect(screen.queryByRole("link", { name: "식단" })).toBeNull();
+    rerender(<NavDrawer session={{ role: "admin" }} />);
+    expect(screen.getByRole("link", { name: "식단" })).toHaveAttribute(
+      "href",
+      "/diet",
+    );
+  });
+});
