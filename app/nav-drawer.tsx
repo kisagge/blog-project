@@ -160,9 +160,15 @@ export default function NavDrawer({
             </DrawerLink>
           )}
           {session?.role === "admin" && (
-            <DrawerLink href="/admin" onClick={close}>
-              관리자
-            </DrawerLink>
+            <>
+              {/* 관리자 개인용 식단 기록(헬스 — 하루 칼로리·단백질) */}
+              <DrawerLink href="/diet" onClick={close}>
+                식단
+              </DrawerLink>
+              <DrawerLink href="/admin" onClick={close}>
+                관리자
+              </DrawerLink>
+            </>
           )}
 
           <Divider />

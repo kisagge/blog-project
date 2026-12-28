@@ -456,3 +456,18 @@ model JobStatus {
   name          String   @id
   lastSuccessAt DateTime
 }
+
+// 식단 기록(관리자 개인용 — /diet). 하루(KST 날짜)·끼니별 음식과 칼로리·단백질. 회원과 무관(작성자 칸 없음).
+model MealEntry {
+  id        String   @id @default(uuid())
+  date      String   // KST 날짜 YYYY-MM-DD(캘린더 칸 키)
+  meal      String   // "breakfast" | "lunch" | "dinner" | "snack"
+  name      String
+  kcal      Int
+  proteinG  Float    // 단백질 g(소수 한 자리까지)
+  createdAt DateTime @default(now())
+
+  @@index([date]) // 하루 보기·월 합계
+  @@index([name]) // 전에 먹은 음식 찾기
+}
+

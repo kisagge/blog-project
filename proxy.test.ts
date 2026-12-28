@@ -89,3 +89,13 @@ describe("proxy — 글 상세 쿼리 전달", () => {
     expect(res.headers.get("x-middleware-request-x-search")).toBe("");
   });
 });
+
+describe("식단(관리자 개인용) 경로도 관리자만", () => {
+  test("세션 없이 /diet·/diet/날짜는 /login으로", async () => {
+    for (const path of ["/diet", "/diet/2026-12-28"]) {
+      const res = await proxy(req(freshIp(), "document", path));
+      expect(res.status).toBe(307);
+      expect(res.headers.get("location")).toContain("/login");
+    }
+  });
+});

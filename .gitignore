@@ -57,3 +57,6 @@ byjang-config-*.tar.gz
 
 # Claude Code local state
 .claude/
+
+# 브레인스토밍 시안(시각 도우미) — 커밋하지 않음
+.superpowers/

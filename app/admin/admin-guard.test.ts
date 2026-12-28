@@ -41,3 +41,20 @@ describe("관리자 페이지 가드", () => {
     },
   );
 });
+
+describe("식단 페이지 가드(관리자 개인용, /diet)", () => {
+  const DIET = join(process.cwd(), "app", "diet");
+  const dietPages = pagesUnder(DIET);
+  test("식단 페이지가 있음(전제)", () => {
+    expect(dietPages.length).toBeGreaterThanOrEqual(2);
+  });
+  test.each(dietPages.map((p) => [relative(DIET, p), p]))(
+    "%s: 데이터를 읽기 전에 verifySession",
+    (_, p) => {
+      const src = readFileSync(p, "utf8");
+      expect(firstAwait(src, src.indexOf("export default"))).toBe(
+        "verifySession",
+      );
+    },
+  );
+});

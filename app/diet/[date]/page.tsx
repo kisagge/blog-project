@@ -1,0 +1,106 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { verifySession } from "@/lib/dal";
+import {
+  getDay,
+  isMealDate,
+  MEAL_LABEL,
+  mealForHour,
+  type Meal,
+} from "@/lib/meals";
+import { DAY_MS, kstDay, kstHour } from "@/lib/kst";
+import MealForm from "../meal-form";
+import MealEntryRow from "../meal-entry-row";
+
+export const metadata = { title: "식단 기록", robots: { index: false } };
+export const dynamic = "force-dynamic";
+
+const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
+const shiftDay = (date: string, by: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + by * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+
+// 하루 식단(관리자 개인용): 끼니별 음식·소계·하루 합계, 추가·수정·삭제.
+export default async function DietDayPage({
+  params,
+}: {
+  params: Promise<{ date: string }>;
+}) {
+  await verifySession(); // 관리자만(데이터·주소 값을 읽기 전에 — admin-guard.test)
+  const { date } = await params;
+  if (!isMealDate(date)) notFound();
+  const day = await getDay(date);
+  const today = kstDay();
+  // 오늘 기록이면 시간대로 끼니를 골라 둔다(바꿀 수 있음), 다른 날은 아침.
+  const defaultMeal: Meal =
+    date === today ? mealForHour(kstHour()) : "breakfast";
+  const d = new Date(`${date}T00:00:00Z`);
+  const title = `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일(${WEEKDAYS[d.getUTCDay()]})`;
+
+  return (
+    <main className="mx-auto w-full max-w-2xl flex-1 px-4 py-8 sm:px-6">
+      <nav
+        aria-label="날짜 이동"
+        className="mb-4 flex items-center justify-between text-sm"
+      >
+        <Link href={`/diet/${shiftDay(date, -1)}`} className="underline">
+          ‹ 전날
+        </Link>
+        <Link href={`/diet?m=${date.slice(0, 7)}`} className="underline">
+          달력
+        </Link>
+        <Link href={`/diet/${shiftDay(date, 1)}`} className="underline">
+          다음날 ›
+        </Link>
+      </nav>
+      <h1 className="text-2xl font-semibold tracking-tight">
+        {title}
+        {date === today && (
+          <span className="ml-2 text-sm font-normal text-zinc-500">오늘</span>
+        )}
+      </h1>
+      <p className="mt-1 text-lg tabular-nums">
+        합계 <strong>{day.total.kcal.toLocaleString()}</strong> kcal · 단백질{" "}
+        <strong>{day.total.proteinG}</strong>g
+      </p>
+
+      {day.meals.map((g) => (
+        <section
+          key={g.meal}
+          aria-labelledby={`meal-${g.meal}`}
+          className="mt-6"
+        >
+          <h2
+            id={`meal-${g.meal}`}
+            className="flex items-baseline gap-2 text-lg font-semibold"
+          >
+            {MEAL_LABEL[g.meal]}
+            <span className="text-sm font-normal text-zinc-500 tabular-nums">
+              {g.kcal.toLocaleString()} kcal · {g.proteinG}g
+            </span>
+          </h2>
+          {g.entries.length === 0 ? (
+            <p className="mt-1 text-sm text-zinc-500">기록 없음</p>
+          ) : (
+            <ul className="mt-1 flex flex-col divide-y divide-black/[.06] dark:divide-white/[.1]">
+              {g.entries.map((e) => (
+                <MealEntryRow key={e.id} date={date} entry={e} />
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+
+      <section
+        aria-labelledby="meal-add"
+        className="mt-8 border-t border-black/[.08] pt-6 dark:border-white/[.145]"
+      >
+        <h2 id="meal-add" className="text-lg font-semibold">
+          음식 추가
+        </h2>
+        <MealForm date={date} defaultMeal={defaultMeal} />
+      </section>
+    </main>
+  );
+}
