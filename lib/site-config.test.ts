@@ -98,3 +98,25 @@ describe("문의 이메일", () => {
     await expect(readContactEmail()).resolves.toBe("");
   });
 });
+
+describe("요청마다 한 번 읽기", () => {
+  test("readSiteFlags: 공개 여부·소개 있음·문의 이메일을 한 행 조회로(소개 본문은 읽지 않음)", async () => {
+    const m = await import("@/lib/site-config");
+    await m.setPublicEnabled(false);
+    await m.setAbout("소개 본문");
+    await m.setContactEmail("me@example.com");
+    expect(await m.readSiteFlags()).toEqual({
+      publicEnabled: false,
+      hasAbout: true,
+      contactEmail: "me@example.com",
+    });
+    await m.setPublicEnabled(true);
+    await m.setAbout("   ");
+    await m.setContactEmail("");
+    expect(await m.readSiteFlags()).toEqual({
+      publicEnabled: true,
+      hasAbout: false,
+      contactEmail: "",
+    });
+  });
+});

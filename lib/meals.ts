@@ -234,7 +234,8 @@ export async function frequentFoods(since: string, limit = 6) {
     .slice(0, limit);
   if (top.length === 0) return [];
   const rows = await prisma.mealEntry.findMany({
-    where: { name: { in: top.map((t) => t.name) } },
+    // 기간 안의 기록만 — 상위 음식은 정의상 그 기간에 먹은 기록이 있어 결과가 같고, 해가 갈수록 전 기간을 읽지 않게
+    where: { name: { in: top.map((t) => t.name) }, date: { gte: since } },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     select: { name: true, kcal: true, proteinG: true },
   });

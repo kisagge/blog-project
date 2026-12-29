@@ -152,7 +152,7 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo nginx -T 2>/dev/null | grep -nE "client_max_body_size|worker_connections"   # 확인
 ```
 
-> 앱도 실시간 연결을 **IP당 20개·전체 500개**로 제한한다(`lib/sse.ts`, 넘으면 429) — 요청 수 제한만으로는 열어 둔 연결 수를 막지 못하기 때문.
+> 앱도 실시간 연결을 **IP당 20개**, 전체는 **글 실시간(공개) 400개·회원 알림 300개**로 나눠 제한한다(`lib/sse.ts`, 넘으면 429) — 요청 수 제한만으로는 열어 둔 연결 수를 막지 못하기 때문. 둘 다 차도 nginx 연결은 약 1,400개라 `worker_connections 2048` 안.
 
 ### 6-1. HTTP/2 활성화 (필수)
 
@@ -176,6 +176,50 @@ curl -sI --http2 https://your-domain.com -o /dev/null -w '%{http_version}\n'   #
 - certbot 자동 갱신은 `listen` 줄을 다시 쓰지 않으므로 한 번만 하면 된다.
 - 되돌리기: `sudo cp "$F.bak-<날짜>" "$F" && sudo nginx -t && sudo systemctl reload nginx`.
 - SSE는 HTTP/2에서도 추가 설정 없이 동작(아래 버퍼링·하트비트 설명과 동일).
+
+### 6-2. 정적 파일(JS·CSS) 캐시 (권장)
+
+`/_next/static/*`(파일 이름에 내용 해시가 붙은 JS·CSS)은 앱(Node)이 요청마다 **gzip으로 다시 압축**해 보낸다 — 압축 결과를 저장하지 않아, 첫 방문마다 수백 KB를 매번 압축한다(234KB 파일 기준 요청당 약 5.8ms CPU, 로컬 실측 — 서버는 더 느림). 파일 이름이 내용마다 달라 지울 일이 없으므로 nginx가 압축된 응답을 저장해 두고 내준다. 배포 직후 옛 화면이 요청하는 이전 버전 파일도 캐시에서 나가 덤으로 404가 줄어든다.
+
+```bash
+# ① http 블록(conf.d) — 캐시 저장소와 압축 방식 정규화(브라우저마다 Accept-Encoding이 달라 사본이 늘지 않게 gzip/없음 둘로)
+sudo tee /etc/nginx/conf.d/byjang-static-cache.conf >/dev/null <<'NGX'
+proxy_cache_path /var/cache/nginx/byjang levels=1:2 keys_zone=byjang_static:10m max_size=300m inactive=30d use_temp_path=off;
+map $http_accept_encoding $byjang_ae {
+  ~*gzip  gzip;
+  default "";
+}
+NGX
+```
+
+② `server`(443) 블록 안, `location /` **위에** 추가:
+
+```nginx
+  location /_next/static/ {
+    proxy_pass http://127.0.0.1:3010;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Accept-Encoding $byjang_ae;
+    proxy_cache byjang_static;
+    proxy_cache_key "$host$request_uri|$byjang_ae";
+    proxy_cache_valid 200 30d;     # 200만 — 404(배포 직전 잠깐)는 저장하지 않음
+    proxy_ignore_headers Vary;     # 압축 방식은 키에 넣었으니 Vary로 사본을 더 쪼개지 않게
+    proxy_cache_lock on;           # 같은 파일 첫 요청이 몰려도 앱엔 한 번만
+    add_header X-Cache-Status $upstream_cache_status always;
+  }
+```
+
+```bash
+F=$(readlink -f /etc/nginx/sites-enabled/byjang); sudo cp "$F" "$F.bak-$(date +%F)"
+sudo nano "$F"                                   # ② 붙여 넣기
+sudo nginx -t && sudo systemctl reload nginx
+# 확인: 같은 파일을 두 번 — 두 번째가 HIT
+JS=$(curl -s https://your-domain.com/ | grep -o '/_next/static/chunks/[^"]*\.js' | head -1)
+for i in 1 2; do curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' "https://your-domain.com$JS" | grep -i x-cache-status; done   # MISS → HIT
+```
+
+- 도커 nginx(1.27)에 같은 설정으로 실측: gzip 요청 MISS → HIT, br까지 받는 브라우저도 같은 gzip 사본 HIT, 압축 없는 요청은 별도 사본.
+- 되돌리기: `sudo cp "$F.bak-<날짜>" "$F" && sudo rm /etc/nginx/conf.d/byjang-static-cache.conf && sudo nginx -t && sudo systemctl reload nginx`. 캐시 비우기는 `sudo rm -rf /var/cache/nginx/byjang/*`.
 
 확인: `https://your-domain.com/feed` 200, `https://your-domain.com/admin` 로그인 동작
 (HTTPS 종단이라 세션 쿠키 `secure:true` 정상).

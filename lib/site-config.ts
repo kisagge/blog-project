@@ -8,14 +8,37 @@ import type { ValueResult } from "@/lib/result";
 
 const SINGLETON_ID = 1;
 
+// 레이아웃·가드가 매 요청 쓰는 설정 값 셋을 한 행 조회로(예전엔 같은 행을 세 번 따로 읽었다).
+// 소개 본문은 클 수 있어 내용 대신 "비었는지"만 SQL로. 저장하면 다음 요청부터 바로 반영(요청 넘는 캐시 없음).
+export type SiteFlags = {
+  publicEnabled: boolean;
+  hasAbout: boolean;
+  contactEmail: string;
+};
+export async function readSiteFlags(): Promise<SiteFlags> {
+  const [row] = await prisma.$queryRaw<
+    {
+      publicEnabled: number | bigint | boolean;
+      hasAbout: number | bigint;
+      contactEmail: string;
+    }[]
+  >`SELECT publicEnabled, aboutContent <> '' AS hasAbout, contactEmail
+    FROM "SiteConfig" WHERE id = ${SINGLETON_ID}`;
+  // 설정 행이 없으면 기본값(공개 허용·소개 없음·문의 없음)
+  return row
+    ? {
+        publicEnabled: Boolean(Number(row.publicEnabled)),
+        hasAbout: Number(row.hasAbout) === 1,
+        contactEmail: row.contactEmail ?? "",
+      }
+    : { publicEnabled: true, hasAbout: false, contactEmail: "" };
+}
+const getSiteFlags = cache(readSiteFlags);
+
 // 공개 사이트 접근 허용 여부. 설정 row가 없으면 기본 허용(true).
-export const getPublicEnabled = cache(async () => {
-  const config = await prisma.siteConfig.findUnique({
-    where: { id: SINGLETON_ID },
-    select: { publicEnabled: true },
-  });
-  return config?.publicEnabled ?? true;
-});
+export const getPublicEnabled = cache(
+  async () => (await getSiteFlags()).publicEnabled,
+);
 
 // 어드민 토글용: 싱글톤 upsert.
 export async function setPublicEnabled(enabled: boolean) {
@@ -80,7 +103,8 @@ export async function readHasAbout(): Promise<boolean> {
   });
   return n > 0;
 }
-export const hasAbout = cache(readHasAbout);
+// 레이아웃(매 요청)은 한 번 읽기를 같이 쓴다.
+export const hasAbout = cache(async () => (await getSiteFlags()).hasAbout);
 
 // 저장: 앞뒤 공백 제거 후 싱글톤 upsert. 비우면 갱신 시각도 null(페이지 비노출 상태).
 export async function setAbout(content: string) {
@@ -105,7 +129,9 @@ export async function readContactEmail(): Promise<string> {
   });
   return c?.contactEmail ?? "";
 }
-export const getContactEmail = cache(readContactEmail);
+export const getContactEmail = cache(
+  async () => (await getSiteFlags()).contactEmail,
+);
 
 // 저장: 앞뒤 공백 제거, 비우면 숨김. 형식이 틀리면 저장하지 않는다.
 export async function setContactEmail(

@@ -126,9 +126,7 @@ export async function searchFeeds({
     ...visibleFeedWhere(role), // 게시·미숨김·뷰어 가시 범위
     ...authorScopeWhere(author),
     // 태그 페이지(getFeedsByTag)와 같은 기준 — URL 인코딩·NFC/NFD 형태 모두
-    ...(tag && {
-      feedTags: { some: { tag: { slug: { in: tagSlugVariants(tag) } } } },
-    }),
+    ...(tag && { id: { in: await taggedFeedIds(tagSlugVariants(tag)) } }),
     ...withoutAuthors(excludeAuthorIds),
   };
 
@@ -144,7 +142,8 @@ export async function searchFeeds({
     const rankedIds = await ftsRankedIds(tokens);
     if (rankedIds.length === 0) return { items: [], hasMore: false };
     const rows = await prisma.feed.findMany({
-      where: { ...baseWhere, id: { in: rankedIds } },
+      // AND로 — 펼쳐 넣으면 태그 필터(baseWhere.id)를 후보 id가 덮어쓴다
+      where: { AND: [baseWhere, { id: { in: rankedIds } }] },
       select: { id: true, viewCount: true, publishedAt: true, createdAt: true },
     });
     if (sort === "popular") {
@@ -163,7 +162,7 @@ export async function searchFeeds({
       (
         await prisma.feed.findMany({
           // 가시성 조건을 다시 건다 — 두 조회 사이에 숨겨지거나 비공개가 된 글이 새지 않게
-          where: { ...baseWhere, id: { in: pageIds } },
+          where: { AND: [baseWhere, { id: { in: pageIds } }] },
           select: FEED_LIST_SELECT,
         })
       ).map((f) => [f.id, f] as const),
@@ -208,6 +207,17 @@ export async function searchFeeds({
 // /admin/stats의 getTopFeeds와 달리 visibility를 필터해 공개 발견성 페이지에 안전하게 노출.
 // 뷰어가 숨긴 회원의 글 제외 조건(작성자 없는 관리자 글은 유지 — SQL NULL NOT IN은 행을 떨어뜨리므로 OR null).
 // 커뮤니티·검색만 적용되고 인기·태그·관련 글엔 숨긴 회원의 글이 그대로 보였다.
+// 태그가 붙은 글 id(태그 slug의 여러 형태 중 하나라도). 태그 필터를 관계 조건(feedTags.some — EXISTS)으로 걸면,
+// 운영처럼 통계(PRAGMA optimize)가 쌓인 DB에서 플래너가 글 전체(본문 overflow 페이지까지)를 훑었다
+// → 태그 쪽에서 글 id를 먼저 모아 id IN으로(글 2,300개 운영형 DB 실측: 글 수 세기 9.0ms → 0.34ms, 결과 동일).
+async function taggedFeedIds(slugs: string[]): Promise<string[]> {
+  const rows = await prisma.feedTag.findMany({
+    where: { tag: { slug: { in: slugs } } },
+    select: { feedId: true },
+  });
+  return [...new Set(rows.map((r) => r.feedId))];
+}
+
 function withoutAuthors(ids?: string[]) {
   return ids?.length
     ? { OR: [{ authorId: null }, { authorId: { notIn: ids } }] }
@@ -270,7 +280,7 @@ export async function getFeedsByTag(
     where: {
       ...visibleFeedWhere(role),
       ...withoutAuthors(excludeAuthorIds),
-      feedTags: { some: { tag: { slug: { in: tagSlugVariants(slug) } } } },
+      id: { in: await taggedFeedIds(tagSlugVariants(slug)) },
     },
     orderBy: FEED_LATEST_ORDER,
     take,
@@ -289,7 +299,7 @@ export async function countFeedsByTag(
     where: {
       ...visibleFeedWhere(role),
       ...withoutAuthors(excludeAuthorIds),
-      feedTags: { some: { tag: { slug: { in: tagSlugVariants(slug) } } } },
+      id: { in: await taggedFeedIds(tagSlugVariants(slug)) },
     },
   });
 }
@@ -345,10 +355,11 @@ export async function getRelatedFeeds(
   if (tagSlugs.length === 0) return [];
   const candidates = await prisma.feed.findMany({
     where: {
-      id: { not: feedId },
       ...visibleFeedWhere(role),
       ...withoutAuthors(excludeAuthorIds),
-      feedTags: { some: { tag: { slug: { in: tagSlugs } } } },
+      id: {
+        in: (await taggedFeedIds(tagSlugs)).filter((id) => id !== feedId),
+      },
     },
     orderBy: FEED_LATEST_ORDER,
     take: Math.max(take * 4, 20), // 공유 태그 수로 재정렬할 후보 여유

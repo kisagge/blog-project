@@ -170,6 +170,38 @@ describe("searchFeeds", () => {
     ).toHaveLength(0);
   });
 
+  test("태그 + 검색어(FTS 3자 이상·2자 폴백 모두): 태그 조건이 검색 조건에 덮이지 않음", async () => {
+    await prisma.feed.create({
+      data: {
+        id: "tag-q-other",
+        slug: "tag-q-other",
+        title: "고양이태그없는고유어 글",
+        content: "본문",
+        visibility: "public",
+      },
+    });
+    // 같은 단어가 있어도 태그가 다르면 안 나옴(FTS 경로)
+    expect(
+      (
+        await searchFeeds({
+          role: "anon",
+          tag: "고양이",
+          q: "고양이태그없는고유어",
+        })
+      ).items,
+    ).toHaveLength(0);
+    expect(
+      (
+        await searchFeeds({ role: "anon", q: "고양이태그없는고유어" })
+      ).items.map((f) => f.slug),
+    ).toEqual(["tag-q-other"]);
+    // 2자 폴백 경로도
+    expect(
+      (await searchFeeds({ role: "anon", tag: "고양이", q: "고유" })).items,
+    ).toHaveLength(0);
+    await prisma.feed.delete({ where: { id: "tag-q-other" } });
+  });
+
   test("skip으로 다음 페이지: 남은 2개 + hasMore=false", async () => {
     const { items, hasMore } = await searchFeeds({ role: "anon", skip: 10 });
     expect(items).toHaveLength(2);
