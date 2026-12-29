@@ -9,12 +9,24 @@ const MAX_LIFETIME_MS = 10 * 60_000;
 // 동시 연결 상한. 요청 수 제한(proxy)은 "열려 있는" 연결 수를 세지 못해, 한 IP가 스트림 수백 개를
 // 열어 두면 nginx 연결과 메모리를 다 쓴다. 탭당 최대 2개(알림·글)라 IP당 20이면 정상 사용엔 넉넉.
 // 모듈이 라우트 번들마다 따로 평가될 수 있어 lib/events와 같이 globalThis에 둔다.
+// 전체 상한은 몫을 나눈다 — 하나를 같이 쓰면 글에 비로그인 독자가 몰릴 때 회원 알림 연결까지 429로 막혔다
+// (EventSource는 429 뒤 다시 연결하지 않아 그 탭은 새로 고칠 때까지 알림이 안 옴).
 const MAX_PER_KEY = 20;
-const MAX_TOTAL = 500;
-const g = globalThis as unknown as {
-  __sseConns?: { byKey: Map<string, number>; total: number };
+export type SsePool = "public" | "member";
+export const SSE_POOL_MAX: Record<SsePool, number> = {
+  public: 400,
+  member: 300,
 };
-const conns = (g.__sseConns ??= { byKey: new Map(), total: 0 });
+const g = globalThis as unknown as {
+  __sseConns?: {
+    byKey: Map<string, number>;
+    byPool: Record<SsePool, number>;
+  };
+};
+const conns = (g.__sseConns ??= {
+  byKey: new Map(),
+  byPool: { public: 0, member: 0 },
+});
 
 // 열린 스트림의 닫기 함수들(프로세스 전역). 종료 신호 때 한꺼번에 닫는다 — closeAllSseStreams.
 const open = ((
@@ -46,11 +58,15 @@ export function installSseShutdown(): void {
 }
 
 // 자리 확보(없으면 null). 반환한 release는 여러 번 불러도 한 번만 반납.
-function acquire(key: string, perKey: number): (() => void) | null {
+function acquire(
+  key: string,
+  perKey: number,
+  pool: SsePool,
+): (() => void) | null {
   const n = conns.byKey.get(key) ?? 0;
-  if (n >= perKey || conns.total >= MAX_TOTAL) return null;
+  if (n >= perKey || conns.byPool[pool] >= SSE_POOL_MAX[pool]) return null;
   conns.byKey.set(key, n + 1);
-  conns.total++;
+  conns.byPool[pool]++;
   let released = false;
   return () => {
     if (released) return;
@@ -58,7 +74,7 @@ function acquire(key: string, perKey: number): (() => void) | null {
     const left = (conns.byKey.get(key) ?? 1) - 1;
     if (left <= 0) conns.byKey.delete(key);
     else conns.byKey.set(key, left);
-    conns.total--;
+    conns.byPool[pool]--;
   };
 }
 
@@ -82,6 +98,7 @@ export function sseResponse(
     heartbeatMs = HEARTBEAT_MS,
     key,
     perKey = MAX_PER_KEY,
+    pool = "public",
     recheck,
     recheckMs = 30_000,
     maxLifetimeMs = MAX_LIFETIME_MS,
@@ -89,12 +106,13 @@ export function sseResponse(
     heartbeatMs?: number;
     key?: string;
     perKey?: number;
+    pool?: SsePool; // 전체 상한의 몫(글 실시간 = public, 로그인 알림 = member)
     recheck?: () => Promise<boolean>;
     recheckMs?: number;
     maxLifetimeMs?: number;
   } = {},
 ): Response {
-  const release = key ? acquire(key, perKey) : () => {};
+  const release = key ? acquire(key, perKey, pool) : () => {};
   if (!release)
     return new Response("Too Many Connections", {
       status: 429,

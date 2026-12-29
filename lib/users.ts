@@ -336,10 +336,12 @@ export async function unblockUser(id: string): Promise<boolean> {
 const verifiedIfPending = (status: UserStatus | UserStatus[]) =>
   status === "pending" ? { emailVerifiedAt: { not: null } } : {};
 
-export async function listUsersByStatus(status: UserStatus) {
+// take: 최대 개수(거절 신청은 지워지지 않고 쌓이므로 그 목록은 최근 것만 — 생략하면 전부).
+export async function listUsersByStatus(status: UserStatus, take?: number) {
   return prisma.user.findMany({
     where: { status, role: "member", ...verifiedIfPending(status) },
     orderBy: { createdAt: "desc" },
+    take,
     select: {
       id: true,
       email: true,

@@ -7,6 +7,7 @@ import {
   applyLikeCount,
   applyReaction,
   appendLoaded,
+  applyMoreReplies,
 } from "./merge";
 
 function node(id: string, replies: CommentNode[] = []): CommentNode {
@@ -182,5 +183,50 @@ describe("appendLoaded", () => {
     const more = [node("a"), node("live"), node("c")]; // 다음 페이지에 a·live 재등장
     const merged = appendLoaded(items, more);
     expect(merged.map((c) => c.id)).toEqual(["live", "a", "c"]); // 중복 없음
+  });
+});
+
+describe("큰 스레드 답글 — 전체 수·더 보기", () => {
+  const at = (id: string, sec: number) => ({
+    ...node(id),
+    createdAt: new Date(Date.UTC(2030, 0, 1, 0, 0, sec)).toISOString(),
+  });
+  test("새 답글·지운 답글은 부모의 전체 답글 수도 맞춘다", () => {
+    const top = { ...node("a", [at("r1", 1)]), replyCount: 60 };
+    const created = applyCreated([top], 1, "a", at("r9", 9));
+    expect(created.items[0].replyCount).toBe(61);
+    const deleted = applyDeleted(created.items, 1, "r1");
+    expect(deleted.items[0].replyCount).toBe(60);
+  });
+
+  test("더 받은 답글은 겹치지 않게 시간순으로 끼우고 커서를 바꾼다", () => {
+    // 실시간으로 먼저 들어온 최신 답글(r9) 앞에, 숨어 있던 r2·r3이 들어가야 함
+    const top = {
+      ...node("a", [at("r1", 1), at("r9", 9)]),
+      replyCount: 4,
+      replyCursor: "c1",
+    };
+    const r = applyMoreReplies(
+      [top],
+      1,
+      "a",
+      [at("r2", 2), at("r3", 3), at("r9", 9)],
+      null,
+    );
+    expect(r.items[0].replies.map((c) => c.id)).toEqual([
+      "r1",
+      "r2",
+      "r3",
+      "r9",
+    ]);
+    expect(r.items[0].replyCursor).toBeNull();
+    expect(r.total).toBe(1);
+  });
+
+  test("상위 댓글 삭제: 화면에 안 받은 답글만 있어도(전체 수 > 0) 지우지 않고 '삭제된 댓글'로", () => {
+    const top = { ...node("a"), replyCount: 3 };
+    const r = applyDeleted([top], 1, "a");
+    expect(r.items[0].deleted).toBe(true);
+    expect(r.total).toBe(1);
   });
 });

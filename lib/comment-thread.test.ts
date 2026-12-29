@@ -30,13 +30,16 @@ describe("linkedCommentThread", () => {
       content: "오래된 상위",
       createdAt: new Date("2026-01-01"),
     });
+    // 답글은 (시각, id) 순 — 같은 밀리초면 id 순이 되므로 시각을 벌린다.
     const r1 = await makeComment(prisma, feedId, user, {
       content: "답1",
       parentId: old.id,
+      createdAt: new Date("2026-01-02"),
     });
     await makeComment(prisma, feedId, user, {
       content: "답2",
       parentId: old.id,
+      createdAt: new Date("2026-01-03"),
     });
     // 첫 페이지(최신순 25개)를 새 댓글로 채움
     for (let i = 0; i < m.COMMENT_PAGE_SIZE; i++)

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import ReportButton from "@/app/report/report-button";
 import CommentBody from "./comment-body";
 import CommentForm from "./comment-form";
@@ -26,6 +26,7 @@ export default function CommentItem({
   onRequestDelete,
   onCreatedReply,
   onEdited,
+  onLoadMoreReplies,
 }: {
   node: CommentNode;
   feedId: string;
@@ -38,6 +39,11 @@ export default function CommentItem({
   highlightId?: string | null;
   initialHighlightId?: string;
   onRequestDelete: (id: string) => void;
+  // 큰 스레드의 남은 답글 한 묶음 더 받기 — 새로 받은 첫 답글 id(포커스 옮길 곳)를 돌려준다.
+  onLoadMoreReplies?: (
+    parentId: string,
+    cursor: string,
+  ) => Promise<string | undefined>;
   onCreatedReply: (parentId: string, comment: CommentNode) => void;
   onEdited: (id: string, content: string) => void;
 }) {
@@ -59,7 +65,18 @@ export default function CommentItem({
     !gone && (isAdmin || (!!actorUserId && actorUserId === node.userId));
   // 수정은 작성자 본인만(관리자도 타인 댓글 본문은 수정 안 함).
   const canEdit = !gone && !!actorUserId && actorUserId === node.userId;
-  const replyCount = node.replies.length;
+  // 전체 답글 수(큰 스레드는 앞 묶음만 받아 둔다 — 실시간 추가분이 더 많을 수도 있어 큰 쪽)
+  const replyCount = Math.max(node.replyCount ?? 0, node.replies.length);
+  const [loadingReplies, startReplies] = useTransition();
+  // 더 받은 첫 답글로 포커스("답글 더 보기" 버튼이 사라져도 읽던 자리를 잃지 않게) — 그려진 뒤에.
+  const focusReplyId = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = focusReplyId.current;
+    const el = id && document.getElementById(`comment-${id}`);
+    if (!el) return;
+    focusReplyId.current = undefined;
+    el.focus();
+  });
 
   const [editing, setEditing] = useState(false);
   const [editValue, setEditValue] = useState(node.content);
@@ -92,6 +109,7 @@ export default function CommentItem({
   return (
     <li
       id={`comment-${node.id}`}
+      tabIndex={-1}
       className={`${isReply ? "" : "border-b border-black/[.06] pb-3 dark:border-white/[.1]"} ${
         highlightId === node.id
           ? "-mx-2 rounded bg-amber-100/60 px-2 transition-colors dark:bg-amber-400/10"
@@ -299,6 +317,21 @@ export default function CommentItem({
             />
           ))}
         </ul>
+      )}
+      {!isReply && repliesOpen && node.replyCursor && onLoadMoreReplies && (
+        <button
+          type="button"
+          disabled={loadingReplies}
+          onClick={() =>
+            startReplies(async () => {
+              const first = await onLoadMoreReplies(node.id, node.replyCursor!);
+              focusReplyId.current = first;
+            })
+          }
+          className="mt-2 ml-4 text-xs text-zinc-600 hover:text-zinc-900 disabled:opacity-50 dark:text-zinc-300 dark:hover:text-zinc-100"
+        >
+          {loadingReplies ? "불러오는 중…" : "답글 더 보기"}
+        </button>
       )}
     </li>
   );

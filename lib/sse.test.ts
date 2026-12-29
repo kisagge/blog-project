@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   closeAllSseStreams,
   installSseShutdown,
+  SSE_POOL_MAX,
   sseEvent,
   sseResponse,
 } from "@/lib/sse";
@@ -115,6 +116,23 @@ describe("sseResponse 동시 연결 상한", () => {
       }).status,
     ).toBe(429);
     for (const ac of [acs[1], other, again]) ac.abort();
+  });
+
+  test("글 실시간(공개)과 알림(회원)은 전체 상한을 따로 — 독자가 몰려도 회원 알림 연결은 열림", () => {
+    const acs: AbortController[] = [];
+    const open = (pool: "public" | "member", i: number) => {
+      const ac = new AbortController();
+      acs.push(ac);
+      return sseResponse(ac.signal, () => [], { key: `p${pool}-${i}`, pool })
+        .status;
+    };
+    for (let i = 0; i < SSE_POOL_MAX.public; i++)
+      expect(open("public", i)).toBe(200);
+    expect(open("public", -1)).toBe(429); // 공개 몫 다 참
+    expect(open("member", 0)).toBe(200); // 회원 알림은 따로
+    acs.forEach((ac) => ac.abort());
+    expect(open("public", -2)).toBe(200); // 닫히면 다시 자리
+    acs.forEach((ac) => ac.abort());
   });
 });
 

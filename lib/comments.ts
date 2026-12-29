@@ -100,6 +100,10 @@ export type CommentNode = {
   liked: boolean;
   reactions: ReactionSummary[]; // 이모지 리액션(세트 순서, count>0만)
   replies: CommentNode[];
+  // 상위 댓글만: 전체 답글 수와, 아직 안 받은 답글이 있으면 이어 받을 커서(없으면 null). 답글은 한 번에
+  // REPLY_PAGE_SIZE개씩 — 예전엔 스레드의 답글을 전부 읽어 큰 스레드 하나가 글 화면을 무겁게 했다.
+  replyCount?: number;
+  replyCursor?: string | null;
 };
 
 // 실시간(SSE) 댓글 이벤트 — 서버 액션이 publish, 클라이언트가 트리에 병합.
@@ -155,6 +159,17 @@ function toNode(
 }
 
 export const COMMENT_PAGE_SIZE = 25;
+export const REPLY_PAGE_SIZE = 50; // 스레드당 한 번에 받는 답글 수
+const REPLY_ORDER = [{ createdAt: "asc" as const }, { id: "asc" as const }];
+
+// 답글 커서: 마지막으로 받은 답글의 (시각, id) — 그 뒤부터 이어 받는다(중간 답글이 지워져도 어긋나지 않게).
+const encodeCursor = (r: { createdAt: Date; id: string }) =>
+  `${r.createdAt.toISOString()}|${r.id}`;
+function decodeCursor(s: string): { createdAt: Date; id: string } | null {
+  const [iso, id] = s.split("|");
+  const createdAt = new Date(iso ?? "");
+  return id && !Number.isNaN(createdAt.getTime()) ? { createdAt, id } : null;
+}
 
 const NODE_SELECT = {
   id: true,
@@ -216,44 +231,112 @@ export async function getFeedComments(
 
 type NodeRow = Prisma.CommentGetPayload<{ select: typeof NODE_SELECT }>;
 
-// 상위 댓글 행 → 트리(각 상위에 대댓글 시간순 동봉 + 뷰어 좋아요·리액션). 목록·링크 스레드 공용.
-async function buildTree(
-  topRows: NodeRow[],
+// 댓글 행 → 노드(뷰어 좋아요·리액션 포함, 답글 없음). 트리·답글 더 보기 공용.
+async function decorate(
+  rows: NodeRow[],
   viewerUserId?: string,
 ): Promise<CommentNode[]> {
-  const topIds = topRows.map((t) => t.id);
-  const replyRows = topIds.length
-    ? await prisma.comment.findMany({
-        where: { parentId: { in: topIds } },
-        orderBy: { createdAt: "asc" },
-        select: NODE_SELECT,
-      })
-    : [];
-
-  const allIds = [...topIds, ...replyRows.map((r) => r.id)];
+  const ids = rows.map((r) => r.id);
   const [likedIds, reactionsById] = await Promise.all([
-    viewerUserId
+    viewerUserId && ids.length
       ? prisma.commentLike
           .findMany({
-            where: { userId: viewerUserId, commentId: { in: allIds } },
+            where: { userId: viewerUserId, commentId: { in: ids } },
             select: { commentId: true },
           })
           .then((rows) => new Set(rows.map((r) => r.commentId)))
       : Promise.resolve(new Set<string>()),
-    getReactionSummaries(allIds, viewerUserId),
+    getReactionSummaries(ids, viewerUserId),
   ]);
-
-  const items = topRows.map((t) => ({
-    ...toNode(t, likedIds, reactionsById),
-    replies: [] as CommentNode[],
+  return rows.map((r) => ({
+    ...toNode(r, likedIds, reactionsById),
+    replies: [],
   }));
-  const byId = new Map(items.map((n) => [n.id, n]));
-  for (const r of replyRows) {
-    byId
-      .get(r.parentId!)
-      ?.replies.push({ ...toNode(r, likedIds, reactionsById), replies: [] });
+}
+
+// 상위 댓글 행 → 트리(각 상위에 답글을 시간순으로 앞에서 REPLY_PAGE_SIZE개 + 전체 수·커서). 목록·링크 스레드 공용.
+// replyTake: 스레드별로 더 받을 개수(댓글 링크가 앞 묶음 밖 답글을 가리킬 때).
+async function buildTree(
+  topRows: NodeRow[],
+  viewerUserId?: string,
+  replyTake: Record<string, number> = {},
+): Promise<CommentNode[]> {
+  const topIds = topRows.map((t) => t.id);
+  const counts = topIds.length
+    ? await prisma.comment.groupBy({
+        by: ["parentId"],
+        where: { parentId: { in: topIds } },
+        _count: { _all: true },
+      })
+    : [];
+  const countOf = new Map(counts.map((c) => [c.parentId!, c._count._all]));
+  // 답글 있는 스레드만 하나씩(스레드마다 앞에서 N개 — 한 쿼리로는 부모별 개수 제한이 안 된다).
+  const replyRows: NodeRow[] = [];
+  for (const id of topIds) {
+    if (!countOf.get(id)) continue;
+    replyRows.push(
+      ...(await prisma.comment.findMany({
+        where: { parentId: id },
+        orderBy: REPLY_ORDER,
+        take: Math.max(replyTake[id] ?? 0, REPLY_PAGE_SIZE),
+        select: NODE_SELECT,
+      })),
+    );
   }
-  return items;
+
+  const [tops, replies] = await Promise.all([
+    decorate(topRows, viewerUserId),
+    decorate(replyRows, viewerUserId),
+  ]);
+  const byId = new Map(tops.map((n) => [n.id, n]));
+  replyRows.forEach((r, i) => byId.get(r.parentId!)?.replies.push(replies[i]));
+  return tops.map((t) => {
+    const count = countOf.get(t.id) ?? 0;
+    const last = replyRows.findLast((r) => r.parentId === t.id);
+    return {
+      ...t,
+      replyCount: count,
+      replyCursor: last && t.replies.length < count ? encodeCursor(last) : null,
+    };
+  });
+}
+
+// 답글 더 보기: 이 글의 상위 댓글(parentId)에 달린 답글을 커서 뒤로 REPLY_PAGE_SIZE개. 다음 커서(없으면 null).
+// 다른 글의 댓글·답글을 부모로 주거나 커서가 망가졌으면 빈 결과.
+export async function getMoreReplies(
+  feedId: string,
+  parentId: string,
+  cursor: string,
+  viewerUserId?: string,
+): Promise<{ nodes: CommentNode[]; cursor: string | null }> {
+  const after = decodeCursor(cursor);
+  const parent =
+    after &&
+    (await prisma.comment.findFirst({
+      where: { id: parentId, feedId, parentId: null },
+      select: { id: true },
+    }));
+  if (!after || !parent) return { nodes: [], cursor: null };
+  const rows = await prisma.comment.findMany({
+    where: {
+      parentId,
+      OR: [
+        { createdAt: { gt: after.createdAt } },
+        { createdAt: after.createdAt, id: { gt: after.id } },
+      ],
+    },
+    orderBy: REPLY_ORDER,
+    take: REPLY_PAGE_SIZE + 1,
+    select: NODE_SELECT,
+  });
+  const page = rows.slice(0, REPLY_PAGE_SIZE);
+  return {
+    nodes: await decorate(page, viewerUserId),
+    cursor:
+      rows.length > REPLY_PAGE_SIZE
+        ? encodeCursor(page[page.length - 1])
+        : null,
+  };
 }
 
 // 댓글 링크(?c=)가 가리키는 스레드(상위 댓글 + 답글). 글 화면은 정렬 기준 첫 페이지만 불러와,
@@ -275,7 +358,7 @@ export async function linkedCommentThread(
     return null;
   const c = await prisma.comment.findFirst({
     where: { id: commentId, feedId },
-    select: { id: true, parentId: true },
+    select: { id: true, parentId: true, createdAt: true },
   });
   if (!c) return null;
   const root = await prisma.comment.findUnique({
@@ -283,7 +366,21 @@ export async function linkedCommentThread(
     select: NODE_SELECT,
   });
   if (!root) return null;
-  return (await buildTree([root], viewerUserId))[0] ?? null;
+  // 가리킨 답글이 앞 묶음 밖이면 그 답글까지 받는다(몇 번째인지 세어서).
+  const position = c.parentId
+    ? await prisma.comment.count({
+        where: {
+          parentId: c.parentId,
+          OR: [
+            { createdAt: { lt: c.createdAt } },
+            { createdAt: c.createdAt, id: { lte: c.id } },
+          ],
+        },
+      })
+    : 0;
+  return (
+    (await buildTree([root], viewerUserId, { [root.id]: position }))[0] ?? null
+  );
 }
 
 type DelResult = { ok: true } | { ok: false; error: string };
