@@ -340,7 +340,14 @@ const verifiedIfPending = (status: UserStatus | UserStatus[]) =>
 export async function listUsersByStatus(status: UserStatus, take?: number) {
   return prisma.user.findMany({
     where: { status, role: "member", ...verifiedIfPending(status) },
-    orderBy: { createdAt: "desc" },
+    // 거절 목록은 거절한 순 — 신청일 순이면 오래전 가입자를 방금 거절했을 때 최근 N건 밖으로 밀려 되돌릴 수 없었다
+    orderBy:
+      status === "rejected"
+        ? [
+            { rejectedAt: { sort: "desc", nulls: "last" } },
+            { createdAt: "desc" },
+          ]
+        : { createdAt: "desc" },
     take,
     select: {
       id: true,

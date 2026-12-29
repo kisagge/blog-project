@@ -9,8 +9,10 @@ import { MEALS, type Meal } from "@/lib/meal-labels";
 export { MEAL_LABEL, MEALS, scaleFood, type Meal } from "@/lib/meal-labels";
 
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+// 없는 날짜(2월 30일 등)는 Date가 다음 달로 넘겨 받아들여 — 되돌린 날짜가 같은지로 확인한다.
 export const isMealDate = (s: string) =>
-  DATE_RE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`));
+  DATE_RE.test(s) &&
+  new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
 // 숫자 칸: 비우면 "입력하세요"(z.coerce는 ""를 0으로 바꿔 빈 칸이 0kcal로 저장됐다), 숫자가 아니면 그 안내.
 const blankToUndefined = (v: unknown) =>
@@ -164,17 +166,22 @@ export async function copyMeal(
     select: { name: true, kcal: true, proteinG: true },
   });
   if (rows.length === 0) return 0;
+  // 대상 끼니가 비어 있을 때만 — 탭 두 개·재전송으로 두 번 와도 한 번만 들어가게(확인과 넣기를 한 트랜잭션에서,
+  // 이 DB의 대화형 트랜잭션은 하나씩 돈다).
   // 넣은 순서 유지 — 같은 밀리초에 들어가 createdAt이 같아지지 않게 1ms씩 벌린다.
   const now = Date.now();
-  await prisma.mealEntry.createMany({
-    data: rows.map((r, i) => ({
-      ...r,
-      date: toDate,
-      meal,
-      createdAt: new Date(now + i),
-    })),
+  return prisma.$transaction(async (tx) => {
+    if (await tx.mealEntry.count({ where: { date: toDate, meal } })) return 0;
+    await tx.mealEntry.createMany({
+      data: rows.map((r, i) => ({
+        ...r,
+        date: toDate,
+        meal,
+        createdAt: new Date(now + i),
+      })),
+    });
+    return rows.length;
   });
-  return rows.length;
 }
 
 // 달력 칸(일요일 시작): 앞뒤 빈칸(null)을 포함해 7의 배수, 날짜 칸은 YYYY-MM-DD.

@@ -8,6 +8,8 @@ import {
   applyReaction,
   appendLoaded,
   applyMoreReplies,
+  keepLoadedReplies,
+  unpinIfLoaded,
 } from "./merge";
 
 function node(id: string, replies: CommentNode[] = []): CommentNode {
@@ -228,5 +230,68 @@ describe("큰 스레드 답글 — 전체 수·더 보기", () => {
     const r = applyDeleted([top], 1, "a");
     expect(r.items[0].deleted).toBe(true);
     expect(r.total).toBe(1);
+  });
+});
+
+describe("답글 나눠 받기 보완", () => {
+  const at = (id: string, sec: number) => ({
+    ...node(id),
+    createdAt: new Date(Date.UTC(2030, 0, 1, 0, 0, sec)).toISOString(),
+  });
+
+  test("고정 스레드가 목록에 이미 있으면 답글·커서를 목록 쪽에 합치고 고정을 푼다", () => {
+    const listed = {
+      ...node("a", [at("r1", 1)]),
+      replyCount: 60,
+      replyCursor: "c1",
+    };
+    const pinned = {
+      ...node("a", [at("r1", 1), at("r55", 55)]),
+      replyCount: 60,
+      replyCursor: "c55",
+    };
+    const r = unpinIfLoaded({ items: [listed], total: 1, pinned: [pinned] });
+    expect(r.pinned).toEqual([]);
+    expect(r.items[0].replies.map((c) => c.id)).toEqual(["r1", "r55"]);
+    expect(r.items[0].replyCursor).toBe("c55");
+  });
+
+  test("재동기화가 더 보기로 펼쳐 둔 뒤쪽 답글을 접지 않음(새 묶음 안에서 빠진 답글은 지워진 것)", () => {
+    const prev = [
+      {
+        ...node("a", [at("r1", 1), at("r2", 2), at("r3", 3), at("r4", 4)]),
+        replyCount: 5,
+        replyCursor: "c4",
+      },
+    ];
+    // 다시 받은 앞 묶음: r2가 그새 지워짐, 앞 묶음은 r3까지
+    const next = [
+      {
+        ...node("a", [at("r1", 1), at("r3", 3)]),
+        replyCount: 4,
+        replyCursor: "c3",
+      },
+    ];
+    const r = keepLoadedReplies(next, prev);
+    expect(r[0].replies.map((c) => c.id)).toEqual(["r1", "r3", "r4"]);
+    expect(r[0].replyCursor).toBe("c4"); // 더 뒤까지 받아 둔 쪽
+    expect(r[0].replyCount).toBe(4); // 수는 서버 값
+  });
+
+  test("화면에 없는 답글이 지워져도(부모 id가 함께 오면) 전체 답글 수를 줄임", () => {
+    const top = {
+      ...node("a", [at("r1", 1)]),
+      replyCount: 60,
+      replyCursor: "c1",
+    };
+    const r = applyDeleted([top], 1, "r59", "a");
+    expect(r.items[0].replyCount).toBe(59);
+    expect(r.items[0].replies.map((c) => c.id)).toEqual(["r1"]);
+  });
+
+  test("더 받은 답글 정렬은 서버와 같이 (시각, id)", () => {
+    const top = { ...node("a", [at("b", 1)]), replyCount: 2, replyCursor: "c" };
+    const r = applyMoreReplies([top], 1, "a", [at("a2", 1)], null);
+    expect(r.items[0].replies.map((c) => c.id)).toEqual(["a2", "b"]);
   });
 });

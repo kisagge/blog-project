@@ -195,6 +195,30 @@ describe("CommentSection 링크로 연 댓글(첫 페이지 밖)", () => {
     expect(document.querySelectorAll("#comment-old")).toHaveLength(1);
   });
 
+  test("목록에 이미 있는 스레드의 뒤쪽 답글 링크: 두 번 그리지 않고 목록 쪽 스레드에 그 답글까지 합침", async () => {
+    // 목록엔 앞 답글(r1)만 받은 스레드, 링크 스레드엔 뒤쪽 답글(r60)까지
+    renderPinned(
+      [
+        node("old", {
+          replies: [node("r1")],
+          replyCount: 60,
+          replyCursor: "c1",
+        }),
+      ],
+      node("old", {
+        replies: [node("r1"), node("r60")],
+        replyCount: 60,
+        replyCursor: "c60",
+      }),
+    );
+    expect(screen.queryByRole("region", { name: "링크로 연 댓글" })).toBeNull();
+    expect(document.querySelectorAll("#comment-old")).toHaveLength(1);
+    expect(document.querySelectorAll("#comment-r60")).toHaveLength(1); // 펼쳐져 보임
+    // 실시간 이벤트가 와도 읽던 답글이 사라지지 않음
+    emit({ kind: "likeCount", id: "r1", count: 3 });
+    expect(document.getElementById("comment-r60")).not.toBeNull();
+  });
+
   test("실시간: 고정된 스레드의 새 답글·수정은 반영, 새 상위 댓글은 목록에만", () => {
     renderPinned([node("a")], node("old"));
     emit({ kind: "created", parentId: "old", node: node("r9") });

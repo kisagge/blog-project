@@ -2,7 +2,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { PRIMARY_BTN } from "@/lib/ui";
 import type { FormState } from "@/lib/form-state";
-import { AMOUNTS, scaleFood, type Meal } from "@/lib/meal-labels";
+import { AMOUNTS, MEAL_LABEL, scaleFood, type Meal } from "@/lib/meal-labels";
 import { addMealAction, searchFoodsAction } from "./actions";
 import MealFields, { type MealFieldValues } from "./meal-fields";
 
@@ -41,10 +41,15 @@ export default function MealForm({
   const [amount, setAmount] = useState(1);
 
   // 저장되면 입력칸을 비우고(끼니는 그대로 — 같은 끼니를 이어 적는 경우가 많다) 이름 칸으로.
+  // 결과 안내는 무엇을 넣었는지까지 — 매번 같은 "추가했습니다"면 두 번째부터 화면 읽기 프로그램이 다시 읽지 않는다.
+  const [announce, setAnnounce] = useState("");
   const [lastState, setLastState] = useState(state);
   if (state !== lastState) {
     setLastState(state);
     if (state?.done) {
+      setAnnounce(
+        `${MEAL_LABEL[values.meal]}에 추가했습니다: ‘${values.name.trim()}’`,
+      );
       setValues(empty(values.meal));
       setFoods([]);
       setBase(null);
@@ -204,7 +209,7 @@ export default function MealForm({
         </p>
       )}
       <p role="status" className="sr-only">
-        {state?.done ? "추가했습니다." : ""}
+        {announce}
       </p>
       <button
         type="submit"

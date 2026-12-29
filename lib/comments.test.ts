@@ -512,3 +512,30 @@ describe("큰 스레드의 답글은 나눠서", () => {
     expect(pinned!.replyCursor).toBeTruthy(); // 그 뒤 답글은 더 보기로
   });
 });
+
+describe("답글 삭제 결과", () => {
+  test("deleteComment은 부모 id를 돌려준다(상위 댓글이면 null)", async () => {
+    const f = await prisma.feed.create({
+      data: {
+        slug: "del-parent",
+        title: "D",
+        content: "c",
+        visibility: "public",
+      },
+    });
+    const top = await prisma.comment.create({
+      data: { feedId: f.id, userId: alice, content: "상위" },
+    });
+    const reply = await prisma.comment.create({
+      data: { feedId: f.id, userId: bob, parentId: top.id, content: "답" },
+    });
+    expect(await m.deleteComment(reply.id, bob)).toEqual({
+      ok: true,
+      parentId: top.id,
+    });
+    expect(await m.deleteComment(top.id, alice)).toEqual({
+      ok: true,
+      parentId: null,
+    });
+  });
+});

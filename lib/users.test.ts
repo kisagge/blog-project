@@ -705,6 +705,22 @@ describe("거절된 신청 되돌리기", () => {
     const two = await m.listUsersByStatus("rejected", 2);
     expect(two.map((r) => r.nickname)).toEqual(["제한거절2", "제한거절1"]);
   });
+
+  test("거절 목록은 거절한 순(최근 거절이 위) — 오래전 가입자를 방금 거절해도 목록 밖으로 밀리지 않게", async () => {
+    const prisma = (await import("@/lib/prisma")).prisma;
+    await prisma.user.create({
+      data: {
+        email: "old-signup@x.com",
+        nickname: "옛가입방금거절",
+        passwordHash: "-",
+        status: "rejected",
+        createdAt: new Date(Date.UTC(2020, 0, 1)),
+        rejectedAt: new Date(Date.UTC(2031, 0, 1)),
+      },
+    });
+    const [first] = await m.listUsersByStatus("rejected", 1);
+    expect(first.nickname).toBe("옛가입방금거절");
+  });
 });
 
 describe("관리자 상태 전환은 지금 상태가 맞을 때만", () => {

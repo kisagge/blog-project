@@ -142,4 +142,10 @@ describe("식단 액션(관리자 전용)", () => {
     await deleteWeightAction("2026-02-30x");
     expect(deleteWeight).not.toHaveBeenCalled();
   });
+
+  test("기록 삭제: 틀린 날짜는 무시(갱신 경로에 아무 값이나 넣지 않게)", async () => {
+    await deleteMealAction("e1", "../etc");
+    expect(deleteMeal).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
 });

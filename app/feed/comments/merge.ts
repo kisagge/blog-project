@@ -155,6 +155,7 @@ export function applyDeleted(
   items: CommentNode[],
   total: number,
   id: string,
+  parentId?: string | null, // 삭제 이벤트가 함께 실어 옴 — 화면에 아직 안 받은 답글이 지워진 경우용
 ): Tree {
   const top = items.find((t) => t.id === id);
   if (top) {
@@ -180,7 +181,72 @@ export function applyDeleted(
     );
     return { items: next, total };
   }
+  // 화면에 안 받은 답글(큰 스레드의 뒤쪽)이 지워짐 → 그 부모의 전체 답글 수만 줄인다
+  if (parentId && items.some((t) => t.id === parentId)) {
+    const next = items.map((t) =>
+      t.id === parentId && (t.replyCount ?? 0) > t.replies.length
+        ? { ...t, replyCount: (t.replyCount ?? 0) - 1 }
+        : t,
+    );
+    return { items: next, total };
+  }
   return { items, total };
+}
+
+// 답글 순서는 서버와 같이 (시각, id) — id는 바이트 순(SQLite 문자열 비교)이라 localeCompare가 아닌 비교 연산.
+const byTimeThenId = (a: CommentNode, b: CommentNode) =>
+  a.createdAt < b.createdAt
+    ? -1
+    : a.createdAt > b.createdAt
+      ? 1
+      : a.id < b.id
+        ? -1
+        : a.id > b.id
+          ? 1
+          : 0;
+
+// 같은 스레드의 두 사본(목록·고정, 또는 재동기화 전후)을 합친다: 답글은 겹침 없이 시간순, 커서는 더 뒤까지 받은 쪽.
+// dropBefore: 이 시각까지의 답글은 base(새로 받은 쪽)를 그대로 믿는다 — 그 범위에서 base에 없는 답글은 지워진 것.
+function mergeThread(
+  base: CommentNode,
+  extra: CommentNode,
+  dropBefore?: string,
+): CommentNode {
+  const have = new Set(base.replies.map((r) => r.id));
+  const added = extra.replies.filter(
+    (r) => !have.has(r.id) && (!dropBefore || r.createdAt > dropBefore),
+  );
+  if (added.length === 0) return base;
+  const replies = [...base.replies, ...added].sort(byTimeThenId);
+  const extraFurther =
+    extra.replies.length > 0 &&
+    (base.replies.length === 0 ||
+      byTimeThenId(
+        extra.replies[extra.replies.length - 1],
+        base.replies[base.replies.length - 1],
+      ) > 0);
+  return {
+    ...base,
+    replies,
+    replyCursor: extraFurther ? (extra.replyCursor ?? null) : base.replyCursor,
+  };
+}
+
+// 재동기화(다시 받은 앞 묶음)가 "답글 더 보기"로 펼쳐 둔 뒤쪽 답글을 접지 않게 이전 것을 이어 붙인다.
+// 다시 받은 묶음 범위 안에서 빠진 답글은 그새 지워진 것이라 버린다. 답글 수는 서버 값.
+export function keepLoadedReplies(
+  next: CommentNode[],
+  prev: CommentNode[],
+): CommentNode[] {
+  const before = new Map(prev.map((t) => [t.id, t]));
+  return next.map((t) => {
+    const old = before.get(t.id);
+    if (!old || old.replies.length <= t.replies.length) return t;
+    const lastNew = t.replies[t.replies.length - 1]?.createdAt;
+    // 새 묶음이 전부(커서 없음)면 이전 답글을 붙일 이유가 없다 — 빠진 건 지워진 것
+    if (!t.replyCursor) return t;
+    return mergeThread(t, old, lastNew);
+  });
 }
 
 // ── 링크로 연 댓글(목록 밖 스레드) ──
@@ -189,9 +255,16 @@ export function applyDeleted(
 // 같은 요소 id 방지.
 export type PinnedTree = Tree & { pinned: CommentNode[] };
 
+// 고정 스레드가 목록에 있으면(더보기·재동기화로 들어왔거나, 처음부터 목록에 있던 스레드의 뒤쪽 답글 링크)
+// 고정 사본이 받아 둔 답글·커서를 목록 쪽에 합친 뒤 고정을 푼다 — 그냥 풀면 링크로 연 뒤쪽 답글이 사라졌다.
 export function unpinIfLoaded(t: PinnedTree): PinnedTree {
   const root = t.pinned[0];
-  return root && exists(t.items, root.id) ? { ...t, pinned: [] } : t;
+  if (!root || !exists(t.items, root.id)) return t;
+  return {
+    ...t,
+    items: t.items.map((i) => (i.id === root.id ? mergeThread(i, root) : i)),
+    pinned: [],
+  };
 }
 
 export function applyBoth(
@@ -222,7 +295,7 @@ export function applyMoreReplies(
     const replies = [
       ...t.replies,
       ...nodes.filter((n) => !have.has(n.id)),
-    ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    ].sort(byTimeThenId);
     return { ...t, replies, replyCursor: cursor };
   });
   return found ? { items: next, total } : { items, total };

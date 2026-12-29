@@ -25,6 +25,13 @@ export default function WeightForm({
     setValue(kg === null ? "" : String(kg));
   }
   const error = state?.errors?.kg?.[0];
+  // 결과 안내(저장한 값·지움) — 같은 문구 반복이면 다시 읽히지 않아 값을 넣는다.
+  const [announce, setAnnounce] = useState("");
+  const [lastState, setLastState] = useState(state);
+  if (state !== lastState) {
+    setLastState(state);
+    if (state?.done) setAnnounce(`체중 ${Number(value)}kg을 저장했습니다.`);
+  }
 
   return (
     <form action={action} className="flex flex-col gap-1">
@@ -57,6 +64,7 @@ export default function WeightForm({
             onClick={() =>
               startDelete(async () => {
                 await deleteWeightAction(date);
+                setAnnounce("체중 기록을 지웠습니다.");
                 document.getElementById("weight-kg")?.focus();
               })
             }
@@ -76,7 +84,7 @@ export default function WeightForm({
         </p>
       )}
       <p role="status" className="sr-only">
-        {state?.done ? "체중을 저장했습니다." : ""}
+        {announce}
       </p>
     </form>
   );
