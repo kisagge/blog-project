@@ -2,6 +2,17 @@
 
 이 프로젝트의 주요 변경을 기록합니다. 형식은 [Keep a Changelog](https://keepachangelog.com/ko/)를 따르며, 버전은 [유의적 버전](https://semver.org/lang/ko/)(pre-1.0: feat=minor, fix/chore=patch)을 사용합니다. 세부 커밋 이력은 git 로그를 참고하세요. 0.55.0 이후 항목의 링크는 해당 변경의 PR입니다.
 
+## [0.147.1] - 2026-12-29
+
+### Removed
+
+- **옛 예약 발행 보조 경로**: 수동 cron 엔드포인트(`/api/cron/publish-scheduled`)·워크플로(`publish-scheduled.yml`)·서버 스크립트와 `CRON_SECRET` 설정. 정시 발행은 앱 안 스케줄러가, 즉시 게시는 관리자 화면의 "지금 게시"가 맡아 쓰이지 않던 경로(서버 `.env`의 `CRON_SECRET` 줄은 지워도 됨)
+- 쓰지 않는 함수(`saveImage`, `kstStartOfTodayUtc`), 이제 필요 없는 의존성 덮어쓰기(minimatch — typescript-eslint가 11을 요구), 기본값이 된 `next dev --turbopack` 옵션
+
+### Changed
+
+- 관리자 회원 상세의 글 목록 함수 이름을 `listMemberPostsForAdmin`으로(공개 프로필용 `listMemberPosts`와 이름이 겹쳤음)
+
 ## [0.147.0] - 2026-12-28
 
 ### Added

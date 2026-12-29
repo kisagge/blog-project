@@ -85,13 +85,6 @@ export async function writeImage(img: PreparedImage): Promise<{ url: string }> {
   return { url: `/uploads/${name}${q}` };
 }
 
-// 업로드 이미지 저장 공용 로직(인증 없음 — 호출부가 각자 가드).
-export async function saveImage(file: unknown): Promise<UploadResult> {
-  const img = await prepareImage(file);
-  if ("error" in img) return img;
-  return writeImage(img);
-}
-
 // `/uploads/<uuid>.<ext>[?…]` → 디스크 파일명(<uuid>.<ext>). 그 외 형태는 null(경로 조작 차단).
 export function uploadNameFromUrl(url: string): string | null {
   return UPLOAD_URL_RE.exec(url)?.[1] ?? null;

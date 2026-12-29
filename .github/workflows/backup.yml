@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 env:
-  DEPLOY_DIR: /srv/byjang # 서버 앱 디렉터리(deploy·publish-scheduled 워크플로와 동일)
+  DEPLOY_DIR: /srv/byjang # 서버 앱 디렉터리(deploy 워크플로와 동일)
 
 jobs:
   backup:

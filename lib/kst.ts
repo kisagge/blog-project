@@ -41,15 +41,6 @@ export function kstDayOfMonth(d: Date): number {
   return toKst(d).getUTCDate();
 }
 
-// KST 기준 오늘 0시를 UTC Date로(범위 비교 경계).
-export function kstStartOfTodayUtc(): Date {
-  const kst = toKst(new Date());
-  return new Date(
-    Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth(), kst.getUTCDate()) -
-      KST_OFFSET_MS,
-  );
-}
-
 type DateInput = Date | string | number;
 
 // KST 날짜(표시용, date-only). 예: "2026. 6. 18."

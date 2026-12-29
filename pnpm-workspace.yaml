@@ -3,11 +3,7 @@ onlyBuiltDependencies:
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
-# minimatch <11 DoS(GHSA-g3hv-75wg-m249, dev 전용 경로). 최신 typescript-eslint도 ^10을 요구해 범위 내 해결 불가 →
-# 해당 경로만 11로 강제. estree는 minimatch(path, pattern, { dot }) 호출만 사용(11에서 불변).
-# typescript-eslint가 minimatch 11+를 요구하게 되면 제거.
 overrides:
-  "@typescript-eslint/typescript-estree>minimatch": ^11.0.5
   # mysql2 <=3.24.6 SQL 주입(GHSA-f763-mv98-7rv9, NO_BACKSLASH_ESCAPES 모드). prisma 7.10.1이 3.24.4로 고정 —
   # 우리는 SQLite만 써서 런타임에 불리지 않지만 감사(CI)를 통과하도록 같은 3.x의 패치 버전으로. prisma가 3.25+를 받으면 제거.
   "prisma>mysql2": 3.25.0

@@ -112,12 +112,12 @@ describe("getMemberDetail", () => {
   });
 });
 
-describe("listMemberPosts / listMemberComments", () => {
+describe("listMemberPostsForAdmin / listMemberComments", () => {
   test("글: 초안·숨김 포함 최신순, 페이지 단위", async () => {
-    const page = await m.listMemberPosts(memberId, 1, 2);
+    const page = await m.listMemberPostsForAdmin(memberId, 1, 2);
     expect(page.total).toBe(3);
     expect(page.items).toHaveLength(2);
-    const all = (await m.listMemberPosts(memberId, 1)).items;
+    const all = (await m.listMemberPostsForAdmin(memberId, 1)).items;
     expect(all.map((f) => f.title).sort()).toEqual(
       ["게시한 글", "숨겨진 글", "임시저장 글"].sort(),
     );
@@ -134,7 +134,7 @@ describe("listMemberPosts / listMemberComments", () => {
       where: { feedId: posted.id },
     });
     const spy = vi.spyOn(prisma.comment, "groupBy");
-    const all = (await m.listMemberPosts(memberId, 1)).items;
+    const all = (await m.listMemberPostsForAdmin(memberId, 1)).items;
     expect(all.find((f) => f.id === posted.id)?._count.comments).toBe(expected);
     expect(spy).toHaveBeenCalledWith(
       expect.objectContaining({

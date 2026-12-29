@@ -5,7 +5,6 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@typescript-eslint/typescript-estree>minimatch': ^11.0.5
   prisma>mysql2: 3.25.0
   katex: ^0.19.1
   '@prisma/config>effect': ^3.22.1

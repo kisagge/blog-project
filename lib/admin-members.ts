@@ -66,8 +66,8 @@ export type MemberDetail = NonNullable<
   Awaited<ReturnType<typeof getMemberDetail>>
 >;
 
-// 회원의 글(임시저장·숨김 포함) 최신순.
-export async function listMemberPosts(
+// 관리자 회원 상세용: 회원의 글(임시저장·숨김 포함) 최신순. 공개 프로필용은 lib/member-posts의 listMemberPosts.
+export async function listMemberPostsForAdmin(
   userId: string,
   page: number,
   pageSize = ADMIN_PAGE_SIZE,
