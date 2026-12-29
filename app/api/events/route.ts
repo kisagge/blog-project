@@ -31,6 +31,6 @@ export async function GET(req: Request) {
       }
       return unsubs;
     },
-    { key: await clientIpKey() },
+    { key: await clientIpKey(), pool: "member" },
   );
 }

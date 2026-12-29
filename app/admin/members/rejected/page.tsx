@@ -6,15 +6,20 @@ import KstTime from "@/app/ui/kst-time";
 
 export const metadata = { title: "거절된 신청 · 관리자" };
 
+// 거절된 신청은 지워지지 않고 쌓인다 — 최근 것만 그리고 전체 건수를 함께 보여 준다.
+const SHOWN = 100;
+
 // 거절된 가입 신청(사유·거절일). 예전엔 거절하면 다시 볼 곳이 없어 실수로 거절한 신청을 되돌릴 수 없었다.
 // 신청자가 같은 이메일로 다시 신청해도 대기로 돌아온다(lib/users createPendingUser).
 export default async function RejectedMembersPage() {
   await verifySession(); // 레이아웃 가드는 페이지 렌더를 막지 못한다 — 데이터 조회 전에 직접(admin-guard.test)
-  const [rejected, pendingCount, memberCount] = await Promise.all([
-    listUsersByStatus("rejected"),
-    countUsersByStatus("pending"),
-    countUsersByStatus(["approved", "blocked"]),
-  ]);
+  const [rejected, rejectedCount, pendingCount, memberCount] =
+    await Promise.all([
+      listUsersByStatus("rejected", SHOWN),
+      countUsersByStatus("rejected"),
+      countUsersByStatus("pending"),
+      countUsersByStatus(["approved", "blocked"]),
+    ]);
 
   return (
     <section>
@@ -23,8 +28,14 @@ export default async function RejectedMembersPage() {
         active="rejected"
         pendingCount={pendingCount}
         memberCount={memberCount}
-        rejectedCount={rejected.length}
+        rejectedCount={rejectedCount}
       />
+      {rejectedCount > rejected.length && (
+        <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-300">
+          최근 {rejected.length}건만 보여 줍니다(전체{" "}
+          {rejectedCount.toLocaleString()}건).
+        </p>
+      )}
       {rejected.length === 0 ? (
         <p className="text-sm text-zinc-500">거절된 신청이 없습니다.</p>
       ) : (

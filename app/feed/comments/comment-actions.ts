@@ -14,6 +14,7 @@ import {
   deleteComment,
   editComment,
   getFeedComments,
+  getMoreReplies,
   COMMENT_PAGE_SIZE,
   type CommentNode,
   type CommentPage,
@@ -162,6 +163,23 @@ export async function loadMoreCommentsAction(
     skip: nonNegInt(skip),
     viewerUserId: actor?.userId,
   });
+}
+
+// 큰 스레드의 답글 더 보기(커서 뒤로 한 묶음). 글을 읽을 수 없으면 빈 결과.
+export async function loadMoreRepliesAction(
+  feedId: string,
+  parentId: string,
+  cursor: string,
+): Promise<{ nodes: CommentNode[]; cursor: string | null }> {
+  await guardPublicAccess();
+  const { actor, feed } = await readContext(feedId);
+  if (!feed) return { nodes: [], cursor: null };
+  return getMoreReplies(
+    feed.id,
+    String(parentId),
+    String(cursor),
+    actor?.userId,
+  );
 }
 
 // SSE 재접속 재동기화용: 현재 로드량(loaded)만큼 처음부터 다시 조회해 트리 교체.

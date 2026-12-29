@@ -17,11 +17,13 @@ import {
   appendLoaded,
   applyBoth,
   unpinIfLoaded,
+  applyMoreReplies,
   type PinnedTree,
 } from "./merge";
 import {
   deleteCommentAction,
   loadMoreCommentsAction,
+  loadMoreRepliesAction,
   resyncCommentsAction,
 } from "./comment-actions";
 
@@ -161,6 +163,17 @@ export default function CommentSection({
     focusAfterRender(reply.id);
   }
 
+  // 큰 스레드의 남은 답글 한 묶음(목록·고정 스레드 어느 쪽이든 그 부모에 끼움).
+  async function onLoadMoreReplies(parentId: string, cursor: string) {
+    const res = await loadMoreRepliesAction(feedId, parentId, cursor);
+    setTree((t) =>
+      applyBoth(t, (i, n) =>
+        applyMoreReplies(i, n, parentId, res.nodes, res.cursor),
+      ),
+    );
+    return res.nodes[0]?.id;
+  }
+
   function onEdited(id: string, content: string) {
     setTree((t) => applyBoth(t, (i, n) => applyEdited(i, n, id, content)));
   }
@@ -287,6 +300,7 @@ export default function CommentSection({
                   onRequestDelete={requestDelete}
                   onCreatedReply={onCreatedReply}
                   onEdited={onEdited}
+                  onLoadMoreReplies={onLoadMoreReplies}
                 />
               ))}
             </ul>
@@ -312,6 +326,7 @@ export default function CommentSection({
                 onRequestDelete={requestDelete}
                 onCreatedReply={onCreatedReply}
                 onEdited={onEdited}
+                onLoadMoreReplies={onLoadMoreReplies}
               />
             ))}
           </ul>

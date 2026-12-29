@@ -689,6 +689,22 @@ describe("거절된 신청 되돌리기", () => {
     ]);
     expect(await m.restoreRejectedUser(u.id)).toBe(false); // 이미 대기
   });
+
+  test("목록 개수 제한: take개까지 최신순(거절 신청은 지워지지 않고 쌓여 전부 그리지 않게)", async () => {
+    const prisma = (await import("@/lib/prisma")).prisma;
+    for (let i = 0; i < 3; i++)
+      await prisma.user.create({
+        data: {
+          email: `cap-reject-${i}@x.com`,
+          nickname: `제한거절${i}`,
+          passwordHash: "-",
+          status: "rejected",
+          createdAt: new Date(Date.UTC(2030, 0, 1 + i)),
+        },
+      });
+    const two = await m.listUsersByStatus("rejected", 2);
+    expect(two.map((r) => r.nickname)).toEqual(["제한거절2", "제한거절1"]);
+  });
 });
 
 describe("관리자 상태 전환은 지금 상태가 맞을 때만", () => {

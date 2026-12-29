@@ -18,6 +18,7 @@ vi.mock("@/lib/comments", () => ({
   deleteComment: vi.fn(async () => ({ ok: true })),
   editComment: vi.fn(async () => ({ ok: true, content: "수정" })),
   getFeedComments: vi.fn(async () => ({ items: [], total: 0 })),
+  getMoreReplies: vi.fn(async () => ({ nodes: [], cursor: null })),
 }));
 vi.mock("@/lib/likes", () => ({
   toggleLike: vi.fn(async () => ({ liked: true, count: 1 })),
@@ -59,6 +60,7 @@ import {
   deleteComment,
   editComment,
   getFeedComments,
+  getMoreReplies,
 } from "@/lib/comments";
 import { toggleLike, getLikeSummary } from "@/lib/likes";
 import { toggleCommentLike } from "@/lib/comment-likes";
@@ -128,6 +130,15 @@ describe("접근 게이트: 읽을 수 없는 글이면 아무것도 하지 않�
     });
     expect(getFeedComments).not.toHaveBeenCalled();
     expect(gf).toHaveBeenCalledWith("f", "anon");
+  });
+
+  test("답글 더 보기도 빈 결과", async () => {
+    actor.mockResolvedValue(null);
+    expect(await A.loadMoreRepliesAction("f", "top", "cur")).toEqual({
+      nodes: [],
+      cursor: null,
+    });
+    expect(getMoreReplies).not.toHaveBeenCalled();
   });
 
   test("좋아요·리액션 요약은 빈 값, 토글은 미호출", async () => {
@@ -225,6 +236,13 @@ describe("요청 제한·인자 정규화", () => {
       take: 200,
       viewerUserId: expect.any(String),
     });
+    await A.loadMoreRepliesAction("f", "top-1", "cur-1");
+    expect(getMoreReplies).toHaveBeenLastCalledWith(
+      "feed-db",
+      "top-1",
+      "cur-1",
+      expect.any(String),
+    );
     await A.loadMoreCommentsAction("f", "newest", -5);
     expect(getFeedComments).toHaveBeenLastCalledWith("feed-db", {
       sort: "newest",

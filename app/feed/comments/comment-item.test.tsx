@@ -175,3 +175,28 @@ describe("숨긴 회원의 댓글", () => {
     expect(screen.getByText("삭제된 댓글입니다.")).toBeInTheDocument();
   });
 });
+
+describe("큰 스레드 답글", () => {
+  test("펼치기 버튼은 전체 답글 수로, 남은 답글이 있으면 '답글 더 보기'가 커서로 더 부름", async () => {
+    const onLoadMoreReplies = vi.fn().mockResolvedValue(undefined);
+    renderItem(
+      {
+        replies: [node({ id: "r1", content: "첫 답글" })],
+        replyCount: 60,
+        replyCursor: "cur-1",
+      },
+      { onLoadMoreReplies },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "답글 60개 보기" }));
+    fireEvent.click(screen.getByRole("button", { name: "답글 더 보기" }));
+    await waitFor(() =>
+      expect(onLoadMoreReplies).toHaveBeenCalledWith("c1", "cur-1"),
+    );
+  });
+
+  test("다 받았으면(커서 없음) '답글 더 보기' 없음", () => {
+    renderItem({ replies: [node({ id: "r1" })], replyCount: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "답글 1개 보기" }));
+    expect(screen.queryByRole("button", { name: "답글 더 보기" })).toBeNull();
+  });
+});

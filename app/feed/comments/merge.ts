@@ -43,7 +43,12 @@ export function applyCreated(
   const next = items.map((t) => {
     if (t.id !== parentId) return t;
     inserted = true;
-    return { ...t, replies: [...t.replies, node] };
+    // 전체 답글 수도 함께(안 받은 답글이 있는 큰 스레드의 "답글 N개" 표시)
+    return {
+      ...t,
+      replies: [...t.replies, node],
+      replyCount: (t.replyCount ?? t.replies.length) + 1,
+    };
   });
   return inserted ? { items: next, total } : { items, total };
 }
@@ -153,7 +158,8 @@ export function applyDeleted(
 ): Tree {
   const top = items.find((t) => t.id === id);
   if (top) {
-    if (top.replies.length > 0) {
+    // 화면에 안 받은 답글만 있어도(큰 스레드) 답글이 있는 댓글 — 서버도 지우지 않고 "삭제된 댓글"로 둔다
+    if (top.replies.length > 0 || (top.replyCount ?? 0) > 0) {
       const next = items.map((t) =>
         t.id === id ? { ...t, deleted: true, content: "" } : t,
       );
@@ -165,7 +171,11 @@ export function applyDeleted(
   if (items.some((t) => t.replies.some((r) => r.id === id))) {
     const next = items.map((t) =>
       t.replies.some((r) => r.id === id)
-        ? { ...t, replies: t.replies.filter((r) => r.id !== id) }
+        ? {
+            ...t,
+            replies: t.replies.filter((r) => r.id !== id),
+            replyCount: Math.max((t.replyCount ?? t.replies.length) - 1, 0),
+          }
         : t,
     );
     return { items: next, total };
@@ -193,4 +203,27 @@ export function applyBoth(
   const nextPinned =
     pinned && t.pinned.length ? fn(t.pinned, 0).items : t.pinned;
   return unpinIfLoaded({ ...main, pinned: nextPinned });
+}
+
+// 답글 더 보기 결과를 그 스레드에 끼운다: 이미 있는 답글(실시간으로 먼저 들어온 것)은 건너뛰고 시간순으로,
+// 다음 커서로 교체. 부모가 없으면 그대로.
+export function applyMoreReplies(
+  items: CommentNode[],
+  total: number,
+  parentId: string,
+  nodes: CommentNode[],
+  cursor: string | null,
+): Tree {
+  let found = false;
+  const next = items.map((t) => {
+    if (t.id !== parentId) return t;
+    found = true;
+    const have = new Set(t.replies.map((r) => r.id));
+    const replies = [
+      ...t.replies,
+      ...nodes.filter((n) => !have.has(n.id)),
+    ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return { ...t, replies, replyCursor: cursor };
+  });
+  return found ? { items: next, total } : { items, total };
 }

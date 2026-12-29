@@ -161,6 +161,15 @@ describe("comments", () => {
       content: "답2",
       parentId: older.id,
     });
+    // 답글은 (시각, id) 순 — 같은 밀리초에 들어가면 id 순이 되므로 시각을 분명히 벌린다(전체 실행에서 실제로 겹쳤다).
+    for (const [content, at] of [
+      ["답1", new Date(2026, 0, 3)],
+      ["답2", new Date(2026, 0, 4)],
+    ] as const)
+      await prisma.comment.updateMany({
+        where: { feedId: f2.id, content },
+        data: { createdAt: at },
+      });
     await cl.toggleCommentLike(older.id, alice);
     await cl.toggleCommentLike(older.id, bob);
 
@@ -433,5 +442,73 @@ describe("프로필 댓글 더보기", () => {
       "댓글 24",
     ]);
     expect(second.hasMore).toBe(false);
+  });
+});
+
+describe("큰 스레드의 답글은 나눠서", () => {
+  // 답글 n개 달린 상위 댓글(시각을 1초씩 벌려 순서 고정).
+  async function threadWith(slug: string, n: number) {
+    const f = await prisma.feed.create({
+      data: { slug, title: slug, content: "c", visibility: "public" },
+    });
+    const top = await prisma.comment.create({
+      data: { feedId: f.id, userId: alice, content: "상위" },
+    });
+    const base = Date.UTC(2030, 0, 1);
+    await prisma.comment.createMany({
+      data: Array.from({ length: n }, (_, i) => ({
+        feedId: f.id,
+        userId: bob,
+        parentId: top.id,
+        content: `답글${i}`,
+        createdAt: new Date(base + i * 1000),
+      })),
+    });
+    return { feedId: f.id, topId: top.id };
+  }
+
+  test("처음엔 오래된 순으로 REPLY_PAGE_SIZE개 + 전체 수·이어 받을 커서, 커서로 나머지", async () => {
+    const n = m.REPLY_PAGE_SIZE + 7;
+    const t = await threadWith("big-thread", n);
+    const { items } = await m.getFeedComments(t.feedId);
+    const top = items[0];
+    expect(top.replies).toHaveLength(m.REPLY_PAGE_SIZE);
+    expect(top.replies[0].content).toBe("답글0");
+    expect(top.replyCount).toBe(n);
+    expect(top.replyCursor).toBeTruthy();
+    const more = await m.getMoreReplies(t.feedId, t.topId, top.replyCursor!);
+    expect(more.nodes.map((r) => r.content)).toEqual(
+      Array.from({ length: 7 }, (_, i) => `답글${m.REPLY_PAGE_SIZE + i}`),
+    );
+    expect(more.cursor).toBeNull(); // 다 받음
+    // 다른 글의 댓글·답글이 아닌 댓글로는 못 받음
+    expect(
+      (await m.getMoreReplies(feedId, t.topId, top.replyCursor!)).nodes,
+    ).toEqual([]);
+    expect(
+      (await m.getMoreReplies(t.feedId, t.topId, "망가진커서")).nodes,
+    ).toEqual([]);
+  });
+
+  test("답글이 적으면 커서 없음", async () => {
+    const t = await threadWith("small-thread", 3);
+    const top = (await m.getFeedComments(t.feedId)).items[0];
+    expect([top.replies.length, top.replyCount, top.replyCursor]).toEqual([
+      3,
+      3,
+      null,
+    ]);
+  });
+
+  test("댓글 링크가 가리키는 답글이 앞 묶음 밖이어도 그 답글까지 불러옴", async () => {
+    const n = m.REPLY_PAGE_SIZE + 20;
+    const t = await threadWith("linked-big", n);
+    const target = await prisma.comment.findFirstOrThrow({
+      where: { parentId: t.topId, content: `답글${m.REPLY_PAGE_SIZE + 10}` },
+    });
+    const pinned = await m.linkedCommentThread(t.feedId, [], target.id);
+    expect(pinned!.replies.some((r) => r.id === target.id)).toBe(true);
+    expect(pinned!.replyCount).toBe(n);
+    expect(pinned!.replyCursor).toBeTruthy(); // 그 뒤 답글은 더 보기로
   });
 });

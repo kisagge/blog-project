@@ -50,6 +50,7 @@ export async function GET(req: Request) {
     (send) => [subscribeFeed(feedId, (ev) => send(sseEvent(ev)))],
     {
       key: await clientIpKey(),
+      pool: "public", // 비로그인 독자도 여는 연결 — 회원 알림(member)과 전체 상한을 따로
       recheck: () => allowed(feedId, role),
       recheckMs: FEED_STREAM_RECHECK_MS,
     },
