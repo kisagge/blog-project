@@ -15,7 +15,7 @@ vi.mock("@/lib/feed-access", () => ({
 vi.mock("@/lib/comments", () => ({
   COMMENT_PAGE_SIZE: 25,
   addComment: vi.fn(async () => ({ ok: true, id: "c-new" })),
-  deleteComment: vi.fn(async () => ({ ok: true })),
+  deleteComment: vi.fn(async () => ({ ok: true, parentId: "top-1" })),
   editComment: vi.fn(async () => ({ ok: true, content: "수정" })),
   getFeedComments: vi.fn(async () => ({ items: [], total: 0 })),
   getMoreReplies: vi.fn(async () => ({ nodes: [], cursor: null })),
@@ -208,9 +208,11 @@ describe("클라이언트가 보낸 feedId·slug 대신 DB 값을 사용", () =>
       await A.deleteCommentAction("c1", "other-feed", "other-slug"),
     ).toEqual({ ok: true });
     expect(deleteComment).toHaveBeenCalled();
+    // 부모 id도 함께 — 화면에 아직 안 받은 답글이 지워져도 "답글 N개"를 줄이게
     expect(publishComment).toHaveBeenCalledWith("feed-db", {
       kind: "deleted",
       id: "c1",
+      parentId: "top-1",
     });
   });
 });

@@ -324,8 +324,14 @@ export default function CommentItem({
           disabled={loadingReplies}
           onClick={() =>
             startReplies(async () => {
-              const first = await onLoadMoreReplies(node.id, node.replyCursor!);
-              focusReplyId.current = first;
+              // 받은 게 없거나(남은 답글이 그새 지워짐) 실패하면 버튼이 사라지거나 그대로라 — 상위 댓글로 포커스
+              try {
+                focusReplyId.current =
+                  (await onLoadMoreReplies(node.id, node.replyCursor!)) ??
+                  node.id;
+              } catch {
+                focusReplyId.current = node.id;
+              }
             })
           }
           className="mt-2 ml-4 text-xs text-zinc-600 hover:text-zinc-900 disabled:opacity-50 dark:text-zinc-300 dark:hover:text-zinc-100"

@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import type { Prisma } from "@/app/generated/prisma/client";
+import { Prisma } from "@/app/generated/prisma/client";
 import { CommentSchema } from "@/lib/validation";
 import { getReactionSummaries } from "@/lib/comment-reactions";
 import type { ReactionSummary } from "@/lib/reactions";
@@ -112,7 +112,7 @@ export type CommentEvent =
   | { kind: "edited"; id: string; content: string }
   | { kind: "likeCount"; id: string; count: number }
   | { kind: "reaction"; id: string; emoji: string; count: number }
-  | { kind: "deleted"; id: string };
+  | { kind: "deleted"; id: string; parentId?: string | null };
 
 // 피드 채널(`feed:{id}`)이 나르는 이벤트 union — 댓글 이벤트 + 글(게시물) 좋아요 수 + 글 이모지 리액션.
 // 한 SSE 연결을 댓글 섹션·좋아요·리액션 버튼이 공유(feed-events-context.tsx)하며 kind로 분기.
@@ -270,19 +270,35 @@ async function buildTree(
       })
     : [];
   const countOf = new Map(counts.map((c) => [c.parentId!, c._count._all]));
-  // 답글 있는 스레드만 하나씩(스레드마다 앞에서 N개 — 한 쿼리로는 부모별 개수 제한이 안 된다).
-  const replyRows: NodeRow[] = [];
-  for (const id of topIds) {
-    if (!countOf.get(id)) continue;
-    replyRows.push(
-      ...(await prisma.comment.findMany({
-        where: { parentId: id },
-        orderBy: REPLY_ORDER,
-        take: Math.max(replyTake[id] ?? 0, REPLY_PAGE_SIZE),
-        select: NODE_SELECT,
-      })),
-    );
+  // 스레드마다 앞에서 N+1개(하나 더 — 남은 답글이 있는지 판정, 전체 수와 비교하면 그사이 달린 답글에 어긋남)를
+  // 윈도 함수 한 번으로. 예전엔 스레드마다 쿼리를 차례로 돌렸다(답글 681개 글에서 쿼리 71개 → 23개, 실측).
+  const threads = topIds.filter((id) => countOf.get(id));
+  const takeOf = (id: string) => Math.max(replyTake[id] ?? 0, REPLY_PAGE_SIZE);
+  const maxTake = Math.max(0, ...threads.map(takeOf));
+  const picked = threads.length
+    ? await prisma.$queryRaw<
+        { id: string; parentId: string; rn: bigint | number }[]
+      >`
+        SELECT id, parentId, rn FROM (
+          SELECT id, parentId, ROW_NUMBER() OVER (
+            PARTITION BY parentId ORDER BY createdAt, id
+          ) AS rn
+          FROM "Comment" WHERE parentId IN (${Prisma.join(threads)})
+        ) WHERE rn <= ${maxTake + 1}`
+    : [];
+  const keep = new Set<string>();
+  const hasMore = new Set<string>();
+  for (const p of picked) {
+    if (Number(p.rn) <= takeOf(p.parentId)) keep.add(p.id);
+    else if (Number(p.rn) === takeOf(p.parentId) + 1) hasMore.add(p.parentId);
   }
+  const replyRows = keep.size
+    ? await prisma.comment.findMany({
+        where: { id: { in: [...keep] } },
+        orderBy: REPLY_ORDER,
+        select: NODE_SELECT,
+      })
+    : [];
 
   const [tops, replies] = await Promise.all([
     decorate(topRows, viewerUserId),
@@ -291,12 +307,12 @@ async function buildTree(
   const byId = new Map(tops.map((n) => [n.id, n]));
   replyRows.forEach((r, i) => byId.get(r.parentId!)?.replies.push(replies[i]));
   return tops.map((t) => {
-    const count = countOf.get(t.id) ?? 0;
     const last = replyRows.findLast((r) => r.parentId === t.id);
     return {
       ...t,
-      replyCount: count,
-      replyCursor: last && t.replies.length < count ? encodeCursor(last) : null,
+      // 표시용 전체 수 — 그사이 달린 답글로 받은 수보다 작아지지 않게
+      replyCount: Math.max(countOf.get(t.id) ?? 0, t.replies.length),
+      replyCursor: last && hasMore.has(t.id) ? encodeCursor(last) : null,
     };
   });
 }
@@ -383,7 +399,9 @@ export async function linkedCommentThread(
   );
 }
 
-type DelResult = { ok: true } | { ok: false; error: string };
+// parentId: 지운 댓글의 부모(답글이면) — 실시간 삭제 이벤트가 큰 스레드의 답글 수를 맞추게.
+type DelResult =
+  { ok: true; parentId: string | null } | { ok: false; error: string };
 
 export async function deleteComment(
   id: string,
@@ -392,7 +410,7 @@ export async function deleteComment(
 ): Promise<DelResult> {
   const c = await prisma.comment.findUnique({
     where: { id },
-    select: { userId: true },
+    select: { userId: true, parentId: true },
   });
   if (!c) return { ok: false, error: "댓글을 찾을 수 없습니다." };
   if (!isAdmin && c.userId !== actorUserId)
@@ -411,7 +429,7 @@ export async function deleteComment(
     });
   // 지워진(또는 삭제 표시된) 댓글의 대기 신고는 처리할 수 없으니 닫는다 — 관리자 배지가 틀리지 않게.
   await closeReportsFor("comment", [id]);
-  return { ok: true };
+  return { ok: true, parentId: c.parentId };
 }
 
 type EditResult = { ok: true; content: string } | { ok: false; error: string };

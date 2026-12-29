@@ -22,6 +22,12 @@ export default function WeightChart({
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   const [active, setActive] = useState<number | null>(null);
+  // 화면 읽기 안내는 키보드로 옮길 때만 — 마우스를 움직일 때마다 바꾸면 안내가 쏟아진다.
+  const [announced, setAnnounced] = useState<number | null>(null);
+  const moveTo = (i: number | null) => {
+    setActive(i);
+    setAnnounced(i);
+  };
 
   // 칸 너비에 맞춰 다시 그린다(viewBox로 늘리면 글자·점이 같이 작아져 휴대폰에서 안 보임).
   useEffect(() => {
@@ -62,12 +68,35 @@ export default function WeightChart({
 
   return (
     <div className="flex flex-col gap-2">
-      <div ref={box} className="relative">
+      {/* 키보드·이름은 묶음(group)이 맡고 그림은 장식 — img 역할 안의 요소는 조작 대상이 될 수 없다 */}
+      <div
+        ref={box}
+        role="group"
+        aria-label={name}
+        aria-describedby="weight-chart-hint"
+        tabIndex={0}
+        className="relative w-fit max-w-full rounded"
+        onFocus={() => moveTo(points.length - 1)}
+        onBlur={() => moveTo(null)}
+        onKeyDown={(e) => {
+          const i = active ?? points.length - 1;
+          const next =
+            e.key === "ArrowLeft"
+              ? Math.max(0, i - 1)
+              : e.key === "ArrowRight"
+                ? Math.min(points.length - 1, i + 1)
+                : e.key === "Home"
+                  ? 0
+                  : e.key === "End"
+                    ? points.length - 1
+                    : null;
+          if (next === null) return;
+          e.preventDefault();
+          moveTo(next);
+        }}
+      >
         <svg
-          role="img"
-          aria-label={name}
-          aria-describedby="weight-chart-hint"
-          tabIndex={0}
+          aria-hidden="true"
           width={width}
           height={H}
           className="block max-w-full touch-pan-y text-zinc-800 dark:text-zinc-100"
@@ -76,24 +105,6 @@ export default function WeightChart({
             setActive(nearest(e.clientX - r.left));
           }}
           onPointerLeave={() => setActive(null)}
-          onFocus={() => setActive(points.length - 1)}
-          onBlur={() => setActive(null)}
-          onKeyDown={(e) => {
-            const i = active ?? points.length - 1;
-            const next =
-              e.key === "ArrowLeft"
-                ? Math.max(0, i - 1)
-                : e.key === "ArrowRight"
-                  ? Math.min(points.length - 1, i + 1)
-                  : e.key === "Home"
-                    ? 0
-                    : e.key === "End"
-                      ? points.length - 1
-                      : null;
-            if (next === null) return;
-            e.preventDefault();
-            setActive(next);
-          }}
         >
           {/* 눈금선(1px, 옅게)과 kg 눈금 */}
           {ticks.map((t) => (
@@ -172,11 +183,16 @@ export default function WeightChart({
           </div>
         )}
       </div>
-      <p id="weight-chart-hint" className="sr-only">
-        ←/→ 키로 날짜를 옮기며 값을 들을 수 있습니다.
+      <p
+        id="weight-chart-hint"
+        className="text-xs text-zinc-600 dark:text-zinc-300"
+      >
+        그래프에 포커스한 뒤 ←/→ 키로 날짜별 값을 볼 수 있습니다.
       </p>
       <p role="status" className="sr-only">
-        {cur ? `${label(cur.date)} ${cur.kg}kg` : ""}
+        {announced === null
+          ? ""
+          : `${label(points[announced].date)} ${points[announced].kg}kg`}
       </p>
       <details className="text-sm">
         <summary className="w-fit text-zinc-600 dark:text-zinc-300">

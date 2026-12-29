@@ -200,3 +200,16 @@ describe("큰 스레드 답글", () => {
     expect(screen.queryByRole("button", { name: "답글 더 보기" })).toBeNull();
   });
 });
+
+describe("답글 더 보기 결과가 비었을 때", () => {
+  test("남은 답글이 그새 지워져 받은 게 없으면 그 상위 댓글로 포커스(버튼이 사라져도 자리를 잃지 않게)", async () => {
+    const onLoadMoreReplies = vi.fn().mockResolvedValue(undefined);
+    renderItem(
+      { replies: [node({ id: "r1" })], replyCount: 60, replyCursor: "cur-1" },
+      { onLoadMoreReplies },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "답글 60개 보기" }));
+    fireEvent.click(screen.getByRole("button", { name: "답글 더 보기" }));
+    await waitFor(() => expect(document.activeElement?.id).toBe("comment-c1"));
+  });
+});

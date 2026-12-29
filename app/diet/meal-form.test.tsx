@@ -74,3 +74,25 @@ describe("음식 추가 — 자주 먹는 음식·양 배수", () => {
     expect(screen.queryByRole("list", { name: "자주 먹는 음식" })).toBeNull();
   });
 });
+
+describe("추가 결과 안내", () => {
+  test("추가하면 끼니·음식 이름을 넣어 안내(같은 문구 반복으로 안 읽히는 일 없게)", async () => {
+    const { waitFor } = await import("@testing-library/react");
+    render(
+      <MealForm
+        date="2026-12-28"
+        defaultMeal="lunch"
+        frequentFoods={frequent}
+      />,
+    );
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /닭가슴살 100g/ })[0],
+    );
+    fireEvent.click(screen.getByRole("button", { name: "추가" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "점심에 추가했습니다: ‘닭가슴살 100g’",
+      ),
+    );
+  });
+});

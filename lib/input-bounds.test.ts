@@ -83,7 +83,10 @@ describe("댓글 삭제 중 들어온 답글", () => {
         });
         return row;
       }) as never);
-    expect(await comments.deleteComment(parent.id, user)).toEqual({ ok: true });
+    expect(await comments.deleteComment(parent.id, user)).toEqual({
+      ok: true,
+      parentId: null,
+    });
     spy.mockRestore();
     expect(await prisma.comment.count({ where: { parentId: parent.id } })).toBe(
       1,
@@ -97,7 +100,10 @@ describe("댓글 삭제 중 들어온 답글", () => {
   test("답글이 없으면 그대로 완전 삭제", async () => {
     const feed = await makeFeed(prisma);
     const solo = await makeComment(prisma, feed.id, user, { content: "혼자" });
-    expect(await comments.deleteComment(solo.id, user)).toEqual({ ok: true });
+    expect(await comments.deleteComment(solo.id, user)).toEqual({
+      ok: true,
+      parentId: null,
+    });
     expect(
       await prisma.comment.findUnique({ where: { id: solo.id } }),
     ).toBeNull();

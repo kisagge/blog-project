@@ -18,6 +18,7 @@ import {
   applyBoth,
   unpinIfLoaded,
   applyMoreReplies,
+  keepLoadedReplies,
   type PinnedTree,
 } from "./merge";
 import {
@@ -63,11 +64,14 @@ export default function CommentSection({
   blockedUserIds?: string[]; // 뷰어와 차단 관계인 회원 — 그 댓글엔 답글 버튼 없음
 }) {
   // items + total + 고정 스레드를 한 상태로 묶어 merge 헬퍼(낙관적·SSE 공용)가 원자적으로 갱신.
-  const [tree, setTree] = useState<PinnedTree>({
-    items: initialItems,
-    total: initialTotal,
-    pinned: initialPinned ? [initialPinned] : [],
-  });
+  // 처음부터 목록에 있는 스레드의 링크 사본이면 합쳐서 한 번만 그린다(같은 요소 id 중복 방지).
+  const [tree, setTree] = useState<PinnedTree>(() =>
+    unpinIfLoaded({
+      items: initialItems,
+      total: initialTotal,
+      pinned: initialPinned ? [initialPinned] : [],
+    }),
+  );
   const { items, total, pinned } = tree;
   const [highlightId, setHighlightId] = useState<string | null>(null);
   const [loadingMore, startMore] = useTransition();
@@ -114,7 +118,8 @@ export default function CommentSection({
       void resyncCommentsAction(feedId, sort, items.length).then((page) =>
         setTree((t) =>
           unpinIfLoaded({
-            items: page.items,
+            // 다시 받은 앞 묶음에 "답글 더 보기"로 펼쳐 둔 뒤쪽 답글을 이어 붙인다(약 10분마다 재연결)
+            items: keepLoadedReplies(page.items, t.items),
             total: page.total,
             pinned: t.pinned,
           }),
@@ -140,7 +145,7 @@ export default function CommentSection({
         return applyBoth(t, (i, n) =>
           applyReaction(i, n, ev.id, ev.emoji, ev.count),
         );
-      return applyBoth(t, (i, n) => applyDeleted(i, n, ev.id));
+      return applyBoth(t, (i, n) => applyDeleted(i, n, ev.id, ev.parentId));
     });
   });
 

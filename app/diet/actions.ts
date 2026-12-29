@@ -69,6 +69,7 @@ export async function updateMealAction(
 
 export async function deleteMealAction(id: string, date: string) {
   await verifySession();
+  if (!isMealDate(date)) return; // 갱신 경로에 아무 값이나 넣지 않게
   await deleteMeal(id);
   revalidateDay(date);
 }

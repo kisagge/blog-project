@@ -11,10 +11,12 @@ const points = [
 describe("체중 추이 그래프", () => {
   test("그래프 이름에 기간·요약, 점마다 표시, 표로도 볼 수 있음", () => {
     render(<WeightChart points={points} from="2026-11-29" to="2026-12-28" />);
-    const img = screen.getByRole("img", {
+    const chart = screen.getByRole("group", {
       name: "최근 30일 체중: 73.5kg에서 72.3kg, 최저 72.3kg · 최고 73.5kg",
     });
-    expect(img.querySelectorAll("circle[data-point]")).toHaveLength(3);
+    expect(chart.querySelectorAll("circle[data-point]")).toHaveLength(3);
+    // 키 안내는 화면에도 보이게(시각 키보드 사용자)
+    expect(screen.getByText(/←\/→/)).not.toHaveClass("sr-only");
     const table = screen.getByRole("table", { name: "날짜별 체중" });
     expect(within(table).getAllByRole("row")).toHaveLength(4); // 머리 + 3
     expect(within(table).getByText("12월 27일")).toBeInTheDocument();
@@ -22,7 +24,7 @@ describe("체중 추이 그래프", () => {
 
   test("키보드 ←/→로 날짜를 옮기며 값이 나오고, 벗어나면 숨김", () => {
     render(<WeightChart points={points} from="2026-11-29" to="2026-12-28" />);
-    const plot = screen.getByRole("img");
+    const plot = screen.getByRole("group", { name: /체중/ });
     fireEvent.focus(plot);
     expect(screen.getByRole("status")).toHaveTextContent("12월 27일 72.3kg");
     fireEvent.keyDown(plot, { key: "ArrowLeft" });
@@ -30,6 +32,15 @@ describe("체중 추이 그래프", () => {
     fireEvent.keyDown(plot, { key: "Home" });
     expect(screen.getByRole("status")).toHaveTextContent("12월 1일 73.5kg");
     fireEvent.blur(plot);
+    expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+});
+
+describe("마우스 움직임은 안내하지 않음", () => {
+  test("포인터로 옮기면 그림 위 값만 바뀌고, 화면 읽기 안내(status)는 그대로", () => {
+    render(<WeightChart points={points} from="2026-11-29" to="2026-12-28" />);
+    const svg = document.querySelector("svg")!;
+    fireEvent.pointerMove(svg, { clientX: 10 });
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 });

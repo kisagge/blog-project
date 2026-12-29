@@ -339,3 +339,29 @@ describe("빠른 입력 — 전날 끼니 복사·평균·자주 먹는 음식·
     });
   });
 });
+
+describe("빈틈 보완", () => {
+  test("없는 날짜(2월 30일·4월 31일)는 거부 — 다음 달로 넘겨 받아들이지 않음", () => {
+    for (const d of ["2026-02-30", "2026-04-31", "2025-02-29"])
+      expect(m.isMealDate(d)).toBe(false);
+    for (const d of ["2028-02-29", "2026-12-31", "2026-01-01"])
+      expect(m.isMealDate(d)).toBe(true);
+  });
+
+  test("전날 끼니 가져오기는 대상 끼니가 비어 있을 때만(두 번 눌러도 한 번)", async () => {
+    await m.addMeal({
+      date: "2026-08-01",
+      meal: "dinner",
+      name: "저녁 한 끼",
+      kcal: 600,
+      proteinG: 30,
+    });
+    const [a, b] = await Promise.all([
+      m.copyMeal("2026-08-01", "2026-08-02", "dinner"),
+      m.copyMeal("2026-08-01", "2026-08-02", "dinner"),
+    ]);
+    expect(a + b).toBe(1);
+    expect(await m.copyMeal("2026-08-01", "2026-08-02", "dinner")).toBe(0);
+    expect((await m.getDay("2026-08-02")).meals[2].entries).toHaveLength(1);
+  });
+});

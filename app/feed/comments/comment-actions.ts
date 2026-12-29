@@ -234,7 +234,11 @@ export async function deleteCommentAction(
   );
   if (!res.ok) return { error: res.error }; // 권한 없음 등 — 전파/리밸리데이트 생략
   revalidate(feed.slug);
-  publishComment(feed.id, { kind: "deleted", id: commentId }); // 실시간 전파
+  publishComment(feed.id, {
+    kind: "deleted",
+    id: commentId,
+    parentId: res.parentId,
+  }); // 실시간 전파(부모 id — 화면에 안 받은 답글이 지워져도 답글 수를 맞추게)
   return { ok: true };
 }
 
