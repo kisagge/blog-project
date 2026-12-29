@@ -73,7 +73,6 @@ pnpm dev                      # http://localhost:3010
 | `VAPID_PUBLIC_KEY` / `_PRIVATE_KEY` / `_SUBJECT`                |      | 웹 푸시 알림 키 (`npx web-push generate-vapid-keys`)                                                                                                                   |
 | `SMTP_HOST` / `_PORT` / `_USER` / `_PASS` / `_FROM` / `_SECURE` |      | 비밀번호 재설정·변경 안내·**가입 이메일 인증 코드**·가입 승인/거절 결과 메일 발송(미설정 시 콘솔 로그, 가입 이메일 인증도 생략). 관리자 설정에서 상태 확인·테스트 발송 |
 | `TURNSTILE_SITE_KEY` / `_SECRET_KEY`                            |      | Cloudflare Turnstile CAPTCHA(무료, 미설정 시 비활성)                                                                                                                   |
-| `CRON_SECRET`                                                   |      | (선택) 예약 발행 수동 백업 엔드포인트 인증 — 정시 발행은 앱 내부 스케줄러가 처리                                                                                       |
 
 ## 스크립트
 

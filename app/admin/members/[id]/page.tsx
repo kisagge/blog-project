@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import {
   getMemberDetail,
   listMemberComments,
-  listMemberPosts,
+  listMemberPostsForAdmin,
 } from "@/lib/admin-members";
 import { commentPermalink } from "@/lib/share";
 import {
@@ -171,7 +171,10 @@ async function PostList({
   page: number;
   base: string;
 }) {
-  const { items, total, pageSize } = await listMemberPosts(memberId, page);
+  const { items, total, pageSize } = await listMemberPostsForAdmin(
+    memberId,
+    page,
+  );
   if (items.length === 0)
     return <p className="mt-4 text-sm text-zinc-500">작성한 글이 없습니다.</p>;
   return (
