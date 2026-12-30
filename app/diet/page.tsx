@@ -16,6 +16,9 @@ import {
   weightSummary,
 } from "@/lib/weights";
 import WeightChart from "./weight-chart";
+import { summarizeWeeks } from "@/lib/diet-report";
+import { INPUT_CLASS } from "@/lib/ui";
+import SelectChevron from "./select-chevron";
 
 export const metadata = { title: "식단", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -28,6 +31,10 @@ const WEIGHT_PERIODS = [
   { days: 365, label: "1년" },
 ] as const;
 const AVG_WINDOW = 7; // 이동평균 일수
+const SUMMARY_WEEKS = 8; // 주별 요약 주 수
+const FIELD = `${INPUT_CLASS} focus:border-black/50 focus:shadow-none focus-visible:shadow-none dark:focus:border-white/50`;
+const md = (date: string) =>
+  `${Number(date.slice(5, 7))}/${Number(date.slice(8))}`;
 
 // ?m=YYYY-MM(없거나 틀리면 이번 달 — KST)
 function parseMonth(m: string | undefined) {
@@ -116,6 +123,20 @@ export default async function DietMonthPage({
     await getWeightsBetween(dayBefore(period.days - 1 + AVG_WINDOW - 1), today),
     await latestWeightOnOrBefore(today),
   ];
+  // 주별 요약: 최근 SUMMARY_WEEKS주 + 한 주 더(가장 오래된 주의 체중 변화용)
+  const summaryFrom = dayBefore((SUMMARY_WEEKS + 1) * 7 + 6);
+  const weekly = summarizeWeeks({
+    today,
+    totals: await getTotalsBetween(summaryFrom, today),
+    weights: await getWeightsBetween(summaryFrom, today),
+    weeks: SUMMARY_WEEKS,
+  });
+  // 내보내기 기본 기간: 보고 있는 달(오늘까지)
+  const exportFrom = `${year}-${mm}-01`;
+  const monthEnd = new Date(Date.UTC(year, month, 0))
+    .toISOString()
+    .slice(0, 10);
+  const exportTo = monthEnd < today ? monthEnd : today;
   const kgByDate = new Map(monthWeights.map((w) => [w.date, w.kg]));
   const inPeriod = (w: { date: string }) => w.date >= periodStart;
   const recentWeights = periodWeights.filter(inPeriod);
@@ -317,6 +338,144 @@ export default async function DietMonthPage({
             여기에 추이가 나옵니다.
           </p>
         )}
+      </section>
+
+      <section aria-labelledby="weekly-title" className="mt-8">
+        <h2 id="weekly-title" className="text-lg font-semibold">
+          주별 요약{" "}
+          <span className="text-sm font-normal text-zinc-600 dark:text-zinc-300">
+            최근 {SUMMARY_WEEKS}주
+          </span>
+        </h2>
+        <div className="mt-2 overflow-x-auto">
+          <table className="w-full text-left text-sm tabular-nums">
+            <caption className="sr-only">
+              주마다 하루 평균 칼로리·단백질(기록한 날만, 오늘 제외)과 평균
+              체중, 지난주 대비 변화
+            </caption>
+            <thead>
+              <tr className="border-b border-black/[.08] text-xs text-zinc-600 dark:border-white/[.145] dark:text-zinc-300">
+                <th scope="col" className="py-1.5 pr-2 font-normal">
+                  주(월~일)
+                </th>
+                <th scope="col" className="py-1.5 pr-2 font-normal">
+                  하루 평균
+                </th>
+                <th scope="col" className="py-1.5 font-normal">
+                  평균 체중
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {weekly.map((w) => (
+                <tr
+                  key={w.start}
+                  className="border-b border-black/[.06] dark:border-white/[.1]"
+                >
+                  <th scope="row" className="py-1.5 pr-2 font-normal">
+                    {md(w.start)}~{md(w.end)}
+                  </th>
+                  <td className="py-1.5 pr-2">
+                    {w.kcal === null ? (
+                      <span className="text-zinc-600 dark:text-zinc-300">
+                        기록 없음
+                      </span>
+                    ) : (
+                      <>
+                        {w.kcal.toLocaleString()}kcal · {w.proteinG}g
+                        <span className="block text-xs text-zinc-600 dark:text-zinc-300">
+                          기록한 {w.days}일
+                        </span>
+                      </>
+                    )}
+                  </td>
+                  <td className="py-1.5">
+                    {w.kg === null ? (
+                      <span className="text-zinc-600 dark:text-zinc-300">
+                        —
+                      </span>
+                    ) : (
+                      <>
+                        {w.kg}kg
+                        {w.kgChange !== null && (
+                          <span className="block text-xs text-zinc-600 dark:text-zinc-300">
+                            지난주보다{" "}
+                            {w.kgChange > 0 ? "+" : w.kgChange < 0 ? "−" : "±"}
+                            {Math.abs(w.kgChange)}kg
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section aria-labelledby="export-title" className="mt-8">
+        <h2 id="export-title" className="text-lg font-semibold">
+          내보내기
+        </h2>
+        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
+          기간의 기록을 CSV 파일로 받습니다(엑셀에서 바로 열림).
+        </p>
+        <form
+          method="get"
+          action="/diet/export"
+          className="mt-3 flex flex-wrap items-end gap-3"
+        >
+          <div className="flex flex-col gap-1">
+            <label htmlFor="export-kind" className="text-sm font-medium">
+              종류
+            </label>
+            <div className="relative">
+              <select
+                id="export-kind"
+                name="kind"
+                defaultValue="meals"
+                className={`${FIELD} appearance-none pr-9`}
+              >
+                <option value="meals">식단 기록</option>
+                <option value="weights">체중</option>
+              </select>
+              <SelectChevron />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="export-from" className="text-sm font-medium">
+              시작일
+            </label>
+            <input
+              id="export-from"
+              name="from"
+              type="date"
+              required
+              defaultValue={exportFrom}
+              className={FIELD}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label htmlFor="export-to" className="text-sm font-medium">
+              종료일
+            </label>
+            <input
+              id="export-to"
+              name="to"
+              type="date"
+              required
+              defaultValue={exportTo}
+              className={FIELD}
+            />
+          </div>
+          <button
+            type="submit"
+            className="rounded-full border border-black/15 px-4 py-2 text-sm hover:bg-black/[.04] dark:border-white/20 dark:hover:bg-white/[.06]"
+          >
+            CSV 받기
+          </button>
+        </form>
       </section>
     </main>
   );

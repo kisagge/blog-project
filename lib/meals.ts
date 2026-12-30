@@ -228,6 +228,20 @@ export async function copyMeals(
   return out;
 }
 
+// 기간 기록 목록(내보내기용): 날짜 순 → 끼니 순(아침→간식) → 넣은 순.
+export async function listMealsBetween(from: string, to: string) {
+  const rows = await prisma.mealEntry.findMany({
+    where: { date: { gte: from, lte: to } },
+    orderBy: [{ date: "asc" }, { createdAt: "asc" }],
+    select: { date: true, meal: true, name: true, kcal: true, proteinG: true },
+  });
+  const order = (m: string) => MEALS.indexOf(m as Meal);
+  // 날짜 안에서 끼니 순(정렬은 안정적이라 같은 끼니는 넣은 순 유지)
+  return rows.sort(
+    (a, b) => a.date.localeCompare(b.date) || order(a.meal) - order(b.meal),
+  );
+}
+
 // 자주 먹는 음식: since(YYYY-MM-DD) 이후 많이 먹은 순(같으면 최근에 먹은 순), 값은 이름별 가장 최근 것.
 export async function frequentFoods(since: string, limit = 6) {
   const grouped = await prisma.mealEntry.groupBy({
