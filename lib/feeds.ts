@@ -467,3 +467,29 @@ export async function countFeeds() {
   ]);
   return { total, public: pub, members, private: total - pub - members };
 }
+
+export type FeedLinkProblem = {
+  slug: string;
+  problem: "missing" | "unpublished";
+};
+
+// 글 링크 점검(관리자 편집기): 없는 글, 독자가 못 여는 글(초안·예약·비공개·신고로 가림). 문제없는 slug는 빠진다.
+export async function findFeedLinkProblems(
+  slugs: string[],
+): Promise<FeedLinkProblem[]> {
+  if (slugs.length === 0) return [];
+  const rows = await prisma.feed.findMany({
+    where: { slug: { in: slugs } },
+    select: { slug: true, status: true, visibility: true, hiddenAt: true },
+  });
+  const bySlug = new Map(rows.map((r) => [r.slug, r]));
+  return slugs.flatMap((slug): FeedLinkProblem[] => {
+    const r = bySlug.get(slug);
+    if (!r) return [{ slug, problem: "missing" }];
+    return r.status !== "published" ||
+      r.visibility === "private" ||
+      r.hiddenAt !== null
+      ? [{ slug, problem: "unpublished" }]
+      : [];
+  });
+}

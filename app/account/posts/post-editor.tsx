@@ -9,6 +9,7 @@ import {
   IMAGE_ALT_HINT,
 } from "@/lib/textarea";
 import MarkdownPreview from "@/app/markdown-preview";
+import ContentLint from "@/app/ui/content-lint";
 import MarkdownHelp from "./markdown-help";
 import DraftRestoreBanner from "@/app/draft-restore-banner";
 import { draftKey } from "@/lib/draft-store";
@@ -211,6 +212,8 @@ export default function PostEditor({
             }
             className={`${INPUT_CLASS} w-full resize-y font-mono`}
           />
+          {/* 글 점검(접근성·구조 경고 — 저장은 막지 않음). 링크 점검은 관리자만(비공개 글 존재가 드러나지 않게) */}
+          <ContentLint value={content} />
         </div>
 
         {/* 미리보기 탭: 게시 화면과 동일한 렌더러로 결과 표시.

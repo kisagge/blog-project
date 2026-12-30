@@ -10,6 +10,7 @@ let getVisibleTopFeeds: Feeds["getVisibleTopFeeds"];
 let getAdjacentFeeds: Feeds["getAdjacentFeeds"];
 let getFeedsByTag: Feeds["getFeedsByTag"];
 let countFeedsByTag: Feeds["countFeedsByTag"];
+let findFeedLinkProblems: Feeds["findFeedLinkProblems"];
 let getArchiveFeeds: Feeds["getArchiveFeeds"];
 let cleanup: () => Promise<void>;
 let prisma: Awaited<ReturnType<typeof setupTestDb>>["prisma"];
@@ -117,6 +118,7 @@ beforeAll(async () => {
     getAdjacentFeeds,
     getFeedsByTag,
     countFeedsByTag,
+    findFeedLinkProblems,
     getArchiveFeeds,
   } = await import("@/lib/feeds"));
 });
@@ -960,5 +962,28 @@ describe("관리자 글 목록 상태 필터", () => {
         where: { id: { in: made.map((f) => f.id) } },
       });
     }
+  });
+});
+
+describe("글 링크 점검", () => {
+  test("없는 글·아직 게시되지 않은 글(초안·예약·비공개)을 찾아 줌, 게시된 글은 통과", async () => {
+    await prisma.feed.create({
+      data: {
+        id: "lint-draft",
+        slug: "lint-draft",
+        title: "초안",
+        content: "c",
+        status: "draft",
+        visibility: "public",
+      },
+    });
+    expect(
+      await findFeedLinkProblems(["pub-3", "lint-draft", "no-such-post"]),
+    ).toEqual([
+      { slug: "lint-draft", problem: "unpublished" },
+      { slug: "no-such-post", problem: "missing" },
+    ]);
+    expect(await findFeedLinkProblems([])).toEqual([]);
+    await prisma.feed.delete({ where: { id: "lint-draft" } });
   });
 });
