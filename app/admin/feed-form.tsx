@@ -1,6 +1,6 @@
 "use client";
 import { FIELD_ERROR, INPUT_CLASS } from "@/lib/ui";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import type { FeedFormState } from "@/app/admin/feed-actions";
 import { uploadImage } from "@/app/admin/upload-action";
 import { ToastViewport, useToast } from "@/app/toast";
@@ -13,6 +13,8 @@ import { imageMarkdown, IMAGE_ALT_HINT } from "@/lib/textarea";
 import type { Visibility } from "@/lib/visibility";
 import FormField from "@/app/ui/form-field";
 import { takeFile, useImageUpload } from "@/app/ui/use-image-upload";
+import ContentLint from "@/app/ui/content-lint";
+import { checkFeedLinksAction } from "@/app/admin/content-lint-action";
 
 type FeedDraft = {
   title: string;
@@ -59,6 +61,8 @@ export default function FeedForm({
   const err = state?.errors ?? {};
 
   const contentRef = useRef<HTMLTextAreaElement>(null);
+  // 글 점검용 본문(비제어 textarea라 입력·삽입·초안 복원 때 따라 읽는다)
+  const [body, setBody] = useState<string>(v.content ?? "");
   const formRef = useRef<HTMLFormElement>(null);
   const { uploading, uploadFile } = useImageUpload(uploadImage);
   const { toasts, show } = useToast();
@@ -108,6 +112,7 @@ export default function FeedForm({
         )
           el.value = val;
       }
+      setBody(contentRef.current?.value ?? "");
     }
   }
 
@@ -140,7 +145,10 @@ export default function FeedForm({
       <form
         ref={formRef}
         action={formAction}
-        onInput={() => draft.saveSoon(readForm)}
+        onInput={() => {
+          draft.saveSoon(readForm);
+          setBody(contentRef.current?.value ?? "");
+        }}
         onSubmit={draft.clear}
         className="flex flex-col gap-5"
       >
@@ -224,6 +232,7 @@ export default function FeedForm({
                 </label>
                 {uploading && <span className="text-zinc-500">업로드 중…</span>}
               </div>
+              <ContentLint value={body} checkLinks={checkFeedLinksAction} />
             </>
           )}
         </FormField>
