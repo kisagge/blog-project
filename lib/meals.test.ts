@@ -401,3 +401,42 @@ describe("다른 날 끼니 가져오기", () => {
     });
   });
 });
+
+describe("기간 기록 목록(내보내기용)", () => {
+  test("날짜 순 → 끼니 순(아침→간식) → 넣은 순", async () => {
+    await m.addMeal({
+      date: "2026-06-02",
+      meal: "breakfast",
+      name: "둘째날 아침",
+      kcal: 1,
+      proteinG: 1,
+    });
+    await m.addMeal({
+      date: "2026-06-01",
+      meal: "snack",
+      name: "첫날 간식",
+      kcal: 1,
+      proteinG: 1,
+    });
+    await m.addMeal({
+      date: "2026-06-01",
+      meal: "breakfast",
+      name: "첫날 아침",
+      kcal: 1,
+      proteinG: 1,
+    });
+    const rows = await m.listMealsBetween("2026-06-01", "2026-06-02");
+    expect(rows.map((r) => r.name)).toEqual([
+      "첫날 아침",
+      "첫날 간식",
+      "둘째날 아침",
+    ]);
+    expect(rows[0]).toEqual({
+      date: "2026-06-01",
+      meal: "breakfast",
+      name: "첫날 아침",
+      kcal: 1,
+      proteinG: 1,
+    });
+  });
+});
