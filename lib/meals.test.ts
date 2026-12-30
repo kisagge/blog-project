@@ -365,3 +365,39 @@ describe("빈틈 보완", () => {
     expect((await m.getDay("2026-08-02")).meals[2].entries).toHaveLength(1);
   });
 });
+
+describe("다른 날 끼니 가져오기", () => {
+  test("고른 끼니(또는 전부)를 비어 있는 끼니에만, 끼니별 개수", async () => {
+    await m.addMeal({
+      date: "2026-07-01",
+      meal: "breakfast",
+      name: "오트밀",
+      kcal: 300,
+      proteinG: 10,
+    });
+    await m.addMeal({
+      date: "2026-07-01",
+      meal: "lunch",
+      name: "덮밥",
+      kcal: 700,
+      proteinG: 30,
+    });
+    await m.addMeal({
+      date: "2026-07-08",
+      meal: "lunch",
+      name: "이미 먹음",
+      kcal: 500,
+      proteinG: 20,
+    });
+    const r = await m.copyMeals("2026-07-01", "2026-07-08", [
+      "breakfast",
+      "lunch",
+      "dinner",
+    ]);
+    expect(r).toEqual({ breakfast: 1, lunch: 0, dinner: 0 }); // 점심은 이미 있어 건너뜀
+    expect((await m.getDay("2026-07-08")).total).toEqual({
+      kcal: 800,
+      proteinG: 30,
+    });
+  });
+});

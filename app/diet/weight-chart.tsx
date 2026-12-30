@@ -8,14 +8,17 @@ const label = (date: string) =>
   `${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일`;
 const time = (date: string) => Date.parse(`${date}T00:00:00Z`);
 
-// 체중 추이(한 줄 그래프): 2px 선·8px 점, 세로선이 가까운 날짜에 붙어 값 표시(마우스·터치·키보드 ←/→).
-// 그래프는 이름(요약)으로 읽히고, 같은 값을 표로도 볼 수 있다. 선·점은 글자색(한 줄이라 범례 없음).
+// 체중 추이: 측정값(옅은 점·가는 선)과 7일 이동평균(글자색 2px 선 — 실제 추세), 세로선이 가까운 날짜에 붙어
+// 값 표시(마우스·터치·키보드 ←/→). 그래프는 이름(요약)으로 읽히고, 같은 값을 표로도 볼 수 있다.
+// 두 줄이면 범례(점·선 모양으로 구별 — 색만으로 구별하지 않음). average는 points와 같은 날짜 순서.
 export default function WeightChart({
   points,
+  average,
   from,
   to,
 }: {
   points: Point[];
+  average?: Point[];
   from: string;
   to: string;
 }) {
@@ -54,8 +57,14 @@ export default function WeightChart({
   const days = Math.round((time(to) - t0) / DAY_MS) + 1;
   const first = points[0];
   const last = points[points.length - 1];
-  const name = `최근 ${days}일 체중: ${first.kg}kg에서 ${last.kg}kg, 최저 ${Math.min(...kgs)}kg · 최고 ${Math.max(...kgs)}kg`;
+  const avgLast = average?.[average.length - 1];
+  const name = `최근 ${days}일 체중: ${first.kg}kg에서 ${last.kg}kg, 최저 ${Math.min(...kgs)}kg · 최고 ${Math.max(...kgs)}kg${avgLast ? `, 7일 평균 ${avgLast.kg}kg` : ""}`;
   const cur = active === null ? null : points[active];
+  const curAvg = active === null ? undefined : average?.[active];
+  // 점이 많으면(긴 기간) 작게 — 겹쳐 선이 안 보이지 않게
+  const dotR = points.length > 60 ? 2.5 : 4;
+  const valueText = (i: number) =>
+    `${label(points[i].date)} ${points[i].kg}kg${average?.[i] ? `, 7일 평균 ${average[i].kg}kg` : ""}`;
 
   function nearest(px: number) {
     let best = 0;
@@ -150,39 +159,72 @@ export default function WeightChart({
               strokeWidth={1}
             />
           )}
-          <polyline
-            points={points.map((p) => `${x(p.date)},${y(p.kg)}`).join(" ")}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
-          {points.map((p, i) => (
-            <circle
-              key={p.date}
-              data-point
-              cx={x(p.date)}
-              cy={y(p.kg)}
-              r={active === i ? 5.5 : 4}
-              fill="currentColor"
-              className="stroke-background"
-              strokeWidth={2}
+          {/* 측정값: 평균선이 있으면 옅게(추세는 평균선이 보여 줌) */}
+          <g className={average ? "text-zinc-400 dark:text-zinc-500" : ""}>
+            <polyline
+              points={points.map((p) => `${x(p.date)},${y(p.kg)}`).join(" ")}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={average ? 1.5 : 2}
+              strokeLinejoin="round"
+              strokeLinecap="round"
             />
-          ))}
+            {points.map((p, i) => (
+              <circle
+                key={p.date}
+                data-point
+                cx={x(p.date)}
+                cy={y(p.kg)}
+                r={active === i ? dotR + 1.5 : dotR}
+                fill="currentColor"
+                className="stroke-background"
+                strokeWidth={2}
+              />
+            ))}
+          </g>
+          {average && (
+            <polyline
+              data-average
+              points={average.map((p) => `${x(p.date)},${y(p.kg)}`).join(" ")}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2.5}
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          )}
         </svg>
         {cur && (
           <div
             aria-hidden="true"
             className="bg-background pointer-events-none absolute top-0 rounded border border-black/15 px-2 py-0.5 text-xs whitespace-nowrap tabular-nums shadow-sm dark:border-white/20"
-            style={{
-              left: Math.min(Math.max(x(cur.date) - 40, 0), width - 96),
-            }}
+            // 오른쪽 절반의 점은 오른쪽 기준으로 붙인다 — 값 글자 길이(평균 포함)와 상관없이 칸 밖으로 넘치지 않게
+            style={
+              x(cur.date) > width / 2
+                ? { right: Math.max(width - x(cur.date) - 40, 0) }
+                : { left: Math.max(x(cur.date) - 40, 0) }
+            }
           >
             {label(cur.date)} <strong>{cur.kg}kg</strong>
+            {curAvg && <> · 평균 {curAvg.kg}kg</>}
           </div>
         )}
       </div>
+      {average && (
+        <ul
+          aria-hidden="true"
+          className="flex gap-4 text-xs text-zinc-600 dark:text-zinc-300"
+        >
+          <li className="flex items-center gap-1.5">
+            <span className="inline-block size-2 rounded-full bg-zinc-400 dark:bg-zinc-500" />
+            측정값
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span className="bg-foreground inline-block h-0.5 w-4 rounded" />
+            7일 평균
+          </li>
+        </ul>
+      )}
       <p
         id="weight-chart-hint"
         className="text-xs text-zinc-600 dark:text-zinc-300"
@@ -190,9 +232,7 @@ export default function WeightChart({
         그래프에 포커스한 뒤 ←/→ 키로 날짜별 값을 볼 수 있습니다.
       </p>
       <p role="status" className="sr-only">
-        {announced === null
-          ? ""
-          : `${label(points[announced].date)} ${points[announced].kg}kg`}
+        {announced === null ? "" : valueText(announced)}
       </p>
       <details className="text-sm">
         <summary className="w-fit text-zinc-600 dark:text-zinc-300">
@@ -208,13 +248,19 @@ export default function WeightChart({
               <th scope="col" className="font-normal">
                 체중
               </th>
+              {average && (
+                <th scope="col" className="font-normal">
+                  7일 평균
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
-            {points.map((p) => (
+            {points.map((p, i) => (
               <tr key={p.date}>
                 <td>{label(p.date)}</td>
                 <td>{p.kg}kg</td>
+                {average && <td>{average[i]?.kg}kg</td>}
               </tr>
             ))}
           </tbody>
