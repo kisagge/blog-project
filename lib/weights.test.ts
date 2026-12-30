@@ -66,3 +66,41 @@ describe("체중 기록", () => {
     ).toBe(false);
   });
 });
+
+describe("추이 분석", () => {
+  test("7일 이동평균: 그날까지 최근 7일 안에 잰 값들의 평균(안 잰 날은 건너뜀), 소수 한 자리", () => {
+    const pts = [
+      { date: "2026-12-01", kg: 74 },
+      { date: "2026-12-03", kg: 73 },
+      { date: "2026-12-07", kg: 72 }, // 12/01~12/07: 74·73·72 → 73
+      { date: "2026-12-08", kg: 72.5 }, // 12/02~12/08: 73·72·72.5 → 72.5
+      { date: "2026-12-20", kg: 71 }, // 12/14~12/20: 71
+    ];
+    expect(w.movingAverage(pts)).toEqual([
+      { date: "2026-12-01", kg: 74 },
+      { date: "2026-12-03", kg: 73.5 },
+      { date: "2026-12-07", kg: 73 },
+      { date: "2026-12-08", kg: 72.5 },
+      { date: "2026-12-20", kg: 71 },
+    ]);
+  });
+
+  test("그날 또는 그 전 가장 최근 체중", async () => {
+    await w.setWeight("2026-10-05", 75);
+    await w.setWeight("2026-10-09", 74.5);
+    expect(await w.latestWeightOnOrBefore("2026-10-09")).toEqual({
+      date: "2026-10-09",
+      kg: 74.5,
+    });
+    expect(await w.latestWeightOnOrBefore("2026-10-08")).toEqual({
+      date: "2026-10-05",
+      kg: 75,
+    });
+    expect(await w.latestWeightOnOrBefore("2026-10-01")).toBeNull();
+  });
+
+  test("체중 1kg당 단백질(소수 한 자리)", () => {
+    expect(w.proteinPerKg(140, 72.4)).toBe(1.9);
+    expect(w.proteinPerKg(0, 70)).toBe(0);
+  });
+});

@@ -217,6 +217,17 @@ export async function searchFoods(query: string, limit = 8) {
   return out;
 }
 
+// 다른 날의 여러 끼니를 그날로(각 끼니는 copyMeal 규칙 — 비어 있는 끼니에만). 끼니별 가져온 개수.
+export async function copyMeals(
+  fromDate: string,
+  toDate: string,
+  meals: readonly Meal[],
+): Promise<Partial<Record<Meal, number>>> {
+  const out: Partial<Record<Meal, number>> = {};
+  for (const meal of meals) out[meal] = await copyMeal(fromDate, toDate, meal);
+  return out;
+}
+
 // 자주 먹는 음식: since(YYYY-MM-DD) 이후 많이 먹은 순(같으면 최근에 먹은 순), 값은 이름별 가장 최근 것.
 export async function frequentFoods(since: string, limit = 6) {
   const grouped = await prisma.mealEntry.groupBy({

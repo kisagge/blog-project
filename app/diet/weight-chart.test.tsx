@@ -44,3 +44,30 @@ describe("마우스 움직임은 안내하지 않음", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 });
+
+describe("이동평균선", () => {
+  test("평균선이 있으면 범례·표에 함께, 키보드 안내에도 평균", () => {
+    render(
+      <WeightChart
+        points={points}
+        average={[
+          { date: "2026-12-01", kg: 73.5 },
+          { date: "2026-12-10", kg: 73.2 },
+          { date: "2026-12-27", kg: 72.6 },
+        ]}
+        from="2026-11-29"
+        to="2026-12-28"
+      />,
+    );
+    expect(screen.getAllByText("7일 평균")).toHaveLength(2); // 범례 + 표 머리말
+    expect(document.querySelector("polyline[data-average]")).not.toBeNull();
+    expect(
+      screen.getByRole("columnheader", { name: "7일 평균" }),
+    ).toBeInTheDocument();
+    const plot = screen.getByRole("group", { name: /체중/ });
+    fireEvent.focus(plot);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "12월 27일 72.3kg, 7일 평균 72.6kg",
+    );
+  });
+});

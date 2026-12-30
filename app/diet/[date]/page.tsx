@@ -14,7 +14,8 @@ import MealForm from "../meal-form";
 import MealEntryRow from "../meal-entry-row";
 import CopyMealButton from "../copy-meal-button";
 import WeightForm from "../weight-form";
-import { getWeight } from "@/lib/weights";
+import { getWeight, latestWeightOnOrBefore, proteinPerKg } from "@/lib/weights";
+import CopyFromDate from "../copy-from-date";
 
 export const metadata = { title: "식단 기록", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -44,6 +45,8 @@ export default async function DietDayPage({
     await frequentFoods(shiftDay(today, -FREQUENT_DAYS)),
     await getWeight(date),
   ];
+  // 1kg당 단백질: 그날 체중, 없으면 그 전 가장 최근 체중
+  const basis = await latestWeightOnOrBefore(date);
   // 오늘 기록이면 시간대로 끼니를 골라 둔다(바꿀 수 있음), 다른 날은 아침.
   const defaultMeal: Meal =
     date === today ? mealForHour(kstHour()) : "breakfast";
@@ -84,6 +87,19 @@ export default async function DietDayPage({
       <p className="mt-1 text-lg tabular-nums">
         합계 <strong>{day.total.kcal.toLocaleString()}</strong> kcal · 단백질{" "}
         <strong>{day.total.proteinG}</strong>g
+        {basis && day.total.proteinG > 0 && (
+          <span className="text-base text-zinc-600 dark:text-zinc-300">
+            {" "}
+            · {proteinPerKg(day.total.proteinG, basis.kg)}g/kg
+            {basis.date !== date && (
+              <span className="text-xs">
+                {" "}
+                ({Number(basis.date.slice(5, 7))}월{" "}
+                {Number(basis.date.slice(8))}일 체중 기준)
+              </span>
+            )}
+          </span>
+        )}
       </p>
       <div className="mt-4">
         <WeightForm date={date} kg={kg} />
@@ -126,6 +142,13 @@ export default async function DietDayPage({
           )}
         </section>
       ))}
+
+      <section aria-labelledby="copy-from-title" className="mt-8">
+        <h2 id="copy-from-title" className="text-lg font-semibold">
+          다른 날에서 가져오기
+        </h2>
+        <CopyFromDate date={date} />
+      </section>
 
       <section
         aria-labelledby="meal-add"

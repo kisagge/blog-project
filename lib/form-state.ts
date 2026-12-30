@@ -7,6 +7,7 @@ export type FormState =
       errors?: Record<string, string[]>;
       error?: string;
       done?: boolean;
+      message?: string; // 완료 안내(무엇을 했는지 — 화면 읽기 안내에도)
       values?: Record<string, string>;
     }
   | undefined;

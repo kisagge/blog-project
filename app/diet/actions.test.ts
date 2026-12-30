@@ -9,6 +9,12 @@ vi.mock("@/lib/meals", async (orig) => ({
   updateMeal: vi.fn(async () => true),
   deleteMeal: vi.fn(async () => true),
   copyMeal: vi.fn(async () => 2),
+  copyMeals: vi.fn(async () => ({
+    breakfast: 2,
+    lunch: 0,
+    dinner: 1,
+    snack: 0,
+  })),
   searchFoods: vi.fn(async () => [
     { name: "닭가슴살", kcal: 165, proteinG: 31 },
   ]),
@@ -22,6 +28,7 @@ vi.mock("@/lib/weights", async (orig) => ({
 
 import {
   addMealAction,
+  copyFromDateAction,
   copyMealAction,
   deleteMealAction,
   deleteWeightAction,
@@ -33,6 +40,7 @@ import { verifySession } from "@/lib/dal";
 import {
   addMeal,
   copyMeal,
+  copyMeals,
   deleteMeal,
   searchFoods,
   updateMeal,
@@ -147,5 +155,53 @@ describe("식단 액션(관리자 전용)", () => {
     await deleteMealAction("e1", "../etc");
     expect(deleteMeal).not.toHaveBeenCalled();
     expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  test("다른 날 가져오기: 관리자 확인 → 고른 날의 끼니를 비어 있는 끼니에 → 결과 안내, 틀린 값은 오류", async () => {
+    const r = await copyFromDateAction(
+      "2026-12-28",
+      undefined,
+      formData({ from: "2026-12-21", meal: "all" }),
+    );
+    expect(verifySession).toHaveBeenCalled();
+    expect(copyMeals).toHaveBeenCalledWith("2026-12-21", "2026-12-28", [
+      "breakfast",
+      "lunch",
+      "dinner",
+      "snack",
+    ]);
+    expect(r).toEqual({
+      done: true,
+      message: "아침 2개, 저녁 1개를 가져왔습니다.",
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/diet/2026-12-28");
+    vi.mocked(copyMeals).mockClear();
+    expect(
+      await copyFromDateAction(
+        "2026-12-28",
+        undefined,
+        formData({ from: "2026-12-28", meal: "all" }),
+      ),
+    ).toEqual({ error: "다른 날짜를 골라 주세요." });
+    expect(
+      await copyFromDateAction(
+        "2026-12-28",
+        undefined,
+        formData({ from: "2026-02-30", meal: "lunch" }),
+      ),
+    ).toEqual({ error: "날짜가 올바르지 않습니다." });
+    expect(copyMeals).not.toHaveBeenCalled();
+    vi.mocked(copyMeals).mockResolvedValueOnce({ lunch: 0 });
+    expect(
+      await copyFromDateAction(
+        "2026-12-28",
+        undefined,
+        formData({ from: "2026-12-21", meal: "lunch" }),
+      ),
+    ).toEqual({
+      done: true,
+      message:
+        "가져온 기록이 없습니다(그날 기록이 없거나, 이미 채운 끼니는 건너뜁니다).",
+    });
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 import { INPUT_CLASS } from "@/lib/ui";
+import SelectChevron from "./select-chevron";
 
 // 식단 입력칸: 포커스 때 바깥 링(전역 기본) 대신 테두리 색만 진하게 — 은은하게, 그래도 어디에 있는지는 보이게.
 const FIELD = `${INPUT_CLASS} w-full focus:border-black/50 focus:shadow-none focus-visible:shadow-none dark:focus:border-white/50`;
@@ -49,7 +50,6 @@ export default function MealFields({
         <label htmlFor={`${idPrefix}-meal`} className="text-sm font-medium">
           끼니
         </label>
-        {/* 기본 화살표는 오른쪽 끝에 붙어 있어 숨기고, 안쪽으로 들인 화살표를 따로 그린다(글자색을 따라 다크 모드도) */}
         <div className="relative">
           <select
             {...field("meal")}
@@ -65,18 +65,7 @@ export default function MealFields({
               </option>
             ))}
           </select>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 20 20"
-            fill="currentColor"
-            className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-zinc-500"
-          >
-            <path
-              fillRule="evenodd"
-              d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z"
-              clipRule="evenodd"
-            />
-          </svg>
+          <SelectChevron />
         </div>
       </div>
       <div className="col-span-2 flex flex-col gap-1 sm:col-span-1">

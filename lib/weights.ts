@@ -73,3 +73,39 @@ export function weightSummary(points: WeightPoint[]) {
     max: Math.max(...kgs),
   };
 }
+
+const DAY_MS = 86_400_000;
+const dayNum = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
+
+// 이동평균(날짜 순 목록): 각 기록 날짜까지 최근 window일 안에 잰 값들의 평균 — 매일 재는 체중의 오르내림
+// (수분·식사)을 걸러 실제 추세를 본다. 안 잰 날은 건너뛴다(0이나 보간으로 채우지 않음).
+export function movingAverage(
+  points: WeightPoint[],
+  window = 7,
+): WeightPoint[] {
+  return points.map((p, i) => {
+    const end = dayNum(p.date);
+    let sum = 0;
+    let n = 0;
+    for (let j = i; j >= 0 && end - dayNum(points[j].date) < window; j--) {
+      sum += points[j].kg;
+      n++;
+    }
+    return { date: p.date, kg: round1(sum / n) };
+  });
+}
+
+// 그날 또는 그 전 가장 최근 체중(1kg당 단백질 계산용 — 매일 재지 않아도).
+export function latestWeightOnOrBefore(
+  date: string,
+): Promise<WeightPoint | null> {
+  return prisma.weightEntry.findFirst({
+    where: { date: { lte: date } },
+    orderBy: { date: "desc" },
+    select: { date: true, kg: true },
+  });
+}
+
+// 체중 1kg당 단백질(g/kg, 소수 한 자리) — 목표·달성이 아니라 계산값만.
+export const proteinPerKg = (proteinG: number, kg: number) =>
+  round1(proteinG / kg);

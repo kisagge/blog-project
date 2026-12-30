@@ -4,6 +4,8 @@ import { verifySession } from "@/lib/dal";
 import {
   addMeal,
   copyMeal,
+  copyMeals,
+  MEAL_LABEL,
   deleteMeal,
   isMealDate,
   MEALS,
@@ -122,4 +124,36 @@ export async function deleteWeightAction(date: string) {
   if (!isMealDate(date)) return;
   await deleteWeight(date);
   revalidateDay(date);
+}
+
+// 다른 날의 끼니(하나 또는 전부)를 그날로 — 비어 있는 끼니에만. 결과는 끼니별 개수로 안내.
+export async function copyFromDateAction(
+  date: string,
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await verifySession();
+  const from = String(formData.get("from") ?? "");
+  const meal = String(formData.get("meal") ?? "");
+  if (!isMealDate(date) || !isMealDate(from))
+    return { error: "날짜가 올바르지 않습니다." };
+  if (from === date) return { error: "다른 날짜를 골라 주세요." };
+  const meals =
+    meal === "all"
+      ? MEALS
+      : (MEALS as readonly string[]).includes(meal)
+        ? [meal as Meal]
+        : null;
+  if (!meals) return { error: "끼니를 골라 주세요." };
+  const counts = await copyMeals(from, date, meals);
+  revalidateDay(date);
+  const parts = MEALS.filter((m) => (counts[m] ?? 0) > 0).map(
+    (m) => `${MEAL_LABEL[m]} ${counts[m]}개`,
+  );
+  return {
+    done: true,
+    message: parts.length
+      ? `${parts.join(", ")}를 가져왔습니다.`
+      : "가져온 기록이 없습니다(그날 기록이 없거나, 이미 채운 끼니는 건너뜁니다).",
+  };
 }
