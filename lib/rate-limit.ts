@@ -85,6 +85,7 @@ export const ACTION_LIMITS = {
   profileUpdate: { limit: 10, windowMs: 10 * 60_000 }, // 프로필(닉네임·소개·아바타) 저장
   postWrite: { limit: 30, windowMs: 10 * 60_000 }, // 글 쓰기·수정·임시저장·삭제·게시 취소 합산
   notificationPrefs: { limit: 20, windowMs: 10 * 60_000 }, // 알림 설정 저장
+  dataExport: { limit: 5, windowMs: 60 * 60_000 }, // 내 데이터 내려받기(글·댓글을 모두 읽는 무거운 요청)
 } as const;
 
 // 차감한 1회를 돌려준다 — 시도는 먼저 차감해(동시 요청도 한도를 넘지 못하게) 성공하면 돌려주는 식으로

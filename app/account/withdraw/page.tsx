@@ -34,6 +34,13 @@ export default async function WithdrawPage() {
           </li>
           <li>같은 이메일로 다시 가입할 수 있습니다.</li>
         </ul>
+        <p className="mt-3 text-zinc-600 dark:text-zinc-300">
+          탈퇴 전에 내가 쓴 글·댓글을 챙겨 두려면{" "}
+          <a href="/account/export" download className="underline">
+            내 데이터 받기
+          </a>
+          (JSON 파일)를 먼저 하세요.
+        </p>
       </section>
       <WithdrawForm />
     </main>
