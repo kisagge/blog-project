@@ -20,6 +20,15 @@ vi.mock("@/lib/meals", async (orig) => ({
   ]),
 }));
 
+vi.mock("@/lib/workouts", async (orig) => ({
+  ...(await orig<typeof import("@/lib/workouts")>()),
+  addSet: vi.fn(async () => ({ id: "s1" })),
+  deleteSet: vi.fn(async () => true),
+  countSets: vi.fn(async () => 3),
+  searchExercises: vi.fn(async () => [
+    { name: "스쿼트", weightKg: 100, reps: 5 },
+  ]),
+}));
 vi.mock("@/lib/diet-reminder", () => ({
   setReminder: vi.fn(async () => undefined),
 }));
@@ -35,7 +44,10 @@ import {
   copyMealAction,
   deleteMealAction,
   deleteWeightAction,
+  addSetAction,
+  deleteSetAction,
   saveRemindersAction,
+  searchExercisesAction,
   saveWeightAction,
   searchFoodsAction,
   updateMealAction,
@@ -51,6 +63,7 @@ import {
 } from "@/lib/meals";
 import { deleteWeight, setWeight } from "@/lib/weights";
 import { setReminder } from "@/lib/diet-reminder";
+import { addSet, countSets, deleteSet, searchExercises } from "@/lib/workouts";
 import { revalidatePath } from "next/cache";
 import { formData } from "@/test/helpers";
 
@@ -228,5 +241,57 @@ describe("식단 액션(관리자 전용)", () => {
       ),
     ).toEqual({ error: "알림 시각이 올바르지 않습니다." });
     expect(setReminder).not.toHaveBeenCalled();
+  });
+
+  test("세트 추가: 관리자 확인 → 저장 → 그날·달력 갱신, 결과 안내에 종목·몇 번째 세트, 실패하면 칸 오류와 입력값", async () => {
+    const r = await addSetAction(
+      "2026-12-28",
+      undefined,
+      formData({ exercise: "스쿼트", weightKg: "100", reps: "5" }),
+    );
+    expect(verifySession).toHaveBeenCalled();
+    expect(addSet).toHaveBeenCalledWith({
+      date: "2026-12-28",
+      exercise: "스쿼트",
+      weightKg: 100,
+      reps: 5,
+    });
+    expect(r).toEqual({
+      done: true,
+      message: "스쿼트 3세트: 100kg × 5회를 추가했습니다.",
+    });
+    expect(revalidatePath).toHaveBeenCalledWith("/diet/2026-12-28");
+    vi.mocked(addSet).mockClear();
+    const bad = await addSetAction(
+      "2026-12-28",
+      undefined,
+      formData({ exercise: "스쿼트", weightKg: "100", reps: "" }),
+    );
+    expect(bad?.errors?.reps?.length).toBeGreaterThan(0);
+    expect(bad?.values).toMatchObject({ exercise: "스쿼트", weightKg: "100" });
+    expect(addSet).not.toHaveBeenCalled();
+    // 맨몸(무게 0)은 무게 없이 안내(몇 번째 세트인지는 서버가 그날 그 종목 세트를 세어서)
+    vi.mocked(countSets).mockResolvedValueOnce(1);
+    expect(
+      await addSetAction(
+        "2026-12-28",
+        undefined,
+        formData({ exercise: "턱걸이", weightKg: "", reps: "8" }),
+      ),
+    ).toEqual({ done: true, message: "턱걸이 1세트: 8회를 추가했습니다." });
+  });
+
+  test("세트 지우기·종목 찾기: 관리자 확인, 틀린 날짜는 무시", async () => {
+    await deleteSetAction("s1", "2026-12-28");
+    expect(deleteSet).toHaveBeenCalledWith("s1");
+    expect(revalidatePath).toHaveBeenCalledWith("/diet/2026-12-28");
+    vi.mocked(deleteSet).mockClear();
+    await deleteSetAction("s1", "../x");
+    expect(deleteSet).not.toHaveBeenCalled();
+    expect(await searchExercisesAction("스쿼")).toEqual([
+      { name: "스쿼트", weightKg: 100, reps: 5 },
+    ]);
+    expect(searchExercises).toHaveBeenCalledWith("스쿼");
+    expect(verifySession).toHaveBeenCalledTimes(3);
   });
 });

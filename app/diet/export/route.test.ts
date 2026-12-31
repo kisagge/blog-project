@@ -19,6 +19,13 @@ vi.mock("@/lib/weights", async (orig) => ({
   getWeightsBetween: vi.fn(async () => [{ date: "2026-12-28", kg: 72.4 }]),
 }));
 
+vi.mock("@/lib/workouts", async (orig) => ({
+  ...(await orig<typeof import("@/lib/workouts")>()),
+  listSetsBetween: vi.fn(async () => [
+    { date: "2026-12-28", exercise: "스쿼트", weightKg: 100, reps: 5 },
+  ]),
+}));
+
 import { GET } from "@/app/diet/export/route";
 import { verifySession } from "@/lib/dal";
 import { listMealsBetween } from "@/lib/meals";
@@ -53,6 +60,15 @@ describe("식단 CSV 내보내기(관리자)", () => {
     expect((await body(res)).split("\r\n").slice(0, 2)).toEqual([
       "날짜,체중(kg)",
       "2026-12-28,72.4",
+    ]);
+  });
+
+  test("운동 CSV(세트마다 한 줄, 볼륨 포함)", async () => {
+    const res = await GET(req("kind=workouts&from=2026-12-01&to=2026-12-31"));
+    expect(res.headers.get("Content-Disposition")).toContain("diet-workouts-");
+    expect((await body(res)).split("\r\n").slice(0, 2)).toEqual([
+      "날짜,종목,무게(kg),횟수,볼륨(kg)",
+      "2026-12-28,스쿼트,100,5,500",
     ]);
   });
 

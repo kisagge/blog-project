@@ -21,6 +21,7 @@ import { INPUT_CLASS } from "@/lib/ui";
 import SelectChevron from "./select-chevron";
 import ReminderForm from "./reminder-form";
 import { getReminders } from "@/lib/diet-reminder";
+import { personalRecords, workoutDaysBetween } from "@/lib/workouts";
 
 export const metadata = { title: "식단", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -134,6 +135,13 @@ export default async function DietMonthPage({
     weeks: SUMMARY_WEEKS,
   });
   const reminders = await getReminders();
+  const [monthWorkouts, weekWorkouts, records] = [
+    await workoutDaysBetween(`${year}-${mm}-01`, `${year}-${mm}-31`),
+    await workoutDaysBetween(summaryFrom, today),
+    await personalRecords(10),
+  ];
+  const workoutDaysIn = (start: string, end: string) =>
+    [...weekWorkouts.keys()].filter((d) => d >= start && d <= end).length;
   // 내보내기 기본 기간: 보고 있는 달(오늘까지)
   const exportFrom = `${year}-${mm}-01`;
   const monthEnd = new Date(Date.UTC(year, month, 0))
@@ -227,6 +235,7 @@ export default async function DietMonthPage({
                 if (!date) return <td key={j} />;
                 const t = totals.get(date);
                 const kg = kgByDate.get(date);
+                const wo = monthWorkouts.get(date);
                 const day = Number(date.slice(8));
                 const isToday = date === today;
                 return (
@@ -235,11 +244,12 @@ export default async function DietMonthPage({
                       href={`/diet/${date}`}
                       aria-current={isToday ? "date" : undefined}
                       aria-label={`${month}월 ${day}일: ${
-                        t || kg !== undefined
+                        t || kg !== undefined || wo
                           ? [
                               t &&
                                 `${t.kcal.toLocaleString()}kcal, 단백질 ${t.proteinG}g`,
                               kg !== undefined && `체중 ${kg}kg`,
+                              wo && `운동 ${wo.exercises}종목 ${wo.sets}세트`,
                             ]
                               .filter(Boolean)
                               .join(", ")
@@ -251,8 +261,17 @@ export default async function DietMonthPage({
                           : "border-black/[.08] dark:border-white/[.145]"
                       }`}
                     >
-                      <span className={isToday ? "font-semibold" : ""}>
+                      <span
+                        className={`flex items-center justify-between ${isToday ? "font-semibold" : ""}`}
+                      >
                         {day}
+                        {/* 운동한 날 표시(뜻은 칸 이름과 아래 범례에 글자로) */}
+                        {wo && (
+                          <span
+                            aria-hidden="true"
+                            className="size-2 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                          />
+                        )}
                       </span>
                       {t && (
                         <>
@@ -283,6 +302,13 @@ export default async function DietMonthPage({
           ))}
         </tbody>
       </table>
+      <p
+        aria-hidden="true"
+        className="mt-1 flex items-center gap-1.5 text-xs text-zinc-600 dark:text-zinc-300"
+      >
+        <span className="inline-block size-2 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+        운동한 날
+      </p>
 
       <section aria-labelledby="weight-trend" className="mt-8">
         <h2 id="weight-trend" className="text-lg font-semibold">
@@ -377,6 +403,11 @@ export default async function DietMonthPage({
                 >
                   <th scope="row" className="py-1.5 pr-2 font-normal">
                     {md(w.start)}~{md(w.end)}
+                    {workoutDaysIn(w.start, w.end) > 0 && (
+                      <span className="block text-xs text-zinc-600 dark:text-zinc-300">
+                        운동 {workoutDaysIn(w.start, w.end)}일
+                      </span>
+                    )}
                   </th>
                   <td className="py-1.5 pr-2">
                     {w.kcal === null ? (
@@ -415,6 +446,66 @@ export default async function DietMonthPage({
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section aria-labelledby="records-title" className="mt-8">
+        <h2 id="records-title" className="text-lg font-semibold">
+          종목별 최고 기록
+        </h2>
+        {records.length === 0 ? (
+          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
+            운동 기록이 없습니다. 날짜를 눌러 세트를 적으면 여기에 종목별 최고
+            기록이 나옵니다.
+          </p>
+        ) : (
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full text-left text-sm tabular-nums">
+              <caption className="sr-only">
+                최근에 한 종목부터 최고 무게(같으면 횟수 많은 세트)와 추정
+                1RM(Epley 공식)
+              </caption>
+              <thead>
+                <tr className="border-b border-black/[.08] text-xs text-zinc-600 dark:border-white/[.145] dark:text-zinc-300">
+                  <th scope="col" className="py-1.5 pr-2 font-normal">
+                    종목
+                  </th>
+                  <th scope="col" className="py-1.5 pr-2 font-normal">
+                    최고 무게
+                  </th>
+                  <th scope="col" className="py-1.5 font-normal">
+                    추정 1RM
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((r) => (
+                  <tr
+                    key={r.name}
+                    className="border-b border-black/[.06] dark:border-white/[.1]"
+                  >
+                    <th scope="row" className="py-1.5 pr-2 font-normal">
+                      {r.name}
+                      <span className="block text-xs text-zinc-600 dark:text-zinc-300">
+                        마지막 {md(r.lastDate)}
+                      </span>
+                    </th>
+                    <td className="py-1.5 pr-2">
+                      {r.best.weightKg > 0
+                        ? `${r.best.weightKg}kg × ${r.best.reps}회`
+                        : `${r.best.reps}회(맨몸)`}
+                      <span className="block text-xs text-zinc-600 dark:text-zinc-300">
+                        {md(r.best.date)}
+                      </span>
+                    </td>
+                    <td className="py-1.5">
+                      {r.e1rm > 0 ? `${r.e1rm}kg` : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       <section aria-labelledby="reminder-title" className="mt-8">
@@ -456,6 +547,7 @@ export default async function DietMonthPage({
               >
                 <option value="meals">식단 기록</option>
                 <option value="weights">체중</option>
+                <option value="workouts">운동 기록</option>
               </select>
               <SelectChevron />
             </div>

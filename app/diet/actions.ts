@@ -19,6 +19,13 @@ import { submittedValues, type FormState } from "@/lib/form-state";
 import { DAY_MS } from "@/lib/kst";
 import { deleteWeight, setWeight, WeightInputSchema } from "@/lib/weights";
 import { setReminder } from "@/lib/diet-reminder";
+import {
+  addSet,
+  countSets,
+  deleteSet,
+  searchExercises,
+  WorkoutSetSchema,
+} from "@/lib/workouts";
 
 // 식단 기록 액션 — 관리자 개인용(모든 액션이 먼저 verifySession).
 
@@ -178,4 +185,44 @@ export async function saveRemindersAction(
   await setReminder("meals", formData.get("mealsOn") === "on", mealsHour);
   revalidatePath("/diet");
   return { done: true, message: "알림 설정을 저장했습니다." };
+}
+
+// 운동 세트 추가. 결과 안내에 종목·몇 번째 세트·무게×횟수(맨몸은 횟수만) — 같은 세트를 이어 넣을 때 확인하기 쉽게.
+const SET_FIELDS = ["exercise", "weightKg", "reps"] as const;
+export async function addSetAction(
+  date: string,
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await verifySession();
+  const parsed = WorkoutSetSchema.safeParse({
+    date,
+    ...Object.fromEntries(SET_FIELDS.map((f) => [f, formData.get(f) ?? ""])),
+  });
+  if (!parsed.success)
+    return {
+      errors: fieldErrors(parsed.error),
+      values: submittedValues(formData, SET_FIELDS),
+    };
+  const { exercise, weightKg, reps } = parsed.data;
+  await addSet(parsed.data);
+  const n = await countSets(date, exercise);
+  revalidateDay(date);
+  return {
+    done: true,
+    message: `${exercise} ${n}세트: ${weightKg > 0 ? `${weightKg}kg × ` : ""}${reps}회를 추가했습니다.`,
+  };
+}
+
+export async function deleteSetAction(id: string, date: string) {
+  await verifySession();
+  if (!isMealDate(date)) return;
+  await deleteSet(id);
+  revalidateDay(date);
+}
+
+// 전에 한 종목(이름·지난번 마지막 세트) — 입력칸 채우기용.
+export async function searchExercisesAction(query: string) {
+  await verifySession();
+  return searchExercises(String(query).slice(0, 40));
 }

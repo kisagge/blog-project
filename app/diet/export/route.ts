@@ -7,13 +7,14 @@ import {
 } from "@/lib/meals";
 import { getWeightsBetween } from "@/lib/weights";
 import { toCsv } from "@/lib/diet-report";
+import { listSetsBetween } from "@/lib/workouts";
 
 export const dynamic = "force-dynamic";
 
 const MAX_DAYS = 3660; // 한 번에 10년까지
 
 // 식단·체중 CSV 내보내기(관리자 개인용 — proxy도 /diet/*를 막지만 여기서도 먼저 확인).
-// ?kind=meals|weights&from=YYYY-MM-DD&to=YYYY-MM-DD → 첨부 파일(엑셀에서 바로 열리게 BOM).
+// ?kind=meals|weights|workouts&from=YYYY-MM-DD&to=YYYY-MM-DD → 첨부 파일(엑셀에서 바로 열리게 BOM).
 export async function GET(req: Request) {
   await verifySession();
   const q = new URL(req.url).searchParams;
@@ -24,7 +25,7 @@ export async function GET(req: Request) {
     (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
     86_400_000;
   if (
-    (kind !== "meals" && kind !== "weights") ||
+    (kind !== "meals" && kind !== "weights" && kind !== "workouts") ||
     !isMealDate(from) ||
     !isMealDate(to) ||
     span < 0 ||
@@ -44,10 +45,21 @@ export async function GET(req: Request) {
             r.proteinG,
           ]),
         )
-      : toCsv(
-          ["날짜", "체중(kg)"],
-          (await getWeightsBetween(from, to)).map((w) => [w.date, w.kg]),
-        );
+      : kind === "workouts"
+        ? toCsv(
+            ["날짜", "종목", "무게(kg)", "횟수", "볼륨(kg)"],
+            (await listSetsBetween(from, to)).map((s) => [
+              s.date,
+              s.exercise,
+              s.weightKg,
+              s.reps,
+              Math.round(s.weightKg * s.reps * 10) / 10,
+            ]),
+          )
+        : toCsv(
+            ["날짜", "체중(kg)"],
+            (await getWeightsBetween(from, to)).map((w) => [w.date, w.kg]),
+          );
   return new Response(csv, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",

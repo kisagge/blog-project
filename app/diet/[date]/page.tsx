@@ -16,6 +16,9 @@ import CopyMealButton from "../copy-meal-button";
 import WeightForm from "../weight-form";
 import { getWeight, latestWeightOnOrBefore, proteinPerKg } from "@/lib/weights";
 import CopyFromDate from "../copy-from-date";
+import WorkoutForm from "../workout-form";
+import DeleteSetButton from "../delete-set-button";
+import { getWorkoutDay } from "@/lib/workouts";
 
 export const metadata = { title: "식단 기록", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -47,6 +50,7 @@ export default async function DietDayPage({
   ];
   // 1kg당 단백질: 그날 체중, 없으면 그 전 가장 최근 체중
   const basis = await latestWeightOnOrBefore(date);
+  const workout = await getWorkoutDay(date);
   // 오늘 기록이면 시간대로 끼니를 골라 둔다(바꿀 수 있음), 다른 날은 아침.
   const defaultMeal: Meal =
     date === today ? mealForHour(kstHour()) : "breakfast";
@@ -142,6 +146,64 @@ export default async function DietDayPage({
           )}
         </section>
       ))}
+
+      <section
+        aria-labelledby="workout-title"
+        className="mt-8 border-t border-black/[.08] pt-6 dark:border-white/[.145]"
+      >
+        <h2
+          id="workout-title"
+          tabIndex={-1}
+          className="flex items-baseline gap-2 text-lg font-semibold"
+        >
+          운동
+          {workout.setCount > 0 && (
+            <span className="text-sm font-normal text-zinc-600 tabular-nums dark:text-zinc-300">
+              {workout.exercises.length}종목 · {workout.setCount}세트
+              {workout.volume > 0 &&
+                ` · 볼륨 ${workout.volume.toLocaleString()}kg`}
+            </span>
+          )}
+        </h2>
+        {workout.exercises.length === 0 ? (
+          <p className="mt-1 text-sm text-zinc-500">기록 없음</p>
+        ) : (
+          workout.exercises.map((ex) => (
+            <div key={ex.name} className="mt-3">
+              <h3 className="flex items-baseline gap-2 font-medium">
+                {ex.name}
+                {ex.volume > 0 && (
+                  <span className="text-xs font-normal text-zinc-600 tabular-nums dark:text-zinc-300">
+                    볼륨 {ex.volume.toLocaleString()}kg
+                  </span>
+                )}
+              </h3>
+              <ol className="mt-1 flex flex-col divide-y divide-black/[.06] text-sm dark:divide-white/[.1]">
+                {ex.sets.map((s, i) => (
+                  <li
+                    key={s.id}
+                    className="flex items-center justify-between gap-3 py-1.5"
+                  >
+                    <span className="tabular-nums">
+                      <span className="text-zinc-600 dark:text-zinc-300">
+                        {i + 1}세트
+                      </span>{" "}
+                      {s.weightKg > 0 ? `${s.weightKg}kg × ` : ""}
+                      {s.reps}회
+                    </span>
+                    <DeleteSetButton
+                      id={s.id}
+                      date={date}
+                      label={`${ex.name} ${i + 1}세트`}
+                    />
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))
+        )}
+        <WorkoutForm date={date} />
+      </section>
 
       <section aria-labelledby="copy-from-title" className="mt-8">
         <h2 id="copy-from-title" className="text-lg font-semibold">

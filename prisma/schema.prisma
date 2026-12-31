@@ -487,3 +487,16 @@ model DietReminder {
   hour        Int // KST 0~23시 — 이 시각이 지났는데 오늘 기록이 없으면 보냄
   lastSentDay String? // KST YYYY-MM-DD
 }
+
+// 운동 기록(관리자 개인용 — 식단 화면에서 함께). 세트 한 행: 종목·무게(맨몸은 0)·횟수. 순서는 넣은 시각.
+model WorkoutSet {
+  id        String   @id @default(uuid())
+  date      String // KST 날짜 YYYY-MM-DD
+  exercise  String
+  weightKg  Float // 소수 한 자리, 맨몸 0
+  reps      Int
+  createdAt DateTime @default(now())
+
+  @@index([date]) // 하루 보기·달력
+  @@index([exercise]) // 종목 찾기·최고 기록
+}
