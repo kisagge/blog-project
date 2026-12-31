@@ -35,6 +35,9 @@ export async function register() {
   startPublishScheduler();
   const { startRetentionScheduler } = await import("@/lib/retention");
   startRetentionScheduler();
+  // 식단·체중 기록 알림(관리자 개인용 웹 푸시) — 켜 둔 경우에만 보냄
+  const { startDietReminderScheduler } = await import("@/lib/diet-reminder");
+  startDietReminderScheduler();
 }
 
 // 서버 오류 요청 맥락. next start는 오류 스택·digest를 이미 컨테이너 로그에 찍지만 어느 요청에서
