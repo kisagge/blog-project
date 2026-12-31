@@ -437,6 +437,7 @@ export async function getAdminFeedsPage(
         id: true,
         slug: true,
         title: true,
+        pinnedAt: true,
         visibility: true,
         status: true,
         scheduledAt: true,
@@ -491,5 +492,57 @@ export async function findFeedLinkProblems(
       r.hiddenAt !== null
       ? [{ slug, problem: "unpublished" }]
       : [];
+  });
+}
+
+// ── 상단 고정(관리자 글을 홈·피드 첫 화면 위에) ──
+export const MAX_PINNED = 3;
+
+export function countPinnedFeeds() {
+  return prisma.feed.count({
+    where: { authorId: null, pinnedAt: { not: null } },
+  });
+}
+
+// 고정·해제. 고정은 게시된 관리자 글만, 최대 MAX_PINNED개(넘으면 안내 — 다른 글을 먼저 풀어야).
+export async function setFeedPinned(
+  id: string,
+  pinned: boolean,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!pinned) {
+    await prisma.feed.updateMany({ where: { id }, data: { pinnedAt: null } });
+    return { ok: true };
+  }
+  return prisma.$transaction(async (tx) => {
+    const n = await tx.feed.count({
+      where: { authorId: null, pinnedAt: { not: null }, id: { not: id } },
+    });
+    if (n >= MAX_PINNED)
+      return {
+        ok: false as const,
+        error: `상단 고정은 ${MAX_PINNED}개까지입니다. 다른 글의 고정을 먼저 풀어 주세요.`,
+      };
+    const { count } = await tx.feed.updateMany({
+      where: { id, authorId: null, status: "published" },
+      data: { pinnedAt: new Date() },
+    });
+    return count === 1
+      ? { ok: true as const }
+      : { ok: false as const, error: "게시된 글만 고정할 수 있습니다." };
+  });
+}
+
+// 뷰어가 볼 수 있는 고정 글(최근 고정 순). 홈·피드 첫 화면 위 "고정된 글".
+export function getPinnedFeeds(role: ViewerRole) {
+  return prisma.feed.findMany({
+    where: {
+      ...visibleFeedWhere(role),
+      authorId: null,
+      pinnedAt: { not: null },
+    },
+    // 같은 순간에 고정된 글도 순서가 흔들리지 않게 id로 동점 정리
+    orderBy: [{ pinnedAt: "desc" }, { id: "desc" }],
+    take: MAX_PINNED,
+    select: { slug: true, title: true, summary: true },
   });
 }

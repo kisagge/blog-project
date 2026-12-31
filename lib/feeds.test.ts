@@ -11,6 +11,9 @@ let getAdjacentFeeds: Feeds["getAdjacentFeeds"];
 let getFeedsByTag: Feeds["getFeedsByTag"];
 let countFeedsByTag: Feeds["countFeedsByTag"];
 let findFeedLinkProblems: Feeds["findFeedLinkProblems"];
+let setFeedPinned: Feeds["setFeedPinned"];
+let getPinnedFeeds: Feeds["getPinnedFeeds"];
+let countPinnedFeeds: Feeds["countPinnedFeeds"];
 let getArchiveFeeds: Feeds["getArchiveFeeds"];
 let cleanup: () => Promise<void>;
 let prisma: Awaited<ReturnType<typeof setupTestDb>>["prisma"];
@@ -119,6 +122,9 @@ beforeAll(async () => {
     getFeedsByTag,
     countFeedsByTag,
     findFeedLinkProblems,
+    setFeedPinned,
+    getPinnedFeeds,
+    countPinnedFeeds,
     getArchiveFeeds,
   } = await import("@/lib/feeds"));
 });
@@ -985,5 +991,50 @@ describe("글 링크 점검", () => {
     ]);
     expect(await findFeedLinkProblems([])).toEqual([]);
     await prisma.feed.delete({ where: { id: "lint-draft" } });
+  });
+});
+
+describe("글 상단 고정", () => {
+  test("게시된 관리자 글만 최대 3개 — 뷰어가 볼 수 있는 것만 최근 고정 순, 해제하면 빠짐", async () => {
+    const mk = (id: string, extra: Record<string, unknown> = {}) =>
+      prisma.feed.create({
+        data: {
+          id,
+          slug: id,
+          title: id,
+          content: "c",
+          visibility: "public",
+          ...extra,
+        },
+      });
+    await mk("pin-a");
+    await mk("pin-b", { visibility: "members" });
+    await mk("pin-c");
+    await mk("pin-d");
+    await mk("pin-draft", { status: "draft" });
+    expect(await setFeedPinned("pin-a", true)).toEqual({ ok: true });
+    expect(await setFeedPinned("pin-b", true)).toEqual({ ok: true });
+    expect(await setFeedPinned("pin-c", true)).toEqual({ ok: true });
+    expect(await setFeedPinned("pin-d", true)).toEqual({
+      ok: false,
+      error: "상단 고정은 3개까지입니다. 다른 글의 고정을 먼저 풀어 주세요.",
+    });
+    expect((await setFeedPinned("pin-draft", true)).ok).toBe(false);
+    expect((await getPinnedFeeds("anon")).map((f) => f.slug)).toEqual([
+      "pin-c",
+      "pin-a",
+    ]);
+    expect((await getPinnedFeeds("member")).map((f) => f.slug)).toEqual([
+      "pin-c",
+      "pin-b",
+      "pin-a",
+    ]);
+    expect(await setFeedPinned("pin-c", false)).toEqual({ ok: true });
+    expect((await getPinnedFeeds("anon")).map((f) => f.slug)).toEqual([
+      "pin-a",
+    ]);
+    expect(await countPinnedFeeds()).toBe(2);
+    for (const id of ["pin-a", "pin-b", "pin-c", "pin-d", "pin-draft"])
+      await prisma.feed.delete({ where: { id } });
   });
 });

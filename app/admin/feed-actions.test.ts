@@ -16,6 +16,7 @@ let updateFeed: Actions["updateFeed"];
 let createFeed: Actions["createFeed"];
 let publishNowAction: Actions["publishNowAction"];
 let cancelScheduleAction: Actions["cancelScheduleAction"];
+let pinFeedAction: Actions["pinFeedAction"];
 let prisma: Awaited<ReturnType<typeof setupTestDb>>["prisma"];
 let cleanup: () => Promise<void>;
 
@@ -23,8 +24,13 @@ beforeAll(async () => {
   const db = await setupTestDb();
   cleanup = db.cleanup;
   prisma = db.prisma;
-  ({ updateFeed, createFeed, publishNowAction, cancelScheduleAction } =
-    await import("@/app/admin/feed-actions"));
+  ({
+    updateFeed,
+    createFeed,
+    publishNowAction,
+    cancelScheduleAction,
+    pinFeedAction,
+  } = await import("@/app/admin/feed-actions"));
 });
 afterAll(async () => {
   await cleanup();
@@ -397,5 +403,34 @@ describe("글 주소 변경 → 옛 주소 보존", () => {
     ).catch(() => {}); // redirect
     const { resolveSlugAlias } = await import("@/lib/feed-slugs");
     expect(await resolveSlugAlias("old-addr")).toBe("new-addr");
+  });
+});
+
+describe("상단 고정 액션", () => {
+  test("관리자 글 목록에서 고정·해제(감사 기록), 결과는 다음 화면에", async () => {
+    const f = await prisma.feed.create({
+      data: {
+        slug: "pin-act",
+        title: "고정할 글",
+        content: "c",
+        visibility: "public",
+      },
+    });
+    await pinFeedAction(formData({ id: f.id, pin: "1" }));
+    expect(
+      (await prisma.feed.findUniqueOrThrow({ where: { id: f.id } })).pinnedAt,
+    ).toBeInstanceOf(Date);
+    const { logAudit } = await import("@/lib/audit");
+    expect(logAudit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "feed.pin",
+        targetId: f.id,
+        summary: expect.stringContaining("고정할 글"),
+      }),
+    );
+    await pinFeedAction(formData({ id: f.id, pin: "0" }));
+    expect(
+      (await prisma.feed.findUniqueOrThrow({ where: { id: f.id } })).pinnedAt,
+    ).toBeNull();
   });
 });

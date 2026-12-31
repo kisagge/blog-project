@@ -1,4 +1,5 @@
-import { searchFeeds } from "@/lib/feeds";
+import { getPinnedFeeds, searchFeeds } from "@/lib/feeds";
+import PinnedFeeds from "../pinned-feeds";
 import { getViewerRole } from "@/lib/dal";
 import FeedList from "./feed-list";
 import { toFeedCard } from "./feed-card";
@@ -29,10 +30,17 @@ export default async function FeedListPage({
     author: "admin",
     tag,
   });
+  // 고정된 글은 거르지 않은 첫 화면에서만(검색·태그 결과 위엔 두지 않음)
+  const pinned = q || tag ? [] : await getPinnedFeeds(role);
 
   return (
     <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12">
       <h1 className="mb-8 text-2xl font-semibold tracking-tight">피드</h1>
+      {pinned.length > 0 && (
+        <div className="mb-10">
+          <PinnedFeeds items={pinned} />
+        </div>
+      )}
       <FeedList
         key={tag ?? ""}
         initialItems={items.map(toFeedCard)}
