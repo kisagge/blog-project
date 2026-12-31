@@ -479,3 +479,11 @@ model WeightEntry {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+// 식단·체중 기록 알림(관리자 개인용 웹 푸시). kind별 한 행 — 켜기·시각(KST 시)·마지막으로 보낸 날(하루 한 번).
+model DietReminder {
+  kind        String  @id // "weight" | "meals"
+  enabled     Boolean @default(false)
+  hour        Int // KST 0~23시 — 이 시각이 지났는데 오늘 기록이 없으면 보냄
+  lastSentDay String? // KST YYYY-MM-DD
+}

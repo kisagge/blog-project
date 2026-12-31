@@ -20,6 +20,9 @@ vi.mock("@/lib/meals", async (orig) => ({
   ]),
 }));
 
+vi.mock("@/lib/diet-reminder", () => ({
+  setReminder: vi.fn(async () => undefined),
+}));
 vi.mock("@/lib/weights", async (orig) => ({
   ...(await orig<typeof import("@/lib/weights")>()),
   setWeight: vi.fn(async () => undefined),
@@ -32,6 +35,7 @@ import {
   copyMealAction,
   deleteMealAction,
   deleteWeightAction,
+  saveRemindersAction,
   saveWeightAction,
   searchFoodsAction,
   updateMealAction,
@@ -46,6 +50,7 @@ import {
   updateMeal,
 } from "@/lib/meals";
 import { deleteWeight, setWeight } from "@/lib/weights";
+import { setReminder } from "@/lib/diet-reminder";
 import { revalidatePath } from "next/cache";
 import { formData } from "@/test/helpers";
 
@@ -203,5 +208,25 @@ describe("식단 액션(관리자 전용)", () => {
       message:
         "가져온 기록이 없습니다(그날 기록이 없거나, 이미 채운 끼니는 건너뜁니다).",
     });
+  });
+
+  test("기록 알림 저장: 관리자 확인 → 켜기·시각(0~23시) 저장, 체크 안 하면 끔, 틀린 시각은 오류", async () => {
+    expect(
+      await saveRemindersAction(
+        undefined,
+        formData({ weightOn: "on", weightHour: "8", mealsHour: "21" }),
+      ),
+    ).toEqual({ done: true, message: "알림 설정을 저장했습니다." });
+    expect(verifySession).toHaveBeenCalled();
+    expect(setReminder).toHaveBeenCalledWith("weight", true, 8);
+    expect(setReminder).toHaveBeenCalledWith("meals", false, 21);
+    vi.mocked(setReminder).mockClear();
+    expect(
+      await saveRemindersAction(
+        undefined,
+        formData({ weightHour: "24", mealsHour: "21" }),
+      ),
+    ).toEqual({ error: "알림 시각이 올바르지 않습니다." });
+    expect(setReminder).not.toHaveBeenCalled();
   });
 });

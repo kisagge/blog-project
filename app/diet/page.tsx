@@ -19,6 +19,8 @@ import WeightChart from "./weight-chart";
 import { summarizeWeeks } from "@/lib/diet-report";
 import { INPUT_CLASS } from "@/lib/ui";
 import SelectChevron from "./select-chevron";
+import ReminderForm from "./reminder-form";
+import { getReminders } from "@/lib/diet-reminder";
 
 export const metadata = { title: "식단", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -131,6 +133,7 @@ export default async function DietMonthPage({
     weights: await getWeightsBetween(summaryFrom, today),
     weeks: SUMMARY_WEEKS,
   });
+  const reminders = await getReminders();
   // 내보내기 기본 기간: 보고 있는 달(오늘까지)
   const exportFrom = `${year}-${mm}-01`;
   const monthEnd = new Date(Date.UTC(year, month, 0))
@@ -412,6 +415,20 @@ export default async function DietMonthPage({
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section aria-labelledby="reminder-title" className="mt-8">
+        <h2 id="reminder-title" className="text-lg font-semibold">
+          기록 알림
+        </h2>
+        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-300">
+          정한 시각이 지났는데 오늘 기록이 없으면 하루 한 번 푸시로 알려 줍니다.
+          이 기기에서 알림을 켜 둬야 받습니다.
+        </p>
+        <ReminderForm
+          reminders={reminders}
+          vapidKey={process.env.VAPID_PUBLIC_KEY}
+        />
       </section>
 
       <section aria-labelledby="export-title" className="mt-8">

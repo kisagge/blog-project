@@ -18,6 +18,7 @@ import { fieldErrors } from "@/lib/validation";
 import { submittedValues, type FormState } from "@/lib/form-state";
 import { DAY_MS } from "@/lib/kst";
 import { deleteWeight, setWeight, WeightInputSchema } from "@/lib/weights";
+import { setReminder } from "@/lib/diet-reminder";
 
 // 식단 기록 액션 — 관리자 개인용(모든 액션이 먼저 verifySession).
 
@@ -156,4 +157,25 @@ export async function copyFromDateAction(
       ? `${parts.join(", ")}를 가져왔습니다.`
       : "가져온 기록이 없습니다(그날 기록이 없거나, 이미 채운 끼니는 건너뜁니다).",
   };
+}
+
+// 기록 알림 설정(체중·식단 각각 켜기·KST 시). 체크하지 않은 알림은 끈다.
+export async function saveRemindersAction(
+  _state: FormState,
+  formData: FormData,
+): Promise<FormState> {
+  await verifySession();
+  const hourOf = (name: string) => {
+    const raw = String(formData.get(name) ?? "");
+    const h = Number(raw);
+    return raw !== "" && Number.isInteger(h) && h >= 0 && h <= 23 ? h : null;
+  };
+  const weightHour = hourOf("weightHour");
+  const mealsHour = hourOf("mealsHour");
+  if (weightHour === null || mealsHour === null)
+    return { error: "알림 시각이 올바르지 않습니다." };
+  await setReminder("weight", formData.get("weightOn") === "on", weightHour);
+  await setReminder("meals", formData.get("mealsOn") === "on", mealsHour);
+  revalidatePath("/diet");
+  return { done: true, message: "알림 설정을 저장했습니다." };
 }
