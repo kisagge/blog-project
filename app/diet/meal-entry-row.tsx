@@ -12,6 +12,8 @@ type Entry = {
   name: string;
   kcal: number;
   proteinG: number;
+  carbsG: number | null;
+  fatG: number | null;
 };
 
 // 기록 한 줄: 이름·칼로리·단백질 + 수정(그 자리에서)·삭제(확인 창).
@@ -32,6 +34,8 @@ export default function MealEntryRow({
     name: entry.name,
     kcal: String(entry.kcal),
     proteinG: String(entry.proteinG),
+    carbsG: entry.carbsG === null ? "" : String(entry.carbsG),
+    fatG: entry.fatG === null ? "" : String(entry.fatG),
   };
   const [values, setValues] = useState(initial);
   const editBtn = useRef<HTMLButtonElement>(null);
@@ -90,6 +94,12 @@ export default function MealEntryRow({
       <span className="min-w-0 flex-1 truncate">{entry.name}</span>
       <span className="text-zinc-600 tabular-nums dark:text-zinc-300">
         {entry.kcal.toLocaleString()} kcal · {entry.proteinG}g
+        {(entry.carbsG !== null || entry.fatG !== null) && (
+          <span className="block text-xs">
+            탄수 {entry.carbsG === null ? "—" : `${entry.carbsG}g`} · 지방{" "}
+            {entry.fatG === null ? "—" : `${entry.fatG}g`}
+          </span>
+        )}
       </span>
       <span className="flex gap-2">
         <button

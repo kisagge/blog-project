@@ -11,6 +11,8 @@ vi.mock("@/lib/meals", async (orig) => ({
       name: "김밥",
       kcal: 420,
       proteinG: 12.5,
+      carbsG: 70,
+      fatG: null,
     },
   ]),
 }));
@@ -50,8 +52,8 @@ describe("식단 CSV 내보내기(관리자)", () => {
     );
     expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect((await body(res)).split("\r\n").slice(0, 2)).toEqual([
-      "날짜,끼니,음식,칼로리(kcal),단백질(g)",
-      "2026-12-28,점심,김밥,420,12.5",
+      "날짜,끼니,음식,칼로리(kcal),단백질(g),탄수화물(g),지방(g)",
+      "2026-12-28,점심,김밥,420,12.5,70,", // 적지 않은 값은 빈 칸
     ]);
   });
 

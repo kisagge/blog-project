@@ -22,6 +22,20 @@ const numberMessages = (missing: string, notNumber: string) => ({
     iss.input === undefined ? missing : notNumber,
 });
 
+// 선택 입력 g(탄수화물·지방): 비우거나 칸이 없으면 null(적지 않음 — 0과 다르다), 0~1000·소수 한 자리.
+function optionalGrams(label: string) {
+  return z
+    .preprocess(
+      (v) => (v === "" || v == null ? null : Number(v)),
+      z
+        .number({ error: `${label}을 숫자로 입력하세요.` })
+        .min(0, "0 이상으로 입력하세요.")
+        .max(1000, "1000 이하로 입력하세요.")
+        .nullable(),
+    )
+    .transform((v) => (v === null ? null : Math.round(v * 10) / 10));
+}
+
 // 폼 값 검사(문자열로 들어옴). 이름 1~60자, 칼로리 0~10000 정수, 단백질 0~1000g 소수 한 자리.
 export const MealInputSchema = z.object({
   date: z.string().refine(isMealDate, "날짜가 올바르지 않습니다."),
@@ -52,6 +66,8 @@ export const MealInputSchema = z.object({
         .max(1000, "1000 이하로 입력하세요."),
     )
     .transform((v) => Math.round(v * 10) / 10),
+  carbsG: optionalGrams("탄수화물"),
+  fatG: optionalGrams("지방"),
 });
 export type MealInput = z.infer<typeof MealInputSchema>;
 
@@ -68,13 +84,19 @@ const round1 = (v: number) => Math.round(v * 10) / 10;
 
 export type Totals = { kcal: number; proteinG: number };
 
-export async function addMeal(input: MealInput) {
+// 저장 값: 탄수·지방은 선택(넘기지 않으면 빈 값).
+export type MealSave = Omit<MealInput, "carbsG" | "fatG"> & {
+  carbsG?: number | null;
+  fatG?: number | null;
+};
+
+export async function addMeal(input: MealSave) {
   return prisma.mealEntry.create({ data: input, select: { id: true } });
 }
 
 export async function updateMeal(
   id: string,
-  input: Omit<MealInput, "date">,
+  input: Omit<MealSave, "date">,
 ): Promise<boolean> {
   const { count } = await prisma.mealEntry.updateMany({
     where: { id },
@@ -93,7 +115,15 @@ export async function getDay(date: string) {
   const rows = await prisma.mealEntry.findMany({
     where: { date },
     orderBy: { createdAt: "asc" },
-    select: { id: true, meal: true, name: true, kcal: true, proteinG: true },
+    select: {
+      id: true,
+      meal: true,
+      name: true,
+      kcal: true,
+      proteinG: true,
+      carbsG: true,
+      fatG: true,
+    },
   });
   const meals = MEALS.map((meal) => {
     const entries = rows.filter((r) => r.meal === meal);
@@ -102,6 +132,9 @@ export async function getDay(date: string) {
       entries,
       kcal: entries.reduce((s, e) => s + e.kcal, 0),
       proteinG: round1(entries.reduce((s, e) => s + e.proteinG, 0)),
+      // 탄수·지방은 적은 값만 더한다(빈 값은 0이 아니라 "안 적음")
+      carbsG: round1(entries.reduce((s, e) => s + (e.carbsG ?? 0), 0)),
+      fatG: round1(entries.reduce((s, e) => s + (e.fatG ?? 0), 0)),
     };
   });
   return {
@@ -109,7 +142,11 @@ export async function getDay(date: string) {
     total: {
       kcal: meals.reduce((s, g) => s + g.kcal, 0),
       proteinG: round1(meals.reduce((s, g) => s + g.proteinG, 0)),
+      carbsG: round1(meals.reduce((s, g) => s + g.carbsG, 0)),
+      fatG: round1(meals.reduce((s, g) => s + g.fatG, 0)),
     },
+    // 그날 탄수·지방을 하나라도 적었는지 — 안 적은 날은 "탄수 0g"이라고 보여 주지 않게
+    hasMacros: rows.some((r) => r.carbsG !== null || r.fatG !== null),
   };
 }
 
@@ -163,7 +200,13 @@ export async function copyMeal(
   const rows = await prisma.mealEntry.findMany({
     where: { date: fromDate, meal },
     orderBy: { createdAt: "asc" },
-    select: { name: true, kcal: true, proteinG: true },
+    select: {
+      name: true,
+      kcal: true,
+      proteinG: true,
+      carbsG: true,
+      fatG: true,
+    },
   });
   if (rows.length === 0) return 0;
   // 대상 끼니가 비어 있을 때만 — 탭 두 개·재전송으로 두 번 와도 한 번만 들어가게(확인과 넣기를 한 트랜잭션에서,
@@ -203,11 +246,23 @@ export async function searchFoods(query: string, limit = 8) {
   const rows = await prisma.mealEntry.findMany({
     where: { name: { contains: q } },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-    select: { name: true, kcal: true, proteinG: true },
+    select: {
+      name: true,
+      kcal: true,
+      proteinG: true,
+      carbsG: true,
+      fatG: true,
+    },
     take: 200,
   });
   const seen = new Set<string>();
-  const out: { name: string; kcal: number; proteinG: number }[] = [];
+  const out: {
+    name: string;
+    kcal: number;
+    proteinG: number;
+    carbsG: number | null;
+    fatG: number | null;
+  }[] = [];
   for (const r of rows) {
     if (seen.has(r.name)) continue;
     seen.add(r.name);
@@ -233,7 +288,15 @@ export async function listMealsBetween(from: string, to: string) {
   const rows = await prisma.mealEntry.findMany({
     where: { date: { gte: from, lte: to } },
     orderBy: [{ date: "asc" }, { createdAt: "asc" }],
-    select: { date: true, meal: true, name: true, kcal: true, proteinG: true },
+    select: {
+      date: true,
+      meal: true,
+      name: true,
+      kcal: true,
+      proteinG: true,
+      carbsG: true,
+      fatG: true,
+    },
   });
   const order = (m: string) => MEALS.indexOf(m as Meal);
   // 날짜 안에서 끼니 순(정렬은 안정적이라 같은 끼니는 넣은 순 유지)
@@ -262,7 +325,13 @@ export async function frequentFoods(since: string, limit = 6) {
     // 기간 안의 기록만 — 상위 음식은 정의상 그 기간에 먹은 기록이 있어 결과가 같고, 해가 갈수록 전 기간을 읽지 않게
     where: { name: { in: top.map((t) => t.name) }, date: { gte: since } },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-    select: { name: true, kcal: true, proteinG: true },
+    select: {
+      name: true,
+      kcal: true,
+      proteinG: true,
+      carbsG: true,
+      fatG: true,
+    },
   });
   return top.map((t) => rows.find((r) => r.name === t.name)!);
 }

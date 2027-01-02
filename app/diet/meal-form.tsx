@@ -6,7 +6,18 @@ import { AMOUNTS, MEAL_LABEL, scaleFood, type Meal } from "@/lib/meal-labels";
 import { addMealAction, searchFoodsAction } from "./actions";
 import MealFields, { type MealFieldValues } from "./meal-fields";
 
-type Food = { name: string; kcal: number; proteinG: number };
+type Food = {
+  name: string;
+  kcal: number;
+  proteinG: number;
+  carbsG: number | null;
+  fatG: number | null;
+};
+type Amounts = Omit<Food, "name">;
+const text = (v: number | null) => (v === null ? "" : String(v));
+// 칸 값 → 숫자(비었거나 숫자가 아니면 null — 선택 칸)
+const num = (v: string) =>
+  v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
 
 // 음식 추가: 숫자는 직접 입력이 기본. 이름을 치면 전에 먹은 음식이 아래에 뜨고, 고르면 칼로리·단백질이 채워진다
 // (고쳐서 저장 가능). 목록은 보통 버튼(Tab으로 이동) + 개수 안내(aria-live) — 콤보박스 키 조작 없이도 쓰게.
@@ -29,15 +40,15 @@ export default function MealForm({
     name: "",
     kcal: "",
     proteinG: "",
+    carbsG: "",
+    fatG: "",
   });
   const [values, setValues] = useState<MealFieldValues>(empty(defaultMeal));
   const [foods, setFoods] = useState<Food[]>([]);
   const [picked, setPicked] = useState(""); // 방금 고른 이름 — 같은 이름으로 다시 찾지 않게
   const seq = useRef(0);
   // 양 배수의 기준(1인분) 값 — 누를 때마다 곱해지지 않게. 숫자를 직접 고치면 그 값이 새 기준(null = 지금 칸 값).
-  const [base, setBase] = useState<{ kcal: number; proteinG: number } | null>(
-    null,
-  );
+  const [base, setBase] = useState<Amounts | null>(null);
   const [amount, setAmount] = useState(1);
 
   // 저장되면 입력칸을 비우고(끼니는 그대로 — 같은 끼니를 이어 적는 경우가 많다) 이름 칸으로.
@@ -81,9 +92,16 @@ export default function MealForm({
       name: f.name,
       kcal: String(f.kcal),
       proteinG: String(f.proteinG),
+      carbsG: text(f.carbsG),
+      fatG: text(f.fatG),
     });
     setFoods([]);
-    setBase({ kcal: f.kcal, proteinG: f.proteinG });
+    setBase({
+      kcal: f.kcal,
+      proteinG: f.proteinG,
+      carbsG: f.carbsG,
+      fatG: f.fatG,
+    });
     setAmount(1);
     // 채운 칼로리 칸으로(확인·수정 후 바로 추가)
     document.getElementById("add-kcal")?.focus();
@@ -92,9 +110,11 @@ export default function MealForm({
   const isNum = (v: string) => v.trim() !== "" && Number.isFinite(Number(v));
   const canScale = isNum(values.kcal) && isNum(values.proteinG);
   function applyAmount(by: number) {
-    const b = base ?? {
+    const b: Amounts = base ?? {
       kcal: Number(values.kcal),
       proteinG: Number(values.proteinG),
+      carbsG: num(values.carbsG),
+      fatG: num(values.fatG),
     };
     const scaled = scaleFood(b, by);
     setBase(b);
@@ -103,6 +123,8 @@ export default function MealForm({
       ...values,
       kcal: String(scaled.kcal),
       proteinG: String(scaled.proteinG),
+      carbsG: text(scaled.carbsG),
+      fatG: text(scaled.fatG),
     });
   }
 
@@ -141,7 +163,12 @@ export default function MealForm({
         onChange={(v) => {
           if (v.name !== values.name) setPicked("");
           // 숫자를 직접 고치면 양 배수 기준을 지금 값으로(×1)
-          if (v.kcal !== values.kcal || v.proteinG !== values.proteinG) {
+          if (
+            v.kcal !== values.kcal ||
+            v.proteinG !== values.proteinG ||
+            v.carbsG !== values.carbsG ||
+            v.fatG !== values.fatG
+          ) {
             setBase(null);
             setAmount(1);
           }

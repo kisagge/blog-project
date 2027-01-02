@@ -9,8 +9,8 @@ vi.mock("./actions", () => ({
 import MealForm from "./meal-form";
 
 const frequent = [
-  { name: "닭가슴살 100g", kcal: 165, proteinG: 31 },
-  { name: "프로틴 쉐이크", kcal: 130, proteinG: 24 },
+  { name: "닭가슴살 100g", kcal: 165, proteinG: 31, carbsG: null, fatG: null },
+  { name: "프로틴 쉐이크", kcal: 130, proteinG: 24, carbsG: null, fatG: null },
 ];
 
 describe("음식 추가 — 자주 먹는 음식·양 배수", () => {
@@ -94,5 +94,22 @@ describe("추가 결과 안내", () => {
         "점심에 추가했습니다: ‘닭가슴살 100g’",
       ),
     );
+  });
+});
+
+describe("탄수화물·지방", () => {
+  test("선택 칸 — 자주 먹는 음식을 고르면 적어 둔 탄수·지방도 채움(빈 값은 비움)", () => {
+    render(
+      <MealForm
+        date="2026-12-28"
+        defaultMeal="lunch"
+        frequentFoods={[
+          { name: "현미밥", kcal: 300, proteinG: 6, carbsG: 65, fatG: null },
+        ]}
+      />,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: /현미밥/ })[0]);
+    expect(screen.getByLabelText("탄수화물(g, 선택)")).toHaveValue("65");
+    expect(screen.getByLabelText("지방(g, 선택)")).toHaveValue("");
   });
 });

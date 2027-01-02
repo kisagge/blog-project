@@ -6,12 +6,14 @@ import SelectChevron from "./select-chevron";
 const FIELD = `${INPUT_CLASS} w-full focus:border-black/50 focus:shadow-none focus-visible:shadow-none dark:focus:border-white/50`;
 import { MEAL_LABEL, MEALS, type Meal } from "@/lib/meal-labels";
 
-// 식단 입력칸 묶음(추가·수정 공용): 끼니·이름·칼로리·단백질. 오류는 칸마다 연결(aria-invalid·describedby).
+// 식단 입력칸 묶음(추가·수정 공용): 끼니·이름·칼로리·단백질 + 탄수화물·지방(선택). 오류는 칸마다 연결(aria-invalid·describedby).
 export type MealFieldValues = {
   meal: Meal;
   name: string;
   kcal: string;
   proteinG: string;
+  carbsG: string;
+  fatG: string;
 };
 
 export default function MealFields({
@@ -109,6 +111,30 @@ export default function MealFields({
         />
         {errorText("proteinG")}
       </div>
+      {/* 선택 칸 — 넓은 화면에선 칼로리·단백질 아래 줄 */}
+      {(
+        [
+          ["carbsG", "탄수화물(g, 선택)"],
+          ["fatG", "지방(g, 선택)"],
+        ] as const
+      ).map(([k, label], i) => (
+        <div
+          key={k}
+          className={`flex flex-col gap-1 ${i === 0 ? "sm:col-start-3" : ""}`}
+        >
+          <label htmlFor={`${idPrefix}-${k}`} className="text-sm font-medium">
+            {label}
+          </label>
+          <input
+            {...field(k)}
+            value={values[k]}
+            onChange={(e) => onChange({ ...values, [k]: e.target.value })}
+            inputMode="decimal"
+            className={FIELD}
+          />
+          {errorText(k)}
+        </div>
+      ))}
       {errorText("meal")}
     </div>
   );
