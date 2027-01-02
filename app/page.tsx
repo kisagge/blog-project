@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { guardPublicAccess } from "@/lib/site-config";
-import { searchFeeds } from "@/lib/feeds";
+import { getPinnedFeeds, searchFeeds } from "@/lib/feeds";
+import PinnedFeeds from "@/app/feed/pinned-feeds";
 import { getCachedHasVisibleSeries } from "@/lib/series";
 import { getViewerRole } from "@/lib/dal";
 import { buildSiteJsonLd, jsonLdHtml } from "@/lib/structured-data";
@@ -13,9 +14,10 @@ export default async function Home() {
   await guardPublicAccess();
   const role = await getViewerRole();
   // 최근 피드 글(뷰어가 볼 수 있는 관리자 글) 미리보기.
-  const [{ items: recent }, showSeries] = await Promise.all([
+  const [{ items: recent }, showSeries, pinned] = await Promise.all([
     searchFeeds({ role, take: 5, author: "admin" }),
     getCachedHasVisibleSeries(role),
+    getPinnedFeeds(role),
   ]);
 
   return (
@@ -48,6 +50,8 @@ export default async function Home() {
           </Link>
         </div>
       </section>
+
+      <PinnedFeeds items={pinned} />
 
       {/* 최근 글 */}
       {recent.length > 0 && (

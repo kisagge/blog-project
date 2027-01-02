@@ -17,6 +17,7 @@ import { logAudit } from "@/lib/audit";
 import { swallow } from "@/lib/log";
 import { isUniqueViolation } from "@/lib/prisma-errors";
 import { closeReportsFor } from "@/lib/reports";
+import { setFeedPinned } from "@/lib/feeds";
 import { claimSlug, recordSlugChange } from "@/lib/feed-slugs";
 import { announceSitePostsLater } from "@/lib/notifications";
 import { bodyChanged } from "@/lib/feed-dates";
@@ -230,6 +231,22 @@ export async function cancelScheduleAction(formData: FormData) {
     });
     revalidatePath("/admin", "layout");
   }
+}
+
+// 상단 고정·해제(관리자 글 목록). 최대 개수를 넘으면 그대로(목록 버튼이 막혀 있고, 넘긴 요청은 무시).
+export async function pinFeedAction(formData: FormData) {
+  await verifySession();
+  const id = String(formData.get("id") ?? "");
+  const pin = formData.get("pin") === "1";
+  const res = await setFeedPinned(id, pin);
+  if (!res.ok) return;
+  await logAudit({
+    action: "feed.pin",
+    targetType: "feed",
+    targetId: id,
+    summary: `${pin ? "상단 고정" : "고정 해제"}: ${await feedLabel(id)}`,
+  });
+  revalidateFeed();
 }
 
 export async function deleteFeed(formData: FormData) {
