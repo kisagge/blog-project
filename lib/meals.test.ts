@@ -57,7 +57,7 @@ describe("기록·하루 보기", () => {
     ]);
     expect(day.meals[0]).toMatchObject({ kcal: 520, proteinG: 42.5 });
     expect(day.meals[1].entries).toEqual([]);
-    expect(day.total).toEqual({ kcal: 1040, proteinG: 80.5 });
+    expect(day.total).toMatchObject({ kcal: 1040, proteinG: 80.5 });
   });
 
   test("수정·삭제", async () => {
@@ -76,12 +76,12 @@ describe("기록·하루 보기", () => {
         proteinG: 10,
       }),
     ).toBe(true);
-    expect((await m.getDay("2026-12-03")).total).toEqual({
+    expect((await m.getDay("2026-12-03")).total).toMatchObject({
       kcal: 100,
       proteinG: 10,
     });
     expect(await m.deleteMeal(e.id)).toBe(true);
-    expect((await m.getDay("2026-12-03")).total).toEqual({
+    expect((await m.getDay("2026-12-03")).total).toMatchObject({
       kcal: 0,
       proteinG: 0,
     });
@@ -146,7 +146,7 @@ describe("전에 먹은 음식으로 채우기", () => {
       proteinG: 56,
     });
     const s = await m.searchFoods("닭가슴");
-    expect(s).toEqual([
+    expect(s).toMatchObject([
       { name: "닭가슴살 100g", kcal: 165, proteinG: 31 },
       { name: "닭가슴살 도시락", kcal: 800, proteinG: 56 },
     ]);
@@ -164,7 +164,7 @@ describe("입력 검사", () => {
       kcal: "420",
       proteinG: "12.5",
     });
-    expect(ok.success && ok.data).toEqual({
+    expect(ok.success && ok.data).toMatchObject({
       date: "2026-12-28",
       meal: "lunch",
       name: "김밥",
@@ -266,7 +266,7 @@ describe("빠른 입력 — 전날 끼니 복사·평균·자주 먹는 음식·
       ["계란 2개", 155, 13],
       ["바나나", 90, 1.1],
     ]);
-    expect(day.total).toEqual({ kcal: 245, proteinG: 14.1 });
+    expect(day.total).toMatchObject({ kcal: 245, proteinG: 14.1 });
     expect((await m.getDay("2026-10-01")).total.kcal).toBe(945); // 원본 그대로
     expect(await m.copyMeal("2026-10-01", "2026-10-02", "dinner")).toBe(0);
   });
@@ -322,7 +322,7 @@ describe("빠른 입력 — 전날 끼니 복사·평균·자주 먹는 음식·
     await add("2027-03-03", "그릭요거트", 100);
     await add("2027-03-04", "견과류", 180);
     const foods = await m.frequentFoods("2027-03-01", 2);
-    expect(foods).toEqual([
+    expect(foods).toMatchObject([
       { name: "프로틴 쉐이크", kcal: 130, proteinG: 10 },
       { name: "그릭요거트", kcal: 100, proteinG: 10 },
     ]);
@@ -395,7 +395,7 @@ describe("다른 날 끼니 가져오기", () => {
       "dinner",
     ]);
     expect(r).toEqual({ breakfast: 1, lunch: 0, dinner: 0 }); // 점심은 이미 있어 건너뜀
-    expect((await m.getDay("2026-07-08")).total).toEqual({
+    expect((await m.getDay("2026-07-08")).total).toMatchObject({
       kcal: 800,
       proteinG: 30,
     });
@@ -431,12 +431,114 @@ describe("기간 기록 목록(내보내기용)", () => {
       "첫날 간식",
       "둘째날 아침",
     ]);
-    expect(rows[0]).toEqual({
+    expect(rows[0]).toMatchObject({
       date: "2026-06-01",
       meal: "breakfast",
       name: "첫날 아침",
       kcal: 1,
       proteinG: 1,
+    });
+  });
+});
+
+describe("탄수화물·지방(선택 입력)", () => {
+  test("입력 검사: 비우면 빈 값(null), 소수 한 자리, 0~1000", () => {
+    const base = {
+      date: "2026-12-28",
+      meal: "lunch",
+      name: "a",
+      kcal: "100",
+      proteinG: "10",
+    };
+    expect(
+      m.MealInputSchema.safeParse({ ...base, carbsG: "", fatG: "" }).data,
+    ).toMatchObject({
+      carbsG: null,
+      fatG: null,
+    });
+    expect(
+      m.MealInputSchema.safeParse({ ...base, carbsG: "30.25", fatG: "7" }).data,
+    ).toMatchObject({
+      carbsG: 30.3,
+      fatG: 7,
+    });
+    expect(m.MealInputSchema.safeParse({ ...base }).data).toMatchObject({
+      carbsG: null,
+      fatG: null,
+    }); // 칸이 없어도
+    for (const bad of [{ carbsG: "-1" }, { fatG: "1001" }, { carbsG: "abc" }])
+      expect(m.MealInputSchema.safeParse({ ...base, ...bad }).success).toBe(
+        false,
+      );
+  });
+
+  test("하루 보기: 적은 값만 더하고(빈 값은 0으로 치지 않음 — 적었는지 표시), 끼니·하루 합계", async () => {
+    await m.addMeal({
+      date: "2026-05-01",
+      meal: "lunch",
+      name: "현미밥",
+      kcal: 300,
+      proteinG: 6,
+      carbsG: 65,
+      fatG: 2,
+    });
+    await m.addMeal({
+      date: "2026-05-01",
+      meal: "lunch",
+      name: "닭가슴살",
+      kcal: 165,
+      proteinG: 31,
+      carbsG: null,
+      fatG: 3.6,
+    });
+    await m.addMeal({
+      date: "2026-05-02",
+      meal: "lunch",
+      name: "기록 안 함",
+      kcal: 100,
+      proteinG: 1,
+      carbsG: null,
+      fatG: null,
+    });
+    const day = await m.getDay("2026-05-01");
+    expect(day.meals[1]).toMatchObject({ carbsG: 65, fatG: 5.6 });
+    expect(day.total).toMatchObject({ carbsG: 65, fatG: 5.6 });
+    expect(day.hasMacros).toBe(true);
+    expect(day.meals[1].entries.map((e) => [e.carbsG, e.fatG])).toEqual([
+      [65, 2],
+      [null, 3.6],
+    ]);
+    expect((await m.getDay("2026-05-02")).hasMacros).toBe(false);
+  });
+
+  test("전에 먹은 음식·자주 먹는 음식·복사에도 탄수·지방", async () => {
+    await m.addMeal({
+      date: "2026-05-10",
+      meal: "snack",
+      name: "그래놀라바",
+      kcal: 180,
+      proteinG: 4,
+      carbsG: 28,
+      fatG: 6,
+    });
+    expect(await m.searchFoods("그래놀라")).toEqual([
+      { name: "그래놀라바", kcal: 180, proteinG: 4, carbsG: 28, fatG: 6 },
+    ]);
+    expect(await m.copyMeal("2026-05-10", "2026-05-11", "snack")).toBe(1);
+    expect((await m.getDay("2026-05-11")).meals[3].entries[0]).toMatchObject({
+      carbsG: 28,
+      fatG: 6,
+    });
+  });
+
+  test("양 배수: 적은 값만 곱하고 빈 값은 그대로", () => {
+    expect(
+      m.scaleFood({ kcal: 100, proteinG: 10, carbsG: 20, fatG: null }, 1.5),
+    ).toEqual({
+      kcal: 150,
+      proteinG: 15,
+      carbsG: 30,
+      fatG: null,
     });
   });
 });

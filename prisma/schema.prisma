@@ -466,6 +466,8 @@ model MealEntry {
   name      String
   kcal      Int
   proteinG  Float    // 단백질 g(소수 한 자리까지)
+  carbsG    Float? // 탄수화물 g(선택 — 적지 않으면 null)
+  fatG      Float? // 지방 g(선택)
   createdAt DateTime @default(now())
 
   @@index([date]) // 하루 보기·월 합계

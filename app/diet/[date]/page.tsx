@@ -105,6 +105,12 @@ export default async function DietDayPage({
           </span>
         )}
       </p>
+      {day.hasMacros && (
+        <p className="text-sm text-zinc-600 tabular-nums dark:text-zinc-300">
+          탄수화물 {day.total.carbsG}g · 지방 {day.total.fatG}g
+          <span className="text-xs"> (적은 음식만 더함)</span>
+        </p>
+      )}
       <div className="mt-4">
         <WeightForm date={date} kg={kg} />
       </div>
@@ -123,6 +129,7 @@ export default async function DietDayPage({
             {MEAL_LABEL[g.meal]}
             <span className="text-sm font-normal text-zinc-500 tabular-nums">
               {g.kcal.toLocaleString()} kcal · {g.proteinG}g
+              {day.hasMacros && ` · 탄수 ${g.carbsG}g · 지방 ${g.fatG}g`}
             </span>
           </h2>
           {g.entries.length === 0 ? (

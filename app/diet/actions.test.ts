@@ -89,6 +89,8 @@ describe("식단 액션(관리자 전용)", () => {
       name: "김밥",
       kcal: 420,
       proteinG: 12.5,
+      carbsG: null, // 탄수·지방은 선택 — 비우면 빈 값
+      fatG: null,
     });
     expect(revalidatePath).toHaveBeenCalledWith("/diet/2026-12-28");
     expect(revalidatePath).toHaveBeenCalledWith("/diet");
@@ -106,6 +108,8 @@ describe("식단 액션(관리자 전용)", () => {
       name: "김밥",
       kcal: 420,
       proteinG: 12.5,
+      carbsG: null,
+      fatG: null,
     });
     await deleteMealAction("e1", "2026-12-28");
     expect(deleteMeal).toHaveBeenCalledWith("e1");

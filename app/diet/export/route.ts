@@ -36,13 +36,23 @@ export async function GET(req: Request) {
   const csv =
     kind === "meals"
       ? toCsv(
-          ["날짜", "끼니", "음식", "칼로리(kcal)", "단백질(g)"],
+          [
+            "날짜",
+            "끼니",
+            "음식",
+            "칼로리(kcal)",
+            "단백질(g)",
+            "탄수화물(g)",
+            "지방(g)",
+          ],
           (await listMealsBetween(from, to)).map((r) => [
             r.date,
             MEAL_LABEL[r.meal as Meal] ?? r.meal,
             r.name,
             r.kcal,
             r.proteinG,
+            r.carbsG ?? "", // 적지 않은 값은 빈 칸
+            r.fatG ?? "",
           ]),
         )
       : kind === "workouts"

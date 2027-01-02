@@ -29,7 +29,15 @@ import {
 
 // 식단 기록 액션 — 관리자 개인용(모든 액션이 먼저 verifySession).
 
-const FIELDS = ["date", "meal", "name", "kcal", "proteinG"] as const;
+const FIELDS = [
+  "date",
+  "meal",
+  "name",
+  "kcal",
+  "proteinG",
+  "carbsG",
+  "fatG",
+] as const;
 
 function parse(formData: FormData) {
   return MealInputSchema.safeParse(
