@@ -4,6 +4,8 @@ import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { kstDay } from "@/lib/kst";
 import { baseCookieOptions } from "@/lib/cookie-options";
+import { normalizeRefHost, recordReferrer } from "@/lib/referrers";
+import { swallow } from "@/lib/log";
 
 const VID = "vid";
 const VID_MAX_AGE = 60 * 60 * 24 * 365; // 1년
@@ -74,9 +76,13 @@ export async function trackDfView(dfCharacterId: string): Promise<void> {
 }
 
 // 사이트 방문(페이지 무관). 방문자·하루 단위로 1건 → 일 순 방문자 집계.
+// ref: 처음 들어온 출처 도메인(브라우저가 보냄) — 그날 첫 방문일 때만 유입 경로로 센다(같은 방문자 재전송은 안 셈).
 const SITE = "site";
-export async function trackSiteVisit(): Promise<void> {
-  await recordView("site", SITE);
+export async function trackSiteVisit(ref?: string): Promise<void> {
+  const first = await recordView("site", SITE);
+  const host = first ? normalizeRefHost(ref) : null;
+  if (host)
+    await recordReferrer(host, kstDay()).catch(swallow("views:referrer"));
 }
 
 export async function countTodayVisitors(): Promise<number> {

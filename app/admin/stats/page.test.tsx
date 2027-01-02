@@ -33,6 +33,12 @@ vi.mock("@/lib/stats", () => ({
   ]),
 }));
 vi.mock("@/lib/read-metrics", () => ({ COMPLETE_DEPTH: 90 }));
+vi.mock("@/lib/referrers", () => ({
+  recentReferrers: vi.fn(async () => [
+    { host: "google.com", visits: 12 },
+    { host: "t.co", visits: 3 },
+  ]),
+}));
 
 import StatsPage from "@/app/admin/stats/page";
 
@@ -55,5 +61,17 @@ describe("StatsPage 읽기 지표", () => {
     ).toHaveAttribute("href", "/feed/a");
     const rowB = within(table).getByRole("row", { name: /측정 전 글/ });
     expect(within(rowB).getAllByText("—")).toHaveLength(2);
+  });
+});
+
+describe("유입 경로", () => {
+  test("최근 30일 출처 도메인·방문 수(주소·방문자 정보는 없다는 안내)", async () => {
+    const { render, screen } = await import("@testing-library/react");
+    const { default: StatsPage } = await import("./page");
+    render(await StatsPage());
+    const region = screen.getByRole("region", { name: /유입 경로/ });
+    expect(region).toHaveTextContent("google.com");
+    expect(region).toHaveTextContent("방문 12");
+    expect(region).toHaveTextContent("전체 주소·방문자 정보는 저장하지 않음");
   });
 });
