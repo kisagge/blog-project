@@ -12,7 +12,7 @@ overrides:
   # 두 패키지는 공개 API(renderToString)만 사용, 0.17/0.18 breaking은 내부 API·CSS 클래스. 0.19 breaking은
   # strict 경고 방식뿐인데 우리는 strict: "ignore"라 무관. 직접 의존성(package.json katex)을 올릴 때 이 값도 함께.
   # 상위가 같은 버전을 받으면 제거.
-  katex: ^0.19.1
+  katex: ^0.19.8
   # @prisma/config가 effect를 3.20.0으로 고정 → ReDoS 권고(GHSA-7589-6fvf-x4pw, <=3.22.0). 패치(3.22.1+)도 3.x
   # 같은 메이저라 해당 경로만 올림. prisma CLI(generate·migrate deploy·validate) 동작 확인. 상위가 3.22.1+를 받으면 제거.
   "@prisma/config>effect": ^3.22.1
