@@ -38,7 +38,13 @@ describe("POST /api/view", () => {
   test("사이트 방문·던파 조회 기록 → 204", async () => {
     vi.mocked(getClientIp).mockResolvedValue("ip-ok");
     expect((await post({ type: "site" })).status).toBe(204);
-    expect(trackSiteVisit).toHaveBeenCalled();
+    expect(trackSiteVisit).toHaveBeenCalledWith(undefined);
+    // 출처 도메인(브라우저가 주소 대신 도메인만 보냄)
+    expect((await post({ type: "site", ref: "google.com" })).status).toBe(204);
+    expect(trackSiteVisit).toHaveBeenLastCalledWith("google.com");
+    expect((await post({ type: "site", ref: "x".repeat(300) })).status).toBe(
+      400,
+    );
     expect((await post({ type: "df", id: "d1" })).status).toBe(204);
     expect(trackDfView).toHaveBeenCalledWith("d1");
   });

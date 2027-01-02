@@ -11,7 +11,8 @@ import { allowAction } from "@/lib/rate-limit";
 // 쿠키를 쓰면 Next가 현재 페이지와 레이아웃을 다시 렌더해 응답한다(첫 방문마다 페이지 전체 2회 렌더).
 // 모든 기록에 IP당 한도 — 쿠키 없이 반복 호출하면 매번 새 방문자가 되므로(사이트 방문 포함).
 const ViewBeacon = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("site") }),
+  // ref: 처음 들어온 출처 도메인(브라우저가 주소 대신 도메인만 보냄 — 유입 경로 통계)
+  z.object({ type: z.literal("site"), ref: z.string().max(253).optional() }),
   z.object({ type: z.literal("feed"), id: z.string().min(1).max(64) }),
   z.object({ type: z.literal("df"), id: z.string().min(1).max(64) }),
 ]);
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return new Response(null, { status: 400 });
 
   const v = parsed.data;
-  if (v.type === "site") await trackSiteVisit();
+  if (v.type === "site") await trackSiteVisit(v.ref);
   else if (v.type === "df") {
     // 던파 캐릭터도 상세와 같은 접근 게이트(비공개·회원공개 캐릭터 조회수 조작 방지).
     const df = await getReadableDfCharacter(v.id, await getViewerRole());

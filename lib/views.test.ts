@@ -110,4 +110,17 @@ describe("views", () => {
     await views.trackSiteVisit(); // 같은 방문자 재방문
     expect(await views.countTodayVisitors()).toBe(mid);
   });
+
+  test("출처 도메인은 그날 첫 방문일 때만 센다(같은 방문자가 다시 와도 한 번)", async () => {
+    const count = () =>
+      prisma.referrerDaily.aggregate({
+        where: { host: "news.ycombinator.com" },
+        _sum: { visits: true },
+      });
+    await views.trackSiteVisit("news.ycombinator.com"); // 새 방문자
+    await views.trackSiteVisit("news.ycombinator.com"); // 같은 방문자
+    await views.trackSiteVisit("WWW.News.Ycombinator.com"); // 같은 방문자(정리하면 같은 도메인)
+    expect((await count())._sum.visits).toBe(1);
+    await views.trackSiteVisit("not a host"); // 이상한 값은 버림
+  });
 });

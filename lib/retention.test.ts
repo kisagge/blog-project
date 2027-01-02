@@ -142,6 +142,7 @@ describe("pruneOldRecords", () => {
       unverifiedSignups: 1,
       signupCodes: 1,
       publishQuotas: 1,
+      referrers: 0,
     });
     expect((await prisma.publishQuota.findMany()).map((q) => q.day)).toEqual([
       kstDayOf(NOW),
@@ -171,7 +172,31 @@ describe("pruneOldRecords", () => {
       unverifiedSignups: 0,
       signupCodes: 0,
       publishQuotas: 0,
+      referrers: 0,
     });
+  });
+});
+
+describe("유입 경로 보존", () => {
+  test("90일 지난 출처 집계는 지움", async () => {
+    await prisma.referrerDaily.createMany({
+      data: [
+        {
+          day: kstDayOf(new Date(NOW.getTime() - 91 * 86_400_000)),
+          host: "old.example",
+          visits: 3,
+        },
+        {
+          day: kstDayOf(new Date(NOW.getTime() - 89 * 86_400_000)),
+          host: "new.example",
+          visits: 2,
+        },
+      ],
+    });
+    expect((await m.pruneOldRecords(NOW)).referrers).toBe(1);
+    expect((await prisma.referrerDaily.findMany()).map((x) => x.host)).toEqual([
+      "new.example",
+    ]);
   });
 });
 

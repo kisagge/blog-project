@@ -25,6 +25,7 @@ export const RETENTION_DAYS = {
   unverifiedSignups: 1,
   signupCodes: 1,
   publishQuotas: 2, // 하루 게시 횟수 — 오늘 것만 쓰므로 하루 지난 날짜는 불필요(KST 경계 여유 1일)
+  referrers: 90, // 유입 경로(출처 도메인·하루 집계)
 } as const;
 
 export type PruneResult = {
@@ -35,6 +36,7 @@ export type PruneResult = {
   unverifiedSignups: number;
   signupCodes: number;
   publishQuotas: number;
+  referrers: number;
 };
 
 // 인증하지 않고 방치된 가입 신청 정리(처리한 행 수). 기준은 처음 신청 시각이 아니라 마지막 신청(덮어쓰기 포함) 시각 —
@@ -111,6 +113,9 @@ export async function pruneOldRecords(
   });
   // 대량 삭제 뒤 쿼리 플래너 통계 갱신(SQLite 권장 — 바뀐 게 없으면 거의 비용 없음).
   await prisma.$executeRawUnsafe("PRAGMA optimize");
+  const referrers = await prisma.referrerDaily.deleteMany({
+    where: { day: { lt: kstDayOf(before(RETENTION_DAYS.referrers)) } },
+  });
   return {
     views: views.count,
     notifications: notifications.count,
@@ -119,6 +124,7 @@ export async function pruneOldRecords(
     unverifiedSignups,
     signupCodes: signupCodes.count,
     publishQuotas: publishQuotas.count,
+    referrers: referrers.count,
   };
 }
 
